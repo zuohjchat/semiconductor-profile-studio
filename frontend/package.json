@@ -5,10 +5,12 @@
   "scripts": {
     "build": "npm run typecheck && npm run bundle",
     "dev": "vite",
+    "test": "vitest run",
     "typecheck": "vue-tsc --noEmit",
     "bundle": "vite build"
   },
   "dependencies": {
+    "clipper2-ts": "^3.0.1",
     "vue": "^3.5.0"
   },
   "devDependencies": {
@@ -17,6 +19,7 @@
     "postcss": "8.5.35",
     "typescript": "~5.9.3",
     "vite": "^7.3.0",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.1.0"
   }
 }

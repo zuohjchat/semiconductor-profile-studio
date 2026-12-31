@@ -1,0 +1,314 @@
+import { computed, reactive, ref } from 'vue'
+import { ProfileCommandBus, deepClone, getActiveArtboard, nextUid } from '../commands/bus'
+import type { CommandResult, DispatchOptions, SemanticCommand } from '../commands/types'
+import { createTemplateDocument, type TemplateKey } from '../document/templates'
+import type { ProfileDocument, ProfileNode } from '../document/types'
+import { serializeDocument, validateDocument } from '../document/validator'
+import type { GuideLine } from '../geometry/smartGuides'
+import type { Point2D } from '../geometry/types'
+
+export type StudioTool =
+  | 'select'
+  | 'node'
+  | 'pan'
+  | 'trench'
+  | 'branch'
+  | 'layer'
+  | 'implant'
+  | 'pen'
+  | 'arrow'
+  | 'callout'
+
+export type WorkspaceMode = 'dock' | 'hud'
+export type UiTheme = 'slate' | 'obsidian'
+
+export const TOOL_META: Record<StudioTool, { label: string; short: string; key: string; hint: string; create?: boolean }> = {
+  select:  { label: '選取與直接操作', short: '選取', key: 'V', hint: '點擊物件選取 · 拖曳橘色控制點調整幾何 · 滾輪縮放 · 空白鍵平移' },
+  node:    { label: '節點 / 曲線編輯', short: '節點', key: 'A', hint: '點擊自由路徑拖曳節點與 Bézier 控制柄 · 按 Esc 還原拖曳' },
+  pan:     { label: '平移畫布', short: '平移', key: 'H', hint: '按住左鍵拖曳平移畫布 · 滾輪以游標為中心縮放' },
+  trench:  { label: '建立 U/V/斜壁溝槽', short: '溝槽', key: 'T', hint: '請在畫布上點擊放置「U-Trench 溝槽」，按 Esc 取消', create: true },
+  branch:  { label: '建立斜向 Branch 分支', short: '分支', key: 'B', hint: '請在畫布上點擊放置「斜向 Branch 分支」，按 Esc 取消', create: true },
+  layer:   { label: '建立 EPI / 疊層材料', short: '疊層', key: 'L', hint: '請在畫布上點擊放置「EPI 材料疊層」，按 Esc 取消', create: true },
+  implant: { label: '建立摻雜 / 屏蔽區', short: '摻雜', key: 'D', hint: '請在畫布上點擊放置「P⁺ 屏蔽植入區」，按 Esc 取消', create: true },
+  pen:     { label: '自由多邊形 / Bézier 鋼筆', short: '鋼筆', key: 'P', hint: '點擊新增錨點，拖曳拉出 Bézier 控制柄 · 雙擊或按 Enter 封閉完成 · Esc 取消', create: true },
+  arrow:   { label: '建立製程箭頭組', short: '箭頭', key: 'R', hint: '請在畫布上點擊放置「製程箭頭組」，按 Esc 取消', create: true },
+  callout: { label: '建立工程標註引線', short: '標註', key: 'M', hint: '請在畫布上點擊放置「工程引線標註」，按 Esc 取消', create: true },
+}
+
+export function createNodeFromTool(tool: StudioTool, cx: number, cy: number): ProfileNode | null {
+  const x = Math.round(cx)
+  const y = Math.round(cy)
+  if (tool === 'trench') {
+    return {
+      id: nextUid('tr'), type: 'trench', name: 'New Gate Trench',
+      x: x - 55, y: Math.max(40, y - 70), w: 110, h: 145,
+      taper: 6, radius: 14, oxideThick: 12, bottomEtch: false, splitPoly: false,
+      oxideMat: 'oxide', fillMat: 'poly_n', lowerFillMat: 'poly_p', fillHeightRatio: 0.9,
+      visible: true, locked: false, roleTag: 'Custom',
+    }
+  }
+  if (tool === 'branch') {
+    return {
+      id: nextUid('br'), type: 'branch', name: 'Side Branch',
+      originX: x, originY: y, angleDeg: 35, length: 78, entryW: 26, tipW: 16,
+      lockMode: 'fixed_length', oxideThick: 6, oxideMat: 'oxide', fillMat: 'poly_n',
+      visible: true, locked: false, roleTag: 'Branch',
+    }
+  }
+  if (tool === 'layer') {
+    return {
+      id: nextUid('ly'), type: 'layer', name: 'New Epi Layer',
+      x: 90, y: Math.max(40, y - 18), w: 560, h: 36,
+      mat: 'csl', label: 'New EPI Layer', thin: false, visible: true, locked: false, roleTag: 'EPI',
+    }
+  }
+  if (tool === 'implant') {
+    return {
+      id: nextUid('im'), type: 'implant', name: 'P⁺ Shielding',
+      x: x - 58, y: y - 16, w: 116, h: 32, radius: 10,
+      mat: 'p_shield', label: 'P⁺ Shield', visible: true, locked: false, roleTag: 'Implant',
+    }
+  }
+  if (tool === 'arrow') {
+    return {
+      id: nextUid('ar'), type: 'arrowGroup', name: 'RIE Etch Arrows',
+      x: x - 36, y: y - 22, w: 72, h: 44, count: 4, label: 'RIE-ICP', visible: true, locked: false,
+    }
+  }
+  if (tool === 'callout') {
+    return {
+      id: nextUid('ca'), type: 'callout', name: 'Engineering Callout',
+      x, y, tx: x + 88, ty: y - 28, text: 't_ox = 50 nm', visible: true, locked: false,
+    }
+  }
+  return null
+}
+
+export function createNodeFromPreset(presetId: string, cx: number, cy: number): ProfileNode {
+  const x = Math.round(cx)
+  const y = Math.round(cy)
+  if (presetId === 'lib_vtrench') {
+    return {
+      id: nextUid('tr'), type: 'trench', name: 'V-Trench', x: x - 55, y: Math.max(50, y - 70), w: 110, h: 140,
+      taper: 36, radius: 6, oxideThick: 10, bottomEtch: false, splitPoly: false,
+      oxideMat: 'oxide', fillMat: 'poly_n', lowerFillMat: 'poly_p', fillHeightRatio: 0.86,
+      visible: true, locked: false, roleTag: 'V-Trench',
+    }
+  }
+  if (presetId === 'lib_split') {
+    return {
+      id: nextUid('tr'), type: 'trench', name: 'Split-Gate Trench', x: x - 55, y: Math.max(50, y - 90), w: 110, h: 185,
+      taper: 5, radius: 16, oxideThick: 13, bottomEtch: false, splitPoly: true,
+      oxideMat: 'oxide', fillMat: 'poly_n', lowerFillMat: 'poly_p', fillHeightRatio: 0.9,
+      visible: true, locked: false, roleTag: 'Split-Gate',
+    }
+  }
+  if (presetId === 'lib_stepped') {
+    return {
+      id: nextUid('tr'), type: 'trench', name: 'Stepped Oxide Trench', x: x - 58, y: Math.max(50, y - 90), w: 116, h: 180,
+      taper: 4, radius: 8, oxideThick: 11, bottomEtch: false, splitPoly: false,
+      stepped: { depthRatio: 0.48, inset: 14 },
+      oxideMat: 'oxide', fillMat: 'poly_n', lowerFillMat: 'poly_p', fillHeightRatio: 0.92,
+      visible: true, locked: false, roleTag: 'Stepped',
+    }
+  }
+  if (presetId === 'lib_branch') return createNodeFromTool('branch', x, y)!
+  if (presetId === 'lib_layer') return createNodeFromTool('layer', x, y)!
+  if (presetId === 'lib_thin') {
+    return {
+      id: nextUid('ly'), type: 'layer', name: '15nm Thin Barrier', x: 90, y: Math.max(60, y), w: 560, h: 7,
+      mat: 'algan', label: '15nm Barrier', thin: true, physicalSpec: '15 nm', visible: true, locked: false, roleTag: 'Thin Film',
+    }
+  }
+  if (presetId === 'lib_implant') return createNodeFromTool('implant', x, y)!
+  if (presetId === 'lib_arrow') return createNodeFromTool('arrow', x, y)!
+  if (presetId === 'lib_callout') return createNodeFromTool('callout', x, y)!
+  if (presetId === 'lib_dimension') {
+    return {
+      id: nextUid('dm'), type: 'dimension', name: 'Dimension Line',
+      x1: x - 110, y1: y, x2: x + 110, y2: y, label: 'Pitch = 2.5 μm', visible: true, locked: false,
+    }
+  }
+  return createNodeFromTool('trench', x, y)!
+}
+
+export function createStudioStore() {
+  const initialTemplate: TemplateKey = 'dtmos'
+  const bus = new ProfileCommandBus(createTemplateDocument(initialTemplate))
+  const version = ref(0)
+
+  const ui = reactive({
+    templateKey: initialTemplate as TemplateKey,
+    tool: 'select' as StudioTool,
+    workspace: 'dock' as WorkspaceMode,
+    theme: 'slate' as UiTheme,
+    showRailLabels: false,
+    leftCollapsed: false,
+    rightCollapsed: false,
+    libraryOpen: false,
+    xray: false,
+    snap: true,
+    showGrid: true,
+    showLegend: true,
+    selectedIds: ['gate_tr'] as string[],
+    editingGroupId: null as string | null,
+    view: { x: 40, y: 20, scale: 1 },
+    cursorWorld: { x: 0, y: 0 } as Point2D,
+    pointerInCanvas: false,
+    guides: [] as GuideLine[],
+    toast: '',
+    toastTone: 'info' as 'info' | 'warn' | 'error',
+  })
+
+  let toastTimer: number | undefined
+  function showToast(msg: string, tone: 'info' | 'warn' | 'error' = 'info') {
+    ui.toast = msg
+    ui.toastTone = tone
+    window.clearTimeout(toastTimer)
+    toastTimer = window.setTimeout(() => { ui.toast = '' }, 2800)
+  }
+
+  const doc = computed<ProfileDocument>(() => {
+    void version.value
+    return bus.getDocument()
+  })
+
+  const activeArtboard = computed(() => getActiveArtboard(doc.value))
+  const activeNodes = computed<ProfileNode[]>(() =>
+    activeArtboard.value.nodeIds.map((id) => doc.value.nodes[id]).filter(Boolean),
+  )
+  const canUndo = computed(() => { void version.value; return bus.canUndo() })
+  const canRedo = computed(() => { void version.value; return bus.canRedo() })
+  const isDirty = computed(() => { void version.value; return bus.isDirty() })
+
+  function dispatch(cmd: SemanticCommand, opts?: DispatchOptions): CommandResult {
+    const res = bus.dispatch(cmd, opts)
+    if (!res.ok) {
+      showToast(res.reason, 'error')
+      return res
+    }
+    version.value++
+    if (res.createdIds?.length && cmd.type !== 'doc.create_artboard') {
+      ui.selectedIds = [...res.createdIds]
+    }
+    if (cmd.type === 'node.delete') {
+      ui.selectedIds = ui.selectedIds.filter((id) => Boolean(bus.getDocument().nodes[id]))
+    }
+    return res
+  }
+
+  function dispatchBatch(cmds: SemanticCommand[], opts?: DispatchOptions): CommandResult {
+    const res = bus.dispatchBatch(cmds, opts)
+    if (!res.ok) {
+      showToast(res.reason, 'error')
+      return res
+    }
+    version.value++
+    return res
+  }
+
+  function undo() {
+    if (!bus.undo()) return
+    version.value++
+    ui.selectedIds = ui.selectedIds.filter((id) => Boolean(bus.getDocument().nodes[id]))
+    showToast('已復原上一步')
+  }
+
+  function redo() {
+    if (!bus.redo()) return
+    version.value++
+    showToast('已重做')
+  }
+
+  function loadTemplate(key: TemplateKey) {
+    ui.templateKey = key
+    const next = createTemplateDocument(key)
+    bus.replaceDocument(next, false)
+    version.value++
+    ui.selectedIds = key === 'dtmos' ? ['gate_tr'] : key === 'splitgate' ? ['sg_t2'] : []
+    ui.editingGroupId = null
+    showToast(`已載入：${next.name}`)
+  }
+
+  function importJsonText(text: string): boolean {
+    try {
+      const parsed = JSON.parse(text)
+      const res = validateDocument(parsed)
+      if (!res.ok || !res.document) {
+        showToast(`匯入失敗：${res.errors.join('；')}`, 'error')
+        return false
+      }
+      bus.replaceDocument(res.document, false)
+      version.value++
+      ui.selectedIds = []
+      showToast(res.warnings[0] ?? `已載入專案檔：${res.document.name}`)
+      return true
+    } catch {
+      showToast('檔案不是有效的 JSON / .sprofile 格式，已保留目前畫布', 'error')
+      return false
+    }
+  }
+
+  function exportSprofileText(): string {
+    bus.markSaved()
+    version.value++
+    return serializeDocument(bus.getDocument())
+  }
+
+  function setTheme(theme: UiTheme) {
+    ui.theme = theme
+    document.documentElement.dataset.theme = theme
+  }
+
+  function setWorkspace(mode: WorkspaceMode) {
+    ui.workspace = mode
+    showToast(mode === 'dock' ? '已切換至方案 A：精準停駐工作台' : '已切換至方案 B：畫布優先浮動 HUD')
+  }
+
+  function setTool(tool: StudioTool) {
+    ui.tool = tool
+    if (TOOL_META[tool].create) {
+      ui.libraryOpen = false
+    }
+  }
+
+  function switchArtboard(id: string) {
+    const d = deepClone(bus.getDocument())
+    if (!d.artboards.some((a) => a.id === id)) return
+    d.activeArtboardId = id
+    bus.replaceDocument(d, bus.isDirty())
+    version.value++
+    ui.selectedIds = []
+  }
+
+  function resetAll() {
+    loadTemplate('dtmos')
+    ui.guides = []
+    ui.tool = 'select'
+  }
+
+  return {
+    ui,
+    doc,
+    activeArtboard,
+    activeNodes,
+    canUndo,
+    canRedo,
+    isDirty,
+    dispatch,
+    dispatchBatch,
+    undo,
+    redo,
+    loadTemplate,
+    importJsonText,
+    exportSprofileText,
+    setTheme,
+    setWorkspace,
+    setTool,
+    switchArtboard,
+    showToast,
+    resetAll,
+  }
+}
+
+export type StudioStore = ReturnType<typeof createStudioStore>
