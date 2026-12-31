@@ -9,8 +9,9 @@ import {
   buildBranchPolygon,
   buildTrenchPolygon,
   solveBranchGeometry,
+  type BasicShapeKind,
 } from '../geometry/primitives'
-import type { BranchNode, FreePathNode, ProfileNode, TrenchNode } from '../document/types'
+import type { BranchNode, BreakLineNode, FreePathNode, ProfileNode, TrenchNode } from '../document/types'
 import { createNodeFromTool, type StudioTool } from '../state/studioStore'
 
 export interface RenderedTrench {
@@ -109,9 +110,19 @@ export function computeFreePathSvg(n: FreePathNode): string {
   return bezierAnchorsToSvgPath(n.anchors, n.closed)
 }
 
-export function computeGhostNode(tool: StudioTool, x: number, y: number): ProfileNode | null {
-  if (tool === 'pen') return null
-  return createNodeFromTool(tool, x, y)
+export function computeGhostNode(tool: StudioTool, x: number, y: number, shapeKind: BasicShapeKind = 'rect'): ProfileNode | null {
+  if (tool === 'pen' || tool === 'calibrate') return null
+  return createNodeFromTool(tool, x, y, shapeKind)
+}
+
+export function buildBreakLinePath(n: BreakLineNode): string {
+  const mx = (n.x1 + n.x2) / 2
+  const my = (n.y1 + n.y2) / 2
+  const a = n.amplitude || 8
+  if (n.orientation === 'vertical') {
+    return `M ${n.x1} ${n.y1} L ${mx} ${my - 14} L ${mx - a} ${my - 5} L ${mx + a} ${my + 5} L ${mx} ${my + 14} L ${n.x2} ${n.y2}`
+  }
+  return `M ${n.x1} ${n.y1} L ${mx - 14} ${my} L ${mx - 5} ${my - a} L ${mx + 5} ${my + a} L ${mx + 14} ${my} L ${n.x2} ${n.y2}`
 }
 
 export function downloadTextFile(filename: string, content: string, mime: string) {

@@ -15,6 +15,8 @@ const hatchMaterials = MATERIAL_LIST.filter((m) => m.hatch !== 'none')
     <pattern id="paperGrid" width="20" height="20" patternUnits="userSpaceOnUse">
       <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#e5e7eb" stroke-width="0.7" />
     </pattern>
+
+    <!-- IEEE Color Hatch Patterns -->
     <pattern
       v-for="m in hatchMaterials"
       :id="`pat_${m.id}`"
@@ -33,6 +35,28 @@ const hatchMaterials = MATERIAL_LIST.filter((m) => m.hatch !== 'none')
       <g v-else-if="m.hatch === 'dots'">
         <circle cx="2" cy="2" r="0.8" :fill="m.stroke" opacity="0.45" />
         <circle cx="6" cy="6" r="0.8" :fill="m.stroke" opacity="0.45" />
+      </g>
+    </pattern>
+
+    <!-- Monochrome Print Hatch Patterns -->
+    <pattern
+      v-for="m in hatchMaterials"
+      :id="`pat_mono_${m.id}`"
+      :key="`mono_${m.id}`"
+      width="8"
+      height="8"
+      patternUnits="userSpaceOnUse"
+    >
+      <rect width="8" height="8" :fill="m.mono" />
+      <path v-if="m.hatch === 'cross'" d="M0 0L8 8M8 0L0 8" stroke="#111827" stroke-width="0.75" opacity="0.55" />
+      <path v-else-if="m.hatch === 'diagL'" d="M0 8L8 0" stroke="#111827" stroke-width="0.75" opacity="0.48" />
+      <path v-else-if="m.hatch === 'diagR'" d="M0 0L8 8" stroke="#111827" stroke-width="0.85" opacity="0.55" />
+      <path v-else-if="m.hatch === 'fine'" d="M0 4L8 4" stroke="#111827" stroke-width="0.65" opacity="0.45" />
+      <path v-else-if="m.hatch === 'metal'" d="M0 8L8 0" stroke="#111827" stroke-width="0.9" opacity="0.42" />
+      <path v-else-if="m.hatch === 'horiz'" d="M0 3H8M0 7H8" stroke="#111827" stroke-width="0.65" opacity="0.42" />
+      <g v-else-if="m.hatch === 'dots'">
+        <circle cx="2" cy="2" r="0.9" fill="#111827" opacity="0.55" />
+        <circle cx="6" cy="6" r="0.9" fill="#111827" opacity="0.55" />
       </g>
     </pattern>
   </defs>

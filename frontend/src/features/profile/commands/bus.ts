@@ -1,197 +1,29 @@
-import { buildConformalFilm } from '../geometry/engine'
-import { buildBranchPolygon, buildTrenchPolygon, rectPolygon } from '../geometry/primitives'
 import type {
-  Artboard,
   BranchNode,
-  FreePathNode,
   GroupNode,
   ProfileDocument,
   ProfileNode,
   ProvenanceSource,
   TrenchNode,
 } from '../document/types'
+import {
+  applyAlignment,
+  applyAutoTidy,
+  applyBooleanOp,
+  applyZOrder,
+  convertNodeToPath,
+  deepClone,
+  getActiveArtboard,
+  getNodeBounds,
+  isDescendantOf,
+  mirrorNodeX,
+  nextUid,
+  shiftNode,
+  validateNodeGeometry,
+} from './operations'
 import type { CommandResult, DispatchOptions, SemanticCommand } from './types'
 
-let seq = 1
-export function nextUid(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36).slice(-4)}_${seq++}`
-}
-
-export function deepClone<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T
-}
-
-export function getActiveArtboard(doc: ProfileDocument, artboardId?: string): Artboard {
-  const id = artboardId ?? doc.activeArtboardId
-  return doc.artboards.find((a) => a.id === id) ?? doc.artboards[0]
-}
-
-export function getNodeBounds(n: ProfileNode): { x: number; y: number; w: number; h: number } {
-  if (n.type === 'dimension') {
-    return {
-      x: Math.min(n.x1, n.x2),
-      y: Math.min(n.y1, n.y2) - 8,
-      w: Math.max(10, Math.abs(n.x2 - n.x1)),
-      h: Math.abs(n.y2 - n.y1) + 16,
-    }
-  }
-  if (n.type === 'callout') {
-    const x1 = Math.min(n.x, n.tx)
-    const y1 = Math.min(n.y, n.ty - 12)
-    const x2 = Math.max(n.x, n.tx + Math.max(82, n.text.length * 6.8 + 14))
-    const y2 = Math.max(n.y, n.ty + 12)
-    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
-  }
-  if (n.type === 'branch') {
-    const poly = buildBranchPolygon(n)
-    if (poly.ok && poly.data.length) {
-      const xs = poly.data.map((p) => p.x)
-      const ys = poly.data.map((p) => p.y)
-      return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }
-    }
-    return { x: n.originX - 20, y: n.originY - 20, w: 40, h: 40 }
-  }
-  if (n.type === 'path') {
-    if (!n.anchors.length) return { x: 0, y: 0, w: 0, h: 0 }
-    const xs = n.anchors.map((a) => a.x)
-    const ys = n.anchors.map((a) => a.y)
-    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(4, Math.max(...xs) - Math.min(...xs)), h: Math.max(4, Math.max(...ys) - Math.min(...ys)) }
-  }
-  if (n.type === 'group') return { x: 0, y: 0, w: 0, h: 0 }
-  return { x: n.x, y: n.y, w: n.w, h: n.h }
-}
-
-function validateNodeGeometry(node: ProfileNode): CommandResult {
-  if (node.type === 'trench') {
-    const poly = buildTrenchPolygon(node)
-    if (!poly.ok) return { ok: false, code: poly.code, reason: poly.reason, targetId: node.id }
-    if (node.oxideThick > 0) {
-      const film = buildConformalFilm(poly.data, node.oxideThick, {
-        openTop: true,
-        removeBottom: node.bottomEtch,
-        targetId: node.id,
-      })
-      if (!film.ok) {
-        return {
-          ok: false,
-          code: film.code,
-          reason: film.reason,
-          targetId: node.id,
-          maxValidThickness: film.maxValidThickness,
-        }
-      }
-    }
-  }
-  if (node.type === 'branch') {
-    const poly = buildBranchPolygon(node)
-    if (!poly.ok) return { ok: false, code: poly.code, reason: poly.reason, targetId: node.id }
-  }
-  return { ok: true }
-}
-
-function shiftNode(node: ProfileNode, dx: number, dy: number): ProfileNode {
-  const c = deepClone(node)
-  if (c.type === 'dimension') {
-    c.x1 += dx; c.x2 += dx; c.y1 += dy; c.y2 += dy
-  } else if (c.type === 'callout') {
-    c.x += dx; c.tx += dx; c.y += dy; c.ty += dy
-  } else if (c.type === 'branch') {
-    c.originX += dx; c.originY += dy
-  } else if (c.type === 'path') {
-    c.anchors = c.anchors.map((a) => ({
-      ...a,
-      x: a.x + dx,
-      y: a.y + dy,
-      inHandle: a.inHandle ? { x: a.inHandle.x + dx, y: a.inHandle.y + dy } : a.inHandle,
-      outHandle: a.outHandle ? { x: a.outHandle.x + dx, y: a.outHandle.y + dy } : a.outHandle,
-    }))
-  } else if (c.type !== 'group') {
-    c.x += dx; c.y += dy
-  }
-  return c
-}
-
-function mirrorNodeX(node: ProfileNode, axisX: number): ProfileNode {
-  const c = deepClone(node)
-  const mx = (v: number) => 2 * axisX - v
-  if (c.type === 'dimension') {
-    c.x1 = mx(c.x1); c.x2 = mx(c.x2)
-  } else if (c.type === 'callout') {
-    c.x = mx(c.x); c.tx = mx(c.tx)
-  } else if (c.type === 'branch') {
-    c.originX = mx(c.originX)
-    c.angleDeg = 180 - c.angleDeg
-  } else if (c.type === 'path') {
-    c.anchors = c.anchors.map((a) => ({
-      ...a,
-      x: mx(a.x),
-      inHandle: a.inHandle ? { x: mx(a.inHandle.x), y: a.inHandle.y } : a.inHandle,
-      outHandle: a.outHandle ? { x: mx(a.outHandle.x), y: a.outHandle.y } : a.outHandle,
-    }))
-  } else if (c.type !== 'group') {
-    c.x = mx(c.x + c.w)
-  }
-  return c
-}
-
-function convertNodeToPath(node: ProfileNode): FreePathNode | null {
-  let pts: { x: number; y: number }[] = []
-  let mat = 'n_drift'
-  if (node.type === 'trench') {
-    const res = buildTrenchPolygon(node, 4)
-    if (!res.ok) return null
-    pts = res.data
-    mat = node.oxideThick > 0 ? node.oxideMat : node.fillMat
-  } else if (node.type === 'branch') {
-    const res = buildBranchPolygon(node)
-    if (!res.ok) return null
-    pts = res.data
-    mat = node.fillMat
-  } else if (node.type === 'layer' || node.type === 'implant') {
-    pts = rectPolygon(node.x, node.y, node.w, node.h)
-    mat = node.mat
-  } else {
-    return null
-  }
-  return {
-    id: node.id,
-    type: 'path',
-    name: `${node.name} (Path)`,
-    parentId: node.parentId,
-    visible: node.visible,
-    locked: node.locked,
-    roleTag: node.roleTag,
-    provenance: { source: 'user_specified', note: `由 ${node.type} 轉為自由路徑` },
-    anchors: pts.map((p) => ({ x: p.x, y: p.y })),
-    closed: true,
-    mat,
-    convertedFrom: { type: node.type, params: deepClone(node) as unknown as Record<string, unknown> },
-  }
-}
-
-function applyAlignment(doc: ProfileDocument, ids: string[], mode: 'left' | 'centerX' | 'top' | 'distributeH'): CommandResult {
-  const nodes = ids.map((id) => doc.nodes[id]).filter((n): n is ProfileNode => Boolean(n && !n.locked && n.type !== 'group'))
-  if (nodes.length < 2) return { ok: true, affectedIds: [] }
-  const boxes = nodes.map((n) => ({ n, b: getNodeBounds(n) }))
-
-  if (mode === 'left') {
-    const minX = Math.min(...boxes.map((x) => x.b.x))
-    boxes.forEach(({ n, b }) => { doc.nodes[n.id] = shiftNode(n, minX - b.x, 0) })
-  } else if (mode === 'centerX') {
-    const avg = boxes.reduce((s, x) => s + x.b.x + x.b.w / 2, 0) / boxes.length
-    boxes.forEach(({ n, b }) => { doc.nodes[n.id] = shiftNode(n, Math.round(avg - (b.x + b.w / 2)), 0) })
-  } else if (mode === 'top') {
-    const minY = Math.min(...boxes.map((x) => x.b.y))
-    boxes.forEach(({ n, b }) => { doc.nodes[n.id] = shiftNode(n, 0, minY - b.y) })
-  } else if (mode === 'distributeH' && boxes.length >= 3) {
-    const sorted = [...boxes].sort((a, b) => a.b.x - b.b.x)
-    const first = sorted[0].b.x
-    const last = sorted[sorted.length - 1].b.x
-    const step = (last - first) / (sorted.length - 1)
-    sorted.forEach(({ n, b }, i) => { doc.nodes[n.id] = shiftNode(n, Math.round(first + i * step - b.x), 0) })
-  }
-  return { ok: true, affectedIds: nodes.map((n) => n.id) }
-}
+export { deepClone, getActiveArtboard, getNodeBounds, nextUid }
 
 function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenance: ProvenanceSource): CommandResult {
   const ab = getActiveArtboard(doc)
@@ -211,12 +43,19 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     const src = cmd.copyFromId ? doc.artboards.find((a) => a.id === cmd.copyFromId) : null
     const newAbId = nextUid('ab')
     const newIds: string[] = []
+    const idMap = new Map<string, string>()
     if (src) {
+      for (const nid of src.nodeIds) {
+        const orig = doc.nodes[nid]
+        if (orig) idMap.set(nid, nextUid(orig.type.slice(0, 2)))
+      }
       for (const nid of src.nodeIds) {
         const orig = doc.nodes[nid]
         if (!orig) continue
         const copy = deepClone(orig)
-        copy.id = nextUid(orig.type.slice(0, 2))
+        copy.id = idMap.get(nid)!
+        if (copy.parentId && idMap.has(copy.parentId)) copy.parentId = idMap.get(copy.parentId)!
+        if (copy.type === 'group') copy.childIds = copy.childIds.map((c) => idMap.get(c) ?? c)
         doc.nodes[copy.id] = copy
         newIds.push(copy.id)
       }
@@ -228,10 +67,50 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
       width: src?.width ?? 840,
       height: src?.height ?? 520,
       scaleMode: cmd.scaleMode ?? src?.scaleMode ?? 'schematic',
+      calibration: src?.calibration ? deepClone(src.calibration) : undefined,
+      referenceImage: src?.referenceImage ? deepClone(src.referenceImage) : undefined,
       nodeIds: newIds,
     })
     doc.activeArtboardId = newAbId
     return { ok: true, createdIds: [newAbId] }
+  }
+  if (cmd.type === 'doc.rename_artboard') {
+    const target = doc.artboards.find((a) => a.id === cmd.artboardId)
+    if (!target) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定畫板' }
+    if (cmd.name.trim()) target.name = cmd.name.trim()
+    if (cmd.subtitle !== undefined) target.subtitle = cmd.subtitle
+    return { ok: true, affectedIds: [target.id] }
+  }
+  if (cmd.type === 'doc.delete_artboard') {
+    if (doc.artboards.length <= 1) return { ok: false, code: 'INVALID_COMMAND', reason: '至少需保留一個畫板，無法刪除最後畫板' }
+    const idx = doc.artboards.findIndex((a) => a.id === cmd.artboardId)
+    if (idx < 0) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定畫板' }
+    const removed = doc.artboards[idx]
+    for (const nid of removed.nodeIds) delete doc.nodes[nid]
+    doc.artboards.splice(idx, 1)
+    if (doc.activeArtboardId === removed.id) doc.activeArtboardId = doc.artboards[Math.max(0, idx - 1)].id
+    return { ok: true, affectedIds: [removed.id] }
+  }
+  if (cmd.type === 'doc.auto_tidy') return applyAutoTidy(doc, cmd.artboardId)
+  if (cmd.type === 'artboard.set_reference') {
+    const target = getActiveArtboard(doc, cmd.artboardId)
+    target.referenceImage = cmd.reference ? deepClone(cmd.reference) : null
+    return { ok: true, affectedIds: [target.id] }
+  }
+  if (cmd.type === 'artboard.update_reference') {
+    const target = getActiveArtboard(doc, cmd.artboardId)
+    if (!target.referenceImage) return { ok: false, code: 'NOT_FOUND', reason: '目前畫板沒有參考底圖' }
+    target.referenceImage = { ...target.referenceImage, ...cmd.patch }
+    return { ok: true, affectedIds: [target.id] }
+  }
+  if (cmd.type === 'artboard.calibrate_scale') {
+    const target = getActiveArtboard(doc, cmd.artboardId)
+    if (!Number.isFinite(cmd.pxPerUm) || cmd.pxPerUm <= 0) {
+      return { ok: false, code: 'INVALID_NUMERIC', reason: '校正比例必須為正有限數值' }
+    }
+    target.calibration = { pxPerUm: Number(cmd.pxPerUm.toFixed(4)), unit: cmd.unit }
+    target.scaleMode = cmd.scaleMode
+    return { ok: true, affectedIds: [target.id] }
   }
   if (cmd.type === 'node.add') {
     const node: ProfileNode = {
@@ -264,6 +143,11 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     for (const id of cmd.ids) {
       const n = doc.nodes[id]
       if (!n || n.locked) continue
+      if (n.type === 'group') n.childIds.forEach((cid) => { if (doc.nodes[cid]) doc.nodes[cid].parentId = null })
+      if (n.parentId && doc.nodes[n.parentId]?.type === 'group') {
+        const p = doc.nodes[n.parentId] as GroupNode
+        p.childIds = p.childIds.filter((c) => c !== id)
+      }
       delete doc.nodes[id]
       ab.nodeIds = ab.nodeIds.filter((x) => x !== id)
       deleted.push(id)
@@ -322,18 +206,21 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     const validIds = cmd.ids.filter((id) => Boolean(doc.nodes[id]))
     if (validIds.length < 2) return { ok: false, code: 'INVALID_COMMAND', reason: '建立群組至少需要選取 2 個物件' }
     const gid = nextUid('grp')
-    const grp: GroupNode = {
-      id: gid,
-      type: 'group',
-      name: cmd.name ?? `元件群組 (${validIds.length})`,
-      childIds: validIds,
-      visible: true,
-      locked: false,
-      provenance: { source: provenance },
+    doc.nodes[gid] = {
+      id: gid, type: 'group', name: cmd.name ?? `元件群組 (${validIds.length})`,
+      childIds: validIds, visible: true, locked: false, provenance: { source: provenance },
     }
-    doc.nodes[gid] = grp
     validIds.forEach((cid) => { doc.nodes[cid].parentId = gid })
     ab.nodeIds.push(gid)
+    return { ok: true, createdIds: [gid] }
+  }
+  if (cmd.type === 'node.create_group') {
+    const gid = nextUid('grp')
+    doc.nodes[gid] = {
+      id: gid, type: 'group', name: cmd.name ?? '空白群組資料夾',
+      childIds: [], collapsed: false, visible: true, locked: false, provenance: { source: provenance },
+    }
+    getActiveArtboard(doc, cmd.artboardId).nodeIds.push(gid)
     return { ok: true, createdIds: [gid] }
   }
   if (cmd.type === 'node.ungroup') {
@@ -344,6 +231,37 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     ab.nodeIds = ab.nodeIds.filter((x) => x !== cmd.groupId)
     return { ok: true, affectedIds: grp.childIds }
   }
+  if (cmd.type === 'node.set_parent') {
+    const node = doc.nodes[cmd.id]
+    if (!node) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定節點' }
+    if (cmd.parentId === cmd.id) return { ok: false, code: 'INVALID_COMMAND', reason: '節點不可將自己設為群組父層' }
+    if (cmd.parentId) {
+      const targetGrp = doc.nodes[cmd.parentId]
+      if (!targetGrp || targetGrp.type !== 'group') return { ok: false, code: 'INVALID_COMMAND', reason: '目標父層必須為群組資料夾' }
+      if (isDescendantOf(doc, cmd.parentId, cmd.id)) return { ok: false, code: 'INVALID_COMMAND', reason: '偵測到循環群組嵌套，已攔截' }
+    }
+    if (node.parentId && doc.nodes[node.parentId]?.type === 'group') {
+      const oldG = doc.nodes[node.parentId] as GroupNode
+      oldG.childIds = oldG.childIds.filter((c) => c !== cmd.id)
+    }
+    node.parentId = cmd.parentId
+    if (cmd.parentId) {
+      const newG = doc.nodes[cmd.parentId] as GroupNode
+      if (!newG.childIds.includes(cmd.id)) newG.childIds.push(cmd.id)
+    }
+    return { ok: true, affectedIds: [cmd.id] }
+  }
+  if (cmd.type === 'node.reorder') {
+    const targetAb = getActiveArtboard(doc, cmd.artboardId)
+    const curIdx = targetAb.nodeIds.indexOf(cmd.id)
+    if (curIdx < 0) return { ok: false, code: 'NOT_FOUND', reason: '畫板中找不到指定節點' }
+    const clamped = Math.max(0, Math.min(targetAb.nodeIds.length - 1, cmd.targetIndex))
+    targetAb.nodeIds.splice(curIdx, 1)
+    targetAb.nodeIds.splice(clamped, 0, cmd.id)
+    return { ok: true, affectedIds: [cmd.id] }
+  }
+  if (cmd.type === 'node.z_order') return applyZOrder(getActiveArtboard(doc, cmd.artboardId), cmd.ids, cmd.direction)
+  if (cmd.type === 'node.boolean') return applyBooleanOp(doc, cmd.ids, cmd.op, provenance)
   if (cmd.type === 'node.convert_to_path') {
     const cur = doc.nodes[cmd.id]
     if (!cur) return { ok: false, code: 'NOT_FOUND', reason: '找不到節點' }
@@ -355,18 +273,54 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   if (cmd.type === 'trench.remove_film_region') {
     const cur = doc.nodes[cmd.id]
     if (!cur || cur.type !== 'trench') return { ok: false, code: 'NOT_FOUND', reason: '找不到指定溝槽' }
-    const next: TrenchNode = {
-      ...cur,
-      bottomEtch: cmd.region === 'bottom',
-      removedFilmRegions: cmd.region === 'bottom' ? ['bottom'] : [],
-    }
+    const next: TrenchNode = { ...cur, bottomEtch: cmd.region === 'bottom', removedFilmRegions: cmd.region === 'bottom' ? ['bottom'] : [] }
     const check = validateNodeGeometry(next)
     if (!check.ok) return check
     doc.nodes[cmd.id] = next
     return { ok: true, affectedIds: [cmd.id] }
   }
-  if (cmd.type === 'node.align') {
-    return applyAlignment(doc, cmd.ids, cmd.mode)
+  if (cmd.type === 'node.align') return applyAlignment(doc, cmd.ids, cmd.mode)
+  if (cmd.type === 'component.save') {
+    const valid = cmd.ids.map((id) => doc.nodes[id]).filter((n): n is ProfileNode => Boolean(n))
+    if (!valid.length) return { ok: false, code: 'INVALID_COMMAND', reason: '請先選取至少一個物件再存為個人元件' }
+    const boxes = valid.filter((n) => n.type !== 'group').map(getNodeBounds)
+    const minX = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0
+    const minY = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0
+    const compId = nextUid('comp')
+    doc.components.push({
+      id: compId,
+      name: cmd.name.trim() || `我的元件 ${doc.components.length + 1}`,
+      nodes: valid.map((n) => shiftNode(n, -minX, -minY)),
+      bindings: [],
+    })
+    return { ok: true, createdIds: [compId] }
+  }
+  if (cmd.type === 'component.insert') {
+    const comp = doc.components.find((c) => c.id === cmd.componentId)
+    if (!comp) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定的個人元件' }
+    const targetAb = getActiveArtboard(doc, cmd.artboardId)
+    const ox = cmd.x ?? Math.round(targetAb.width * 0.35)
+    const oy = cmd.y ?? Math.round(targetAb.height * 0.3)
+    const idMap = new Map<string, string>()
+    for (const orig of comp.nodes) idMap.set(orig.id, nextUid(orig.type.slice(0, 2)))
+    const created: string[] = []
+    for (const orig of comp.nodes) {
+      const copy = shiftNode(orig, ox, oy)
+      copy.id = idMap.get(orig.id)!
+      copy.parentId = orig.parentId && idMap.has(orig.parentId) ? idMap.get(orig.parentId)! : null
+      if (copy.type === 'group') copy.childIds = copy.childIds.map((c) => idMap.get(c) ?? c)
+      copy.provenance = { source: provenance, note: `由個人元件「${comp.name}」插入` }
+      doc.nodes[copy.id] = copy
+      targetAb.nodeIds.push(copy.id)
+      created.push(copy.id)
+    }
+    return { ok: true, createdIds: created }
+  }
+  if (cmd.type === 'component.delete') {
+    const idx = doc.components.findIndex((c) => c.id === cmd.componentId)
+    if (idx < 0) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定的個人元件' }
+    doc.components.splice(idx, 1)
+    return { ok: true, affectedIds: [cmd.componentId] }
   }
   return { ok: false, code: 'INVALID_COMMAND', reason: '未支援的命令類型' }
 }
@@ -377,29 +331,12 @@ export class ProfileCommandBus {
   private redoStack: ProfileDocument[] = []
   private dirtyFlag = false
 
-  constructor(initialDoc: ProfileDocument) {
-    this.doc = deepClone(initialDoc)
-  }
-
-  getDocument(): ProfileDocument {
-    return this.doc
-  }
-
-  isDirty(): boolean {
-    return this.dirtyFlag
-  }
-
-  markSaved(): void {
-    this.dirtyFlag = false
-  }
-
-  canUndo(): boolean {
-    return this.undoStack.length > 0
-  }
-
-  canRedo(): boolean {
-    return this.redoStack.length > 0
-  }
+  constructor(initialDoc: ProfileDocument) { this.doc = deepClone(initialDoc) }
+  getDocument(): ProfileDocument { return this.doc }
+  isDirty(): boolean { return this.dirtyFlag }
+  markSaved(): void { this.dirtyFlag = false }
+  canUndo(): boolean { return this.undoStack.length > 0 }
+  canRedo(): boolean { return this.redoStack.length > 0 }
 
   replaceDocument(nextDoc: ProfileDocument, dirty = false): void {
     this.doc = deepClone(nextDoc)

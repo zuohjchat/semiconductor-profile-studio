@@ -43,6 +43,9 @@ export type ProfileNodeType =
   | 'arrowGroup'
   | 'callout'
   | 'dimension'
+  | 'insetZoom'
+  | 'breakLine'
+  | 'sectionLine'
 
 export interface LayerNode extends NodeBase {
   type: 'layer'
@@ -147,6 +150,42 @@ export interface DimensionNode extends NodeBase {
   label: string
 }
 
+export interface InsetZoomNode extends NodeBase {
+  type: 'insetZoom'
+  /** Source capture box on the structure */
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Magnified callout lens position and size */
+  viewX: number
+  viewY: number
+  viewW: number
+  viewH: number
+  zoom: number
+  label: string
+}
+
+export interface BreakLineNode extends NodeBase {
+  type: 'breakLine'
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  orientation: 'horizontal' | 'vertical'
+  amplitude: number
+}
+
+export interface SectionLineNode extends NodeBase {
+  type: 'sectionLine'
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  label: string
+  kind: 'section' | 'center'
+}
+
 export type ProfileNode =
   | LayerNode
   | TrenchNode
@@ -157,6 +196,9 @@ export type ProfileNode =
   | ArrowGroupNode
   | CalloutNode
   | DimensionNode
+  | InsetZoomNode
+  | BreakLineNode
+  | SectionLineNode
 
 export interface StructuralBinding {
   id: string
@@ -168,6 +210,19 @@ export interface StructuralBinding {
   detached?: boolean
 }
 
+export interface ReferenceImage {
+  dataUrl: string
+  name?: string
+  x: number
+  y: number
+  w: number
+  h: number
+  opacity: number
+  rotation: number
+  locked: boolean
+  visible: boolean
+}
+
 export interface Artboard {
   id: string
   name: string
@@ -176,6 +231,7 @@ export interface Artboard {
   height: number
   scaleMode: ScaleMode
   calibration?: { pxPerUm: number; unit: 'um' | 'nm' }
+  referenceImage?: ReferenceImage | null
   nodeIds: string[]
 }
 

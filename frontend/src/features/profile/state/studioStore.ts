@@ -4,6 +4,7 @@ import type { CommandResult, DispatchOptions, SemanticCommand } from '../command
 import { createTemplateDocument, type TemplateKey } from '../document/templates'
 import type { ProfileDocument, ProfileNode } from '../document/types'
 import { serializeDocument, validateDocument } from '../document/validator'
+import { buildBasicShapeAnchors, type BasicShapeKind } from '../geometry/primitives'
 import type { GuideLine } from '../geometry/smartGuides'
 import type { Point2D } from '../geometry/types'
 
@@ -11,6 +12,8 @@ export type StudioTool =
   | 'select'
   | 'node'
   | 'pan'
+  | 'shape'
+  | 'eyedropper'
   | 'trench'
   | 'branch'
   | 'layer'
@@ -18,26 +21,62 @@ export type StudioTool =
   | 'pen'
   | 'arrow'
   | 'callout'
+  | 'calibrate'
 
 export type WorkspaceMode = 'dock' | 'hud'
 export type UiTheme = 'slate' | 'obsidian'
+export type TreeViewMode = 'category' | 'zorder'
+export type TraceCompareMode = 'overlay' | 'split' | 'flash'
 
-export const TOOL_META: Record<StudioTool, { label: string; short: string; key: string; hint: string; create?: boolean }> = {
-  select:  { label: '選取與直接操作', short: '選取', key: 'V', hint: '點擊物件選取 · 拖曳橘色控制點調整幾何 · 滾輪縮放 · 空白鍵平移' },
-  node:    { label: '節點 / 曲線編輯', short: '節點', key: 'A', hint: '點擊自由路徑拖曳節點與 Bézier 控制柄 · 按 Esc 還原拖曳' },
-  pan:     { label: '平移畫布', short: '平移', key: 'H', hint: '按住左鍵拖曳平移畫布 · 滾輪以游標為中心縮放' },
-  trench:  { label: '建立 U/V/斜壁溝槽', short: '溝槽', key: 'T', hint: '請在畫布上點擊放置「U-Trench 溝槽」，按 Esc 取消', create: true },
-  branch:  { label: '建立斜向 Branch 分支', short: '分支', key: 'B', hint: '請在畫布上點擊放置「斜向 Branch 分支」，按 Esc 取消', create: true },
-  layer:   { label: '建立 EPI / 疊層材料', short: '疊層', key: 'L', hint: '請在畫布上點擊放置「EPI 材料疊層」，按 Esc 取消', create: true },
-  implant: { label: '建立摻雜 / 屏蔽區', short: '摻雜', key: 'D', hint: '請在畫布上點擊放置「P⁺ 屏蔽植入區」，按 Esc 取消', create: true },
-  pen:     { label: '自由多邊形 / Bézier 鋼筆', short: '鋼筆', key: 'P', hint: '點擊新增錨點，拖曳拉出 Bézier 控制柄 · 雙擊或按 Enter 封閉完成 · Esc 取消', create: true },
-  arrow:   { label: '建立製程箭頭組', short: '箭頭', key: 'R', hint: '請在畫布上點擊放置「製程箭頭組」，按 Esc 取消', create: true },
-  callout: { label: '建立工程標註引線', short: '標註', key: 'M', hint: '請在畫布上點擊放置「工程引線標註」，按 Esc 取消', create: true },
+export const BASIC_SHAPE_META: Record<BasicShapeKind, { label: string; glyph: string }> = {
+  rect: { label: '矩形 (Rectangle)', glyph: '▭' },
+  roundedRect: { label: '圓角矩形', glyph: '▢' },
+  circle: { label: '圓形 (Circle)', glyph: '◯' },
+  ellipse: { label: '橢圓 (Ellipse)', glyph: '⬭' },
+  trapezoid: { label: '梯形 (Trapezoid)', glyph: '⏢' },
+  triangle: { label: '三角形 (Triangle)', glyph: '△' },
+  polygon: { label: '正六邊形', glyph: '⬡' },
+  line: { label: '直線 / 折線', glyph: '╱' },
 }
 
-export function createNodeFromTool(tool: StudioTool, cx: number, cy: number): ProfileNode | null {
+export const TOOL_META: Record<StudioTool, { label: string; short: string; key: string; hint: string; create?: boolean }> = {
+  select:     { label: '選取與直接操作', short: '選取', key: 'V', hint: '點擊物件選取 · 拖曳橘色控制點調整幾何 · 滾輪縮放 · 空白鍵平移 · Ctrl+K 指令面板' },
+  node:       { label: '節點 / 曲線編輯', short: '節點', key: 'A', hint: '點擊自由路徑拖曳節點與 Bézier 控制柄 · 按 Esc 還原拖曳' },
+  pan:        { label: '平移畫布', short: '平移', key: 'H', hint: '按住左鍵拖曳平移畫布 · 滾輪以游標為中心縮放' },
+  shape:      { label: '基本幾何形狀', short: '形狀', key: 'U', hint: '請在畫布上點擊放置基本幾何形狀，按 Esc 取消', create: true },
+  eyedropper: { label: '樣式吸管工具', short: '吸管', key: 'I', hint: '點擊畫布上任一物件吸取材料並套用至已選物件，按 Esc 取消' },
+  trench:     { label: '建立 U/V/斜壁溝槽', short: '溝槽', key: 'T', hint: '請在畫布上點擊放置「U-Trench 溝槽」，按 Esc 取消', create: true },
+  branch:     { label: '建立斜向 Branch 分支', short: '分支', key: 'B', hint: '請在畫布上點擊放置「斜向 Branch 分支」，按 Esc 取消', create: true },
+  layer:      { label: '建立 EPI / 疊層材料', short: '疊層', key: 'L', hint: '請在畫布上點擊放置「EPI 材料疊層」，按 Esc 取消', create: true },
+  implant:    { label: '建立摻雜 / 屏蔽區', short: '摻雜', key: 'D', hint: '請在畫布上點擊放置「P⁺ 屏蔽植入區」，按 Esc 取消', create: true },
+  pen:        { label: '自由多邊形 / Bézier 鋼筆', short: '鋼筆', key: 'P', hint: '點擊新增錨點，拖曳拉出 Bézier 控制柄 · 雙擊或按 Enter 封閉完成 · Esc 取消', create: true },
+  arrow:      { label: '建立製程箭頭組', short: '箭頭', key: 'R', hint: '請在畫布上點擊放置「製程箭頭組」，按 Esc 取消', create: true },
+  callout:    { label: '建立工程標註引線', short: '標註', key: 'M', hint: '請在畫布上點擊放置「工程引線標註」，按 Esc 取消', create: true },
+  calibrate:  { label: '兩點比例校正', short: '校正', key: 'K', hint: '請依序在參考底圖上點擊兩個已知距離的端點進行比例校正，按 Esc 取消', create: true },
+}
+
+export function createBasicShapeNode(kind: BasicShapeKind, cx: number, cy: number): ProfileNode {
+  const { anchors, closed, strokeOnly } = buildBasicShapeAnchors(kind, Math.round(cx), Math.round(cy))
+  return {
+    id: nextUid('shp'),
+    type: 'path',
+    name: BASIC_SHAPE_META[kind].label,
+    anchors,
+    closed,
+    strokeOnly,
+    mat: 'oxide',
+    visible: true,
+    locked: false,
+    roleTag: 'Basic Shape',
+  }
+}
+
+export function createNodeFromTool(tool: StudioTool, cx: number, cy: number, shapeKind: BasicShapeKind = 'rect'): ProfileNode | null {
   const x = Math.round(cx)
   const y = Math.round(cy)
+  if (tool === 'shape') {
+    return createBasicShapeNode(shapeKind, x, y)
+  }
   if (tool === 'trench') {
     return {
       id: nextUid('tr'), type: 'trench', name: 'New Gate Trench',
@@ -129,6 +168,33 @@ export function createNodeFromPreset(presetId: string, cx: number, cy: number): 
       x1: x - 110, y1: y, x2: x + 110, y2: y, label: 'Pitch = 2.5 μm', visible: true, locked: false,
     }
   }
+  if (presetId === 'lib_inset') {
+    return {
+      id: nextUid('in'), type: 'insetZoom', name: '局部放大鏡 (Inset)',
+      x: x - 34, y: y - 24, w: 68, h: 48,
+      viewX: Math.min(540, x + 90), viewY: Math.max(40, y - 90), viewW: 150, viewH: 106,
+      zoom: 2.2, label: 'Detail A (2.2×)', visible: true, locked: false, roleTag: 'Inset',
+    }
+  }
+  if (presetId === 'lib_breakline') {
+    return {
+      id: nextUid('bk'), type: 'breakLine', name: '斷裂省略線',
+      x1: x - 110, y1: y, x2: x + 110, y2: y,
+      orientation: 'horizontal', amplitude: 8, visible: true, locked: false, roleTag: 'Break',
+    }
+  }
+  if (presetId === 'lib_sectionline') {
+    return {
+      id: nextUid('sc'), type: 'sectionLine', name: "切面線 B–B'",
+      x1: x - 130, y1: y, x2: x + 130, y2: y,
+      label: "B–B'", kind: 'section', visible: true, locked: false, roleTag: 'Section',
+    }
+  }
+  const shapeMap: Record<string, BasicShapeKind> = {
+    lib_rect: 'rect', lib_rrect: 'roundedRect', lib_circle: 'circle', lib_ellipse: 'ellipse',
+    lib_trapezoid: 'trapezoid', lib_triangle: 'triangle', lib_polygon: 'polygon', lib_line: 'line',
+  }
+  if (shapeMap[presetId]) return createBasicShapeNode(shapeMap[presetId], x, y)
   return createNodeFromTool('trench', x, y)!
 }
 
@@ -140,8 +206,18 @@ export function createStudioStore() {
   const ui = reactive({
     templateKey: initialTemplate as TemplateKey,
     tool: 'select' as StudioTool,
+    activeShape: 'rect' as BasicShapeKind,
+    sampledMat: null as string | null,
     workspace: 'dock' as WorkspaceMode,
     theme: 'slate' as UiTheme,
+    treeViewMode: 'category' as TreeViewMode,
+    compareMode: false,
+    traceCompareMode: 'overlay' as TraceCompareMode,
+    splitRatio: 0.5,
+    flashShowRef: false,
+    calibratePoints: [] as Point2D[],
+    commandPaletteOpen: false,
+    contextMenu: { open: false, x: 0, y: 0, nodeId: null as string | null },
     showRailLabels: false,
     leftCollapsed: false,
     rightCollapsed: false,
@@ -188,7 +264,7 @@ export function createStudioStore() {
       return res
     }
     version.value++
-    if (res.createdIds?.length && cmd.type !== 'doc.create_artboard') {
+    if (res.createdIds?.length && cmd.type !== 'doc.create_artboard' && cmd.type !== 'component.save') {
       ui.selectedIds = [...res.createdIds]
     }
     if (cmd.type === 'node.delete') {

@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { deepClone, getNodeBounds, nextUid } from '../commands/bus'
-import type { BranchNode, FreePathNode, ProfileNode } from '../document/types'
+import type { Artboard, BranchNode, FreePathNode, ProfileNode } from '../document/types'
 import { solveBranchGeometry } from '../geometry/primitives'
 import { computeSmartGuides } from '../geometry/smartGuides'
 import type { BezierAnchor, Point2D } from '../geometry/types'
+import ArtboardBar from '../panels/ArtboardBar.vue'
 import { TOOL_META, createNodeFromTool, type StudioStore } from '../state/studioStore'
 import CanvasDefs from './CanvasDefs.vue'
 import CanvasNodes from './CanvasNodes.vue'
 import CanvasOverlay from './CanvasOverlay.vue'
+import CompareArtboards from './CompareArtboards.vue'
+import ReferenceUnderlay from './ReferenceUnderlay.vue'
 import { computeGhostNode } from './renderHelpers'
 
 const props = defineProps<{ store: StudioStore }>()
@@ -26,19 +29,56 @@ type DragSession =
   | { kind: 'branchTip'; pointerId: number; nodeId: string; orig: BranchNode }
   | { kind: 'bezierAnchor'; pointerId: number; nodeId: string; index: number; part: 'pt' | 'in' | 'out'; orig: FreePathNode }
   | { kind: 'penHandle'; pointerId: number; anchorIndex: number }
+  | { kind: 'splitDivider'; pointerId: number }
 
 let drag: DragSession | null = null
 
 const isCreateTool = computed(() => Boolean(TOOL_META[props.store.ui.tool].create))
 const cursorClass = computed(() =>
-  spaceDown.value || props.store.ui.tool === 'pan' ? 'cur-grab' : isCreateTool.value ? 'cur-crosshair' : 'cur-default',
+  spaceDown.value || props.store.ui.tool === 'pan'
+    ? 'cur-grab'
+    : isCreateTool.value || props.store.ui.tool === 'eyedropper'
+      ? 'cur-crosshair'
+      : 'cur-default',
 )
 const displayNodes = computed<ProfileNode[]>(() =>
   props.store.activeNodes.value.map((n) => draftOverride.value[n.id] ?? n),
 )
 const ghostNode = computed(() => {
-  if (!props.store.ui.pointerInCanvas || !isCreateTool.value || props.store.ui.tool === 'pen') return null
-  return computeGhostNode(props.store.ui.tool, props.store.ui.cursorWorld.x, props.store.ui.cursorWorld.y)
+  if (!props.store.ui.pointerInCanvas || !isCreateTool.value || props.store.ui.tool === 'pen' || props.store.ui.tool === 'calibrate') {
+    return null
+  }
+  return computeGhostNode(
+    props.store.ui.tool,
+    props.store.ui.cursorWorld.x,
+    props.store.ui.cursorWorld.y,
+    props.store.ui.activeShape,
+  )
+})
+
+const refImg = computed(() => props.store.activeArtboard.value.referenceImage ?? null)
+const splitX = computed(() => Math.round(props.store.activeArtboard.value.width * props.store.ui.splitRatio))
+const showRefUnderlay = computed(() => {
+  if (!refImg.value || !refImg.value.visible) return false
+  if (props.store.ui.traceCompareMode === 'flash') return props.store.ui.flashShowRef
+  return true
+})
+const hideVectorsForFlash = computed(() =>
+  Boolean(refImg.value?.visible && props.store.ui.traceCompareMode === 'flash' && props.store.ui.flashShowRef),
+)
+
+const compareLayout = computed(() => {
+  const gap = 40
+  let offsetX = 0
+  return props.store.doc.value.artboards.map((ab) => {
+    const item = {
+      ab,
+      offsetX,
+      nodes: ab.nodeIds.map((id) => props.store.doc.value.nodes[id]).filter(Boolean),
+    }
+    offsetX += ab.width + gap
+    return item
+  })
 })
 
 function screenToWorld(clientX: number, clientY: number): Point2D {
@@ -51,16 +91,24 @@ function screenToWorld(clientX: number, clientY: number): Point2D {
 function zoomFit() {
   const rect = viewportEl.value?.getBoundingClientRect()
   if (!rect || rect.width < 100) return
-  const ab = props.store.activeArtboard.value
   const hud = props.store.ui.workspace === 'hud'
   const padL = hud && !props.store.ui.leftCollapsed ? 254 : 36
   const padR = hud && !props.store.ui.rightCollapsed ? 296 : 36
   const availW = Math.max(200, rect.width - padL - padR)
-  const availH = Math.max(200, rect.height - 46 - (hud ? 76 : 36))
-  const scale = Math.min(availW / ab.width, availH / ab.height, 1.35)
+  const availH = Math.max(200, rect.height - 76 - (hud ? 76 : 36))
+
+  let totalW = props.store.activeArtboard.value.width
+  let totalH = props.store.activeArtboard.value.height
+  if (props.store.ui.compareMode && compareLayout.value.length > 0) {
+    const last = compareLayout.value[compareLayout.value.length - 1]
+    totalW = last.offsetX + last.ab.width
+    totalH = Math.max(...compareLayout.value.map((c) => c.ab.height)) + 34
+  }
+
+  const scale = Math.min(availW / totalW, availH / totalH, 1.35)
   props.store.ui.view.scale = Number(scale.toFixed(3))
-  props.store.ui.view.x = Math.round(padL + (availW - ab.width * scale) / 2)
-  props.store.ui.view.y = Math.round(46 + (availH - ab.height * scale) / 2)
+  props.store.ui.view.x = Math.round(padL + (availW - totalW * scale) / 2)
+  props.store.ui.view.y = Math.round(46 + (availH - totalH * scale) / 2)
 }
 
 function zoomBy(factor: number, cx?: number, cy?: number) {
@@ -68,7 +116,7 @@ function zoomBy(factor: number, cx?: number, cy?: number) {
   const mx = cx ?? (rect ? rect.width / 2 : 400)
   const my = cy ?? (rect ? rect.height / 2 : 300)
   const v = props.store.ui.view
-  const nextScale = Math.max(0.25, Math.min(4, v.scale * factor))
+  const nextScale = Math.max(0.2, Math.min(4, v.scale * factor))
   const ratio = nextScale / v.scale
   v.x = mx - (mx - v.x) * ratio
   v.y = my - (my - v.y) * ratio
@@ -90,6 +138,9 @@ function cancelActiveInteraction() {
     penDraft.value = []
     props.store.showToast('已取消鋼筆繪製並還原')
   }
+  if (props.store.ui.tool === 'calibrate') {
+    props.store.ui.calibratePoints = []
+  }
 }
 
 function commitPenPath(closed: boolean) {
@@ -104,8 +155,40 @@ function commitPenPath(closed: boolean) {
   props.store.showToast('已建立自由曲線路徑（可按 A 編輯 Bézier 節點）')
 }
 
+function handleEyedropper(nodeId: string | undefined) {
+  if (!nodeId) return
+  const src = props.store.doc.value.nodes[nodeId]
+  if (!src) return
+  const mat = 'mat' in src ? src.mat : 'fillMat' in src ? src.fillMat : null
+  if (!mat) return
+  props.store.ui.sampledMat = mat
+  const targets = props.store.ui.selectedIds.filter((id) => id !== nodeId)
+  if (targets.length) {
+    const cmds = targets
+      .map((id) => props.store.doc.value.nodes[id])
+      .filter((n): n is ProfileNode => Boolean(n && !n.locked && ('mat' in n || 'fillMat' in n)))
+      .map((n) => ({
+        type: 'node.update' as const,
+        id: n.id,
+        patch: ('mat' in n ? { mat } : { fillMat: mat }) as Partial<ProfileNode>,
+      }))
+    if (cmds.length) {
+      props.store.dispatchBatch(cmds)
+      props.store.showToast(`已吸取「${src.name}」材料並套用至 ${cmds.length} 個物件`)
+      props.store.setTool('select')
+      return
+    }
+  }
+  props.store.showToast(`已吸取材料：${mat}（選取目標後再點擊即可套用）`)
+}
+
 function startHandleDrag(e: PointerEvent, target: SVGElement, world: Point2D): boolean {
   const handle = target.dataset.handle
+  if (handle === 'splitDivider') {
+    svgEl.value?.setPointerCapture(e.pointerId)
+    drag = { kind: 'splitDivider', pointerId: e.pointerId }
+    return true
+  }
   const id = target.dataset.id
   if (!handle || !id) return false
   const orig = props.store.doc.value.nodes[id]
@@ -145,6 +228,24 @@ function onPointerDown(e: PointerEvent) {
     drag = { kind: 'pan', pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origVx: props.store.ui.view.x, origVy: props.store.ui.view.y }
     return
   }
+  if (props.store.ui.compareMode) return
+
+  if (props.store.ui.tool === 'calibrate') {
+    if (props.store.ui.calibratePoints.length >= 2) props.store.ui.calibratePoints = []
+    props.store.ui.calibratePoints.push({ x: Math.round(world.x), y: Math.round(world.y) })
+    if (props.store.ui.calibratePoints.length === 2) {
+      props.store.ui.selectedIds = []
+      props.store.showToast('已選取兩點，請於右側屬性面板輸入實際物理距離並套用')
+    }
+    return
+  }
+
+  const target = e.target as SVGElement | null
+  if (props.store.ui.tool === 'eyedropper') {
+    const nodeId = target?.closest<SVGElement>('[data-node-id]')?.dataset.nodeId
+    handleEyedropper(nodeId)
+    return
+  }
   if (props.store.ui.tool === 'pen') {
     penDraft.value.push({ x: Math.round(world.x), y: Math.round(world.y), smooth: true })
     svgEl.value?.setPointerCapture(e.pointerId)
@@ -152,7 +253,7 @@ function onPointerDown(e: PointerEvent) {
     return
   }
   if (isCreateTool.value) {
-    const node = createNodeFromTool(props.store.ui.tool, world.x, world.y)
+    const node = createNodeFromTool(props.store.ui.tool, world.x, world.y, props.store.ui.activeShape)
     if (node) {
       props.store.dispatch({ type: 'node.add', node })
       props.store.setTool('select')
@@ -160,11 +261,21 @@ function onPointerDown(e: PointerEvent) {
     }
     return
   }
-  const target = e.target as SVGElement | null
   if (target && startHandleDrag(e, target, world)) return
   const nodeId = target?.closest<SVGElement>('[data-node-id]')?.dataset.nodeId
   if (nodeId) startMove(e, nodeId)
   else props.store.ui.selectedIds = []
+}
+
+function onCanvasContextMenu(e: MouseEvent) {
+  if (props.store.ui.compareMode) return
+  const target = e.target as SVGElement | null
+  const nodeId = target?.closest<SVGElement>('[data-node-id]')?.dataset.nodeId
+  if (!nodeId) return
+  if (!props.store.ui.selectedIds.includes(nodeId)) {
+    props.store.ui.selectedIds = [nodeId]
+  }
+  props.store.ui.contextMenu = { open: true, x: e.clientX, y: e.clientY, nodeId }
 }
 
 function applyMoveDrag(world: Point2D, session: Extract<DragSession, { kind: 'move' }>) {
@@ -181,8 +292,11 @@ function applyMoveDrag(world: Point2D, session: Extract<DragSession, { kind: 'mo
   const next: Record<string, ProfileNode> = {}
   for (const [id, orig] of Object.entries(session.origNodes)) {
     const c = deepClone(orig)
-    if (c.type === 'dimension') { c.x1 += dx; c.x2 += dx; c.y1 += dy; c.y2 += dy }
-    else if (c.type === 'callout') { c.x += dx; c.tx += dx; c.y += dy; c.ty += dy }
+    if (c.type === 'dimension' || c.type === 'breakLine' || c.type === 'sectionLine') {
+      c.x1 += dx; c.x2 += dx; c.y1 += dy; c.y2 += dy
+    } else if (c.type === 'insetZoom') {
+      c.x += dx; c.y += dy; c.viewX += dx; c.viewY += dy
+    } else if (c.type === 'callout') { c.x += dx; c.tx += dx; c.y += dy; c.ty += dy }
     else if (c.type === 'branch') { c.originX += dx; c.originY += dy }
     else if (c.type === 'path') {
       c.anchors = c.anchors.map((a) => ({
@@ -219,6 +333,9 @@ function onPointerMove(e: PointerEvent) {
   if (drag.kind === 'pan') {
     props.store.ui.view.x = drag.origVx + (e.clientX - drag.startX)
     props.store.ui.view.y = drag.origVy + (e.clientY - drag.startY)
+  } else if (drag.kind === 'splitDivider') {
+    const ratio = Math.max(0.05, Math.min(0.95, world.x / props.store.activeArtboard.value.width))
+    props.store.ui.splitRatio = Number(ratio.toFixed(3))
   } else if (drag.kind === 'penHandle') {
     const a = penDraft.value[drag.anchorIndex]
     if (a && Math.hypot(world.x - a.x, world.y - a.y) > 4) {
@@ -253,6 +370,14 @@ function onPointerUp(e: PointerEvent) {
   }
 }
 
+function onCompareSelect(ab: Artboard, enterEdit = false) {
+  props.store.switchArtboard(ab.id)
+  if (enterEdit) {
+    props.store.ui.compareMode = false
+    window.setTimeout(zoomFit, 20)
+  }
+}
+
 function onKeyDown(e: KeyboardEvent) {
   if (e.code === 'Space') spaceDown.value = true
   if (e.key === 'Escape') { cancelActiveInteraction(); props.store.setTool('select') }
@@ -279,54 +404,89 @@ onUnmounted(() => {
 
 <template>
   <main ref="viewportEl" class="canvas-viewport" :class="cursorClass">
-    <button v-if="store.ui.leftCollapsed" type="button" class="hud-pill hud-left" @click="store.ui.leftCollapsed = false">結構樹</button>
-    <button v-if="store.ui.rightCollapsed" type="button" class="hud-pill hud-right" @click="store.ui.rightCollapsed = false">屬性</button>
+    <ArtboardBar :store="store" @zoom-fit="zoomFit" />
 
-    <div class="top-hud">
-      <span v-if="store.ui.xray" class="hud-badge">薄層透視強化已開啟（按 X 關閉，匯出自動復原）</span>
-      <span class="hud-hint" :class="{ activeTool: isCreateTool }">{{ TOOL_META[store.ui.tool].hint }}</span>
+    <div class="stage-wrap">
+      <button v-if="store.ui.leftCollapsed" type="button" class="hud-pill hud-left" @click="store.ui.leftCollapsed = false">結構樹</button>
+      <button v-if="store.ui.rightCollapsed" type="button" class="hud-pill hud-right" @click="store.ui.rightCollapsed = false">屬性</button>
+
+      <div class="top-hud">
+        <span v-if="store.ui.xray" class="hud-badge">薄層透視強化已開啟（按 X 關閉，匯出自動復原）</span>
+        <span v-if="refImg && refImg.visible && store.ui.traceCompareMode === 'flash'" class="hud-badge flash-badge">
+          閃切比對中（按 \ 鍵切換：{{ store.ui.flashShowRef ? '參考底圖' : '向量重建圖' }}）
+        </span>
+        <span class="hud-hint" :class="{ activeTool: isCreateTool || store.ui.tool === 'eyedropper' }">
+          {{ store.ui.compareMode ? '多畫板並排比較檢視（共享出版風格 · 雙擊任一畫板進入編輯）' : TOOL_META[store.ui.tool].hint }}
+        </span>
+      </div>
+
+      <svg
+        ref="svgEl"
+        class="stage-svg"
+        xmlns="http://www.w3.org/2000/svg"
+        @wheel="onWheel"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="cancelActiveInteraction"
+        @pointerleave="store.ui.pointerInCanvas = false"
+        @dblclick="onDoubleClick"
+        @contextmenu.prevent="onCanvasContextMenu"
+      >
+        <CanvasDefs />
+        <g :transform="`translate(${store.ui.view.x}, ${store.ui.view.y}) scale(${store.ui.view.scale})`">
+          <CompareArtboards v-if="store.ui.compareMode" :store="store" :items="compareLayout" @select="onCompareSelect" />
+
+          <!-- Single Artboard Edit View -->
+          <template v-else>
+            <defs>
+              <clipPath id="splitRefClip">
+                <rect x="0" y="0" :width="splitX" :height="store.activeArtboard.value.height" />
+              </clipPath>
+              <clipPath id="splitVecClip">
+                <rect :x="splitX" y="0" :width="store.activeArtboard.value.width - splitX" :height="store.activeArtboard.value.height" />
+              </clipPath>
+            </defs>
+
+            <rect x="0" y="0" :width="store.activeArtboard.value.width" :height="store.activeArtboard.value.height" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" class="artboard-paper" />
+            <rect v-if="store.ui.showGrid" x="0" y="0" :width="store.activeArtboard.value.width" :height="store.activeArtboard.value.height" fill="url(#paperGrid)" pointer-events="none" data-export-exclude="true" />
+
+            <ReferenceUnderlay :store="store" :ref-img="refImg" :split-x="splitX" :show-ref-underlay="showRefUnderlay" />
+
+            <text x="18" y="24" fill="#64748b" font-size="11" font-weight="600" pointer-events="none">{{ store.activeArtboard.value.subtitle }}</text>
+            <text v-if="store.activeArtboard.value.scaleMode === 'engineering_schematic'" :x="store.activeArtboard.value.width - 16" y="24" text-anchor="end" fill="#b45309" font-size="10.5" font-weight="700" pointer-events="none">非等比例工程示意 (Not to Scale)</text>
+            <text v-else-if="store.activeArtboard.value.scaleMode === 'calibrated' && store.activeArtboard.value.calibration" :x="store.activeArtboard.value.width - 16" y="24" text-anchor="end" fill="#0f766e" font-size="10.5" font-weight="700" pointer-events="none">
+              Calibrated: {{ store.activeArtboard.value.calibration.pxPerUm.toFixed(1) }} px/μm
+            </text>
+            <line v-if="store.doc.value.pubStyle === 'cad'" :x1="store.activeArtboard.value.width / 2" y1="34" :x2="store.activeArtboard.value.width / 2" :y2="store.activeArtboard.value.height - 16" stroke="#94a3b8" stroke-width="1" stroke-dasharray="8 4 2 4" pointer-events="none" />
+
+            <g v-if="!hideVectorsForFlash" :clip-path="refImg && refImg.visible && store.ui.traceCompareMode === 'split' ? 'url(#splitVecClip)' : undefined">
+              <CanvasNodes :store="store" :nodes="displayNodes" />
+            </g>
+
+            <CanvasOverlay :store="store" :nodes="displayNodes" :ghost-node="ghostNode" :pen-draft="penDraft" />
+          </template>
+        </g>
+      </svg>
+
+      <div v-if="store.ui.toast" class="toast" :class="[store.ui.toastTone, { hudToast: store.ui.workspace === 'hud' }]" role="status">{{ store.ui.toast }}</div>
     </div>
-
-    <svg
-      ref="svgEl"
-      class="stage-svg"
-      xmlns="http://www.w3.org/2000/svg"
-      @wheel="onWheel"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="cancelActiveInteraction"
-      @pointerleave="store.ui.pointerInCanvas = false"
-      @dblclick="onDoubleClick"
-    >
-      <CanvasDefs />
-      <g :transform="`translate(${store.ui.view.x}, ${store.ui.view.y}) scale(${store.ui.view.scale})`">
-        <rect x="0" y="0" :width="store.activeArtboard.value.width" :height="store.activeArtboard.value.height" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" class="artboard-paper" />
-        <rect v-if="store.ui.showGrid" x="0" y="0" :width="store.activeArtboard.value.width" :height="store.activeArtboard.value.height" fill="url(#paperGrid)" pointer-events="none" data-export-exclude="true" />
-        <text x="18" y="24" fill="#64748b" font-size="11" font-weight="600" pointer-events="none">{{ store.activeArtboard.value.subtitle }}</text>
-        <text v-if="store.activeArtboard.value.scaleMode === 'engineering_schematic'" :x="store.activeArtboard.value.width - 16" y="24" text-anchor="end" fill="#b45309" font-size="10.5" font-weight="700" pointer-events="none">非等比例工程示意 (Not to Scale)</text>
-        <line v-if="store.doc.value.pubStyle === 'cad'" :x1="store.activeArtboard.value.width / 2" y1="34" :x2="store.activeArtboard.value.width / 2" :y2="store.activeArtboard.value.height - 16" stroke="#94a3b8" stroke-width="1" stroke-dasharray="8 4 2 4" pointer-events="none" />
-
-        <CanvasNodes :store="store" :nodes="displayNodes" />
-        <CanvasOverlay :store="store" :nodes="displayNodes" :ghost-node="ghostNode" :pen-draft="penDraft" />
-      </g>
-    </svg>
-
-    <div v-if="store.ui.toast" class="toast" :class="[store.ui.toastTone, { hudToast: store.ui.workspace === 'hud' }]" role="status">{{ store.ui.toast }}</div>
   </main>
 </template>
 
 <style scoped>
-.canvas-viewport { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--bg); }
+.canvas-viewport { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; background: var(--bg); }
+.stage-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .cur-crosshair { cursor: crosshair; }
 .cur-grab { cursor: grab; }
 .cur-default { cursor: default; }
 .stage-svg { width: 100%; height: 100%; display: block; touch-action: none; }
 .artboard-paper { filter: drop-shadow(0 6px 18px rgba(15, 23, 42, 0.14)); }
-.top-hud { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; pointer-events: none; z-index: 15; }
+.top-hud { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; pointer-events: none; z-index: 15; }
 .hud-hint { font-size: 11px; color: var(--ink-secondary); background: var(--surface); border: 1px solid var(--line); padding: 4px 11px; border-radius: 99px; white-space: nowrap; box-shadow: var(--shadow-sm); }
 .hud-hint.activeTool { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .hud-badge { font-size: 11px; font-weight: 600; color: #ffffff; background: #ea580c; padding: 4px 12px; border-radius: 99px; white-space: nowrap; }
+.flash-badge { background: #0f766e; }
 .hud-pill { position: absolute; top: 10px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11.5px; font-weight: 600; cursor: pointer; z-index: 22; }
 .hud-left { left: 10px; }
 .hud-right { right: 10px; }

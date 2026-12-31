@@ -44,4 +44,33 @@ describe('*.sprofile 文件模型與驗證器', () => {
     expect(res.warnings.length).toBeGreaterThan(0)
     expect(res.document?.nodes.l1?.type).toBe('layer')
   })
+
+  it('支援 Wave 2 新節點（放大鏡 / 斷裂線 / 切面線）、參考底圖與個人元件庫往返驗證', () => {
+    const doc = createTemplateDocument('dtmos')
+    doc.pubStyle = 'monochrome'
+    doc.artboards[0].referenceImage = {
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      name: 'sem_ref.png', x: 10, y: 10, w: 600, h: 400, opacity: 0.4, rotation: 2, locked: true, visible: true,
+    }
+    doc.nodes.in_1 = {
+      id: 'in_1', type: 'insetZoom', name: 'Detail A', x: 280, y: 140, w: 60, h: 40,
+      viewX: 520, viewY: 40, viewW: 140, viewH: 100, zoom: 2.2, label: 'Detail A', visible: true, locked: false,
+    }
+    doc.nodes.bk_1 = {
+      id: 'bk_1', type: 'breakLine', name: 'Break', x1: 90, y1: 440, x2: 650, y2: 440,
+      orientation: 'horizontal', amplitude: 8, visible: true, locked: false,
+    }
+    doc.nodes.sc_1 = {
+      id: 'sc_1', type: 'sectionLine', name: "B-B'", x1: 80, y1: 120, x2: 660, y2: 120,
+      label: "B–B'", kind: 'section', visible: true, locked: false,
+    }
+    doc.artboards[0].nodeIds.push('in_1', 'bk_1', 'sc_1')
+
+    const parsed = JSON.parse(serializeDocument(doc))
+    const res = validateDocument(parsed)
+    expect(res.ok).toBe(true)
+    expect(res.document?.pubStyle).toBe('monochrome')
+    expect(res.document?.artboards[0].referenceImage?.name).toBe('sem_ref.png')
+    expect(res.document?.nodes.in_1?.type).toBe('insetZoom')
+  })
 })

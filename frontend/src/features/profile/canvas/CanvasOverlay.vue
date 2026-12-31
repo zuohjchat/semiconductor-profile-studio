@@ -4,7 +4,7 @@ import type { ProfileNode } from '../document/types'
 import { bezierAnchorsToSvgPath } from '../geometry/primitives'
 import type { BezierAnchor } from '../geometry/types'
 import type { StudioStore } from '../state/studioStore'
-import { computeBranchRender, computeTrenchRender } from './renderHelpers'
+import { computeBranchRender, computeFreePathSvg, computeTrenchRender } from './renderHelpers'
 
 defineProps<{
   store: StudioStore
@@ -55,7 +55,39 @@ defineProps<{
         stroke="#1d4ed8"
         stroke-dasharray="4 3"
       />
+      <path
+        v-else-if="ghostNode.type === 'path'"
+        :d="computeFreePathSvg(ghostNode)"
+        :fill="ghostNode.closed && !ghostNode.strokeOnly ? '#3b4ec7' : 'none'"
+        stroke="#1d4ed8"
+        stroke-width="2"
+        stroke-dasharray="4 3"
+      />
       <circle v-else-if="ghostNode.type === 'callout'" :cx="ghostNode.x" :cy="ghostNode.y" r="5" fill="#ea580c" />
+    </g>
+
+    <!-- 2-Point Scale Calibration Overlay -->
+    <g v-if="store.ui.calibratePoints.length" pointer-events="none">
+      <line
+        v-if="store.ui.calibratePoints.length === 2"
+        :x1="store.ui.calibratePoints[0].x"
+        :y1="store.ui.calibratePoints[0].y"
+        :x2="store.ui.calibratePoints[1].x"
+        :y2="store.ui.calibratePoints[1].y"
+        stroke="#ea580c"
+        stroke-width="2"
+        stroke-dasharray="5 3"
+      />
+      <circle
+        v-for="(cp, idx) in store.ui.calibratePoints"
+        :key="`cal_${idx}`"
+        :cx="cp.x"
+        :cy="cp.y"
+        r="5"
+        fill="#ffffff"
+        stroke="#ea580c"
+        stroke-width="2"
+      />
     </g>
 
     <g v-if="penDraft.length" pointer-events="none">

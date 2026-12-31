@@ -280,3 +280,92 @@ export function discretizeBezierPath(anchors: BezierAnchor[], closed: boolean, s
   }
   return pts
 }
+
+export type BasicShapeKind =
+  | 'rect'
+  | 'roundedRect'
+  | 'circle'
+  | 'ellipse'
+  | 'trapezoid'
+  | 'triangle'
+  | 'polygon'
+  | 'line'
+
+export function buildBasicShapeAnchors(
+  kind: BasicShapeKind,
+  cx: number,
+  cy: number,
+  w = 96,
+  h = 64,
+): { anchors: BezierAnchor[]; closed: boolean; strokeOnly?: boolean } {
+  const x = Math.round(cx - w / 2)
+  const y = Math.round(cy - h / 2)
+
+  if (kind === 'rect') {
+    return {
+      closed: true,
+      anchors: rectPolygon(x, y, w, h).map((p) => ({ x: p.x, y: p.y })),
+    }
+  }
+  if (kind === 'roundedRect') {
+    const pts = roundedRectPolygon(x, y, w, h, Math.min(w, h) * 0.22, 4)
+    return { closed: true, anchors: pts.map((p) => ({ x: Number(p.x.toFixed(1)), y: Number(p.y.toFixed(1)) })) }
+  }
+  if (kind === 'circle' || kind === 'ellipse') {
+    const rx = kind === 'circle' ? Math.min(w, h) / 2 : w / 2
+    const ry = kind === 'circle' ? Math.min(w, h) / 2 : h / 2
+    const k = 0.55228475
+    const kx = rx * k
+    const ky = ry * k
+    return {
+      closed: true,
+      anchors: [
+        { x: cx, y: cy - ry, inHandle: { x: cx - kx, y: cy - ry }, outHandle: { x: cx + kx, y: cy - ry }, smooth: true },
+        { x: cx + rx, y: cy, inHandle: { x: cx + rx, y: cy - ky }, outHandle: { x: cx + rx, y: cy + ky }, smooth: true },
+        { x: cx, y: cy + ry, inHandle: { x: cx + kx, y: cy + ry }, outHandle: { x: cx - kx, y: cy + ry }, smooth: true },
+        { x: cx - rx, y: cy, inHandle: { x: cx - rx, y: cy + ky }, outHandle: { x: cx - rx, y: cy - ky }, smooth: true },
+      ],
+    }
+  }
+  if (kind === 'trapezoid') {
+    const inset = Math.round(w * 0.18)
+    return {
+      closed: true,
+      anchors: [
+        { x: x + inset, y },
+        { x: x + w - inset, y },
+        { x: x + w, y: y + h },
+        { x, y: y + h },
+      ],
+    }
+  }
+  if (kind === 'triangle') {
+    return {
+      closed: true,
+      anchors: [
+        { x: cx, y },
+        { x: x + w, y: y + h },
+        { x, y: y + h },
+      ],
+    }
+  }
+  if (kind === 'polygon') {
+    const r = Math.min(w, h) / 2
+    const anchors: BezierAnchor[] = []
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i - Math.PI / 2
+      anchors.push({ x: Number((cx + Math.cos(a) * r).toFixed(1)), y: Number((cy + Math.sin(a) * r).toFixed(1)) })
+    }
+    return { closed: true, anchors }
+  }
+  // line / polyline
+  return {
+    closed: false,
+    strokeOnly: true,
+    anchors: [
+      { x, y: cy },
+      { x: cx, y: cy - 16 },
+      { x: x + w, y: cy },
+    ],
+  }
+}

@@ -7,7 +7,10 @@ import type { StudioStore } from '../state/studioStore'
 const props = defineProps<{ store: StudioStore }>()
 const emit = defineEmits<{
   (e: 'export-svg'): void
-  (e: 'export-png'): void
+  (e: 'export-png-transparent'): void
+  (e: 'export-png-2x'): void
+  (e: 'export-png-3x'): void
+  (e: 'export-composite'): void
   (e: 'export-sprofile'): void
   (e: 'import-file', file: File): void
   (e: 'zoom-fit'): void
@@ -26,24 +29,13 @@ function onTemplateChange(e: Event) {
   emit('zoom-fit')
 }
 
-function onArtboardChange(e: Event) {
-  props.store.switchArtboard((e.target as HTMLSelectElement).value)
-  emit('zoom-fit')
-}
-
-function onDuplicateArtboard() {
-  const ab = props.store.activeArtboard.value
-  const count = props.store.doc.value.artboards.length
-  props.store.dispatch({
-    type: 'doc.create_artboard',
-    name: `Exp ${String.fromCharCode(64 + count)}`,
-    copyFromId: ab.id,
-  })
-  props.store.showToast('已複製為新比較畫板')
-}
-
 function setPub(preset: PublicationStyle) {
   props.store.dispatch({ type: 'style.set_publication', preset })
+}
+
+function onAutoTidy() {
+  const res = props.store.dispatch({ type: 'doc.auto_tidy' })
+  if (res.ok) props.store.showToast('已完成圖面整理：文字避讓與自動圖例已更新')
 }
 
 function onFileChange(e: Event) {
@@ -78,19 +70,12 @@ function onFileChange(e: Event) {
         >
           <option v-for="t in TEMPLATE_LIST" :key="t.key" :value="t.key">{{ t.label }}</option>
         </select>
-        <select
-          class="tb-select ab-select"
-          :value="store.activeArtboard.value.id"
-          aria-label="切換畫板"
-          @change="onArtboardChange"
-        >
-          <option v-for="ab in store.doc.value.artboards" :key="ab.id" :value="ab.id">
-            畫板：{{ ab.name }}
-          </option>
-        </select>
-        <button type="button" class="tb-mini" title="複製目前畫板作為方案比較" @click="onDuplicateArtboard">
-          +畫板
-        </button>
+        <button
+          type="button"
+          class="tb-mini"
+          title="開啟快速指令面板 (Ctrl+K)"
+          @click="store.ui.commandPaletteOpen = true"
+        >⌘K</button>
       </div>
 
       <div class="tb-group">
@@ -106,7 +91,7 @@ function onFileChange(e: Event) {
             type="button"
             class="seg-btn"
             :class="{ active: store.doc.value.pubStyle === 'ieee' }"
-            title="IEEE / 論文風格：材質 Hatch 紋理，黑白列印清晰"
+            title="IEEE / 論文風格：材質 Hatch 紋理"
             @click="setPub('ieee')"
           >論文風</button>
           <button
@@ -116,7 +101,20 @@ function onFileChange(e: Event) {
             title="CAD 工程製圖風：高對比線條與中心對稱線"
             @click="setPub('cad')"
           >CAD風</button>
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: store.doc.value.pubStyle === 'monochrome' }"
+            title="黑白列印風 (Monochrome)：純黑白灰階＋紋理，列印最清晰"
+            @click="setPub('monochrome')"
+          >黑白風</button>
         </div>
+        <button
+          type="button"
+          class="tb-mini"
+          title="一鍵整理圖面：統一線寬字級、文字避讓與更新右側材料圖例"
+          @click="onAutoTidy"
+        >✨ 整理</button>
       </div>
 
       <div class="tb-group">
@@ -160,29 +158,45 @@ function onFileChange(e: Event) {
         >{{ store.ui.theme === 'slate' ? '☾' : '☀' }}</button>
 
         <div class="export-wrap">
-          <button type="button" class="tb-primary" @click="exportOpen = !exportOpen">
+          <button type="button" class="tb-primary" @click.stop="exportOpen = !exportOpen">
             匯出 ▾
           </button>
-          <div v-if="exportOpen" class="export-menu" role="menu">
-            <button type="button" class="exp-item" @click="exportOpen = false; emit('export-svg')">
-              <strong>匯出向量 SVG</strong>
-              <span>純淨無 UI 干擾，含材質紋理</span>
-            </button>
-            <button type="button" class="exp-item" @click="exportOpen = false; emit('export-png')">
-              <strong>匯出高解析 PNG (2×)</strong>
-              <span>白底高解析圖檔，適合簡報貼上</span>
-            </button>
-            <button type="button" class="exp-item" @click="exportOpen = false; emit('export-sprofile')">
-              <strong>另存專案檔 (.sprofile)</strong>
-              <span>完整參數、依附與 Provenance，可重開編輯</span>
-            </button>
-            <div class="exp-sep" />
-            <label class="exp-item">
-              <strong>匯入專案檔 (.sprofile / .json)</strong>
-              <span>支援 v1.0.0 與舊版 demo-v1 轉換</span>
-              <input type="file" accept=".sprofile,.json" hidden @change="onFileChange" />
-            </label>
-          </div>
+          <Teleport to="body">
+            <div v-if="exportOpen" class="export-backdrop" @click="exportOpen = false">
+              <div class="export-menu" role="menu" @click.stop>
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('export-svg')">
+                  <strong>純淨向量 SVG</strong>
+                  <span>自動剝離底圖、格線、選框與 X-Ray</span>
+                </button>
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('export-png-transparent')">
+                  <strong>透明背景 PNG (2×)</strong>
+                  <span>適合直接貼入彩色簡報投影片</span>
+                </button>
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('export-png-2x')">
+                  <strong>白底高解析 PNG (2×)</strong>
+                  <span>出版級銳利畫質，通用會議簡報</span>
+                </button>
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('export-png-3x')">
+                  <strong>白底超高解析 PNG (3×)</strong>
+                  <span>論文印刷與大型海報規格</span>
+                </button>
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('export-composite')">
+                  <strong>多畫板並排組圖 (PNG 2×)</strong>
+                  <span>將全部 {{ store.doc.value.artboards.length }} 張畫板對齊並排匯出</span>
+                </button>
+                <div class="exp-sep" />
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('export-sprofile')">
+                  <strong>另存專案檔 (.sprofile)</strong>
+                  <span>完整參數、個人元件與 Provenance</span>
+                </button>
+                <label class="exp-item">
+                  <strong>開啟 / 匯入專案檔 (.sprofile / .json)</strong>
+                  <span>相容 v1.0.0 與舊版 demo-v1 轉換</span>
+                  <input type="file" accept=".sprofile,.json" hidden @change="onFileChange" />
+                </label>
+              </div>
+            </div>
+          </Teleport>
         </div>
       </div>
     </div>
@@ -194,19 +208,19 @@ function onFileChange(e: Event) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
 }
 .tb-group {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 .doc-input {
-  width: 128px;
-  flex: 0 1 128px;
+  width: 102px;
+  flex: 0 1 102px;
   height: 26px;
   padding: 0 6px;
   border: 1px solid transparent;
@@ -230,7 +244,7 @@ function onFileChange(e: Event) {
 .tb-select {
   height: 26px;
   line-height: 24px;
-  max-width: 152px;
+  max-width: 124px;
   padding: 0 6px;
   border-radius: 5px;
   border: 1px solid var(--line);
@@ -242,11 +256,10 @@ function onFileChange(e: Event) {
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.ab-select { max-width: 96px; }
 .tb-mini {
   flex: none;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: 5px;
   border: 1px solid var(--line);
   background: var(--surface-subtle);
@@ -272,7 +285,7 @@ function onFileChange(e: Event) {
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
-  padding: 3px 7px;
+  padding: 3px 6px;
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
@@ -312,17 +325,18 @@ function onFileChange(e: Event) {
   white-space: nowrap;
 }
 .export-wrap { position: relative; }
+.export-backdrop { position: fixed; inset: 0; z-index: 240; }
 .export-menu {
-  position: absolute;
-  right: 0;
-  top: 32px;
-  width: 230px;
+  position: fixed;
+  right: 12px;
+  top: 44px;
+  width: 256px;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   box-shadow: var(--shadow-lg);
   padding: 5px;
-  z-index: 60;
+  z-index: 250;
 }
 .exp-item {
   width: 100%;
