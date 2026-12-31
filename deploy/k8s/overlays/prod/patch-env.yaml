@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: foundry-app-config
+data:
+  OIDC_ISSUER: "https://login.invalid/realms/example"
+  OIDC_ORIGIN: "https://work.invalid"
+  OIDC_CLIENT_ID: "example-web"
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: foundry-app
+spec:
+  tls:
+    - hosts:
+        - work.invalid
+      secretName: foundry-app-prod-tls
+  rules:
+    - host: work.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: foundry-app
+                port:
+                  name: http

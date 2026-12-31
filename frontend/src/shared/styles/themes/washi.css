@@ -1,0 +1,64 @@
+@layer themes {
+  :root[data-theme="washi"] {
+    color-scheme: light;
+    --font-display: "Georgia", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+    --text-base: 15px;
+    --leading-base: 1.66;
+
+    --canvas: #f8f5ef;
+    --surface: #fffefb;
+    --surface-subtle: #faf7f1;
+    --surface-recessed: #f1ece2;
+    --surface-hover: #f4efe6;
+
+    --ink: #221d18;
+    --ink-secondary: #4d443b;
+    --muted: #6f655a;
+
+    --line: #e8e0d2;
+    --line-strong: #d5c9b6;
+
+    --accent: #9e3b24;
+    --accent-hover: #802d1a;
+    --accent-ink: #fffefb;
+    --accent-soft: #f9ece8;
+    --accent-border: #e6bfb5;
+
+    --success: #2c6649;
+    --success-soft: #edf6f1;
+    --success-border: #b3dac5;
+
+    --warning: #8f5b12;
+    --warning-soft: #fdf6e8;
+    --warning-border: #e8cfa0;
+
+    --danger: #a82a24;
+    --danger-hover: #87201b;
+    --danger-soft: #fdf1f0;
+    --danger-border: #f0bebc;
+
+    --rail-bg: #f1ece2;
+    --rail-border: #e5dccd;
+    --rail-ink: #433a31;
+    --rail-ink-muted: #6f655a;
+    --rail-hover: rgba(34, 29, 24, 0.05);
+    --rail-active-bg: #fffefb;
+    --rail-active-ink: #802d1a;
+    --rail-indicator: #9e3b24;
+
+    --topbar-bg: rgba(248, 245, 239, 0.94);
+    --backdrop: rgba(34, 29, 24, 0.38);
+    --focus-ring: rgba(158, 59, 36, 0.25);
+
+    --radius-sm: 4px;
+    --radius: 6px;
+    --radius-lg: 10px;
+    --space-row: 13px;
+    --control-h: 39px;
+
+    --shadow-xs: 0 1px 2px rgba(34, 29, 24, 0.04);
+    --shadow-sm: 0 2px 8px rgba(34, 29, 24, 0.05);
+    --shadow-md: 0 10px 26px rgba(34, 29, 24, 0.07);
+    --shadow-lg: 0 20px 44px rgba(34, 29, 24, 0.14);
+  }
+}

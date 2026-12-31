@@ -1,0 +1,131 @@
+# ==============================================================================
+# AI App Foundry - 企業內網 GitLab CI/CD 模板（Verify → Package → K8s Deploy）
+#
+# 使用說明：
+# 1. 此為框架起點模板，各產品建立後請依所屬單位的 Runner Tag、內網鏡像源、
+#    Container Registry 與 K8s 部署方式自行調整。
+# 2. 機密資訊（Registry 帳密、KUBECONFIG、OIDC_CLIENT_SECRET 等）請一律放在
+#    GitLab CI/CD Variables（Protected + Masked），禁止提交進版控。
+# 3. 範例網域使用 *.invalid，請替換為企業內部正式位址。
+# ==============================================================================
+
+stages:
+  - verify
+  - package
+  - deploy
+
+variables:
+  # 產品識別名稱（各產品請改為自己的小寫服務名稱）
+  APP_NAME: "foundry-app"
+  # 企業私有 Container Registry（範例，請改為內網實際位址或由 GitLab Group Variables 注入）
+  CONTAINER_REGISTRY: "registry.invalid/apps"
+  # 企業內網套件與基礎映像來源（若 Runner 已全域設定可留空）
+  NPM_REGISTRY: ""
+  UV_DEFAULT_INDEX: ""
+  NODE_BASE_IMAGE: "node:24-slim"
+  PYTHON_BASE_IMAGE: "python:3.12-slim"
+  # 映像標籤預設採用短 Commit SHA，方便 K8s 追溯與回滾
+  IMAGE_TAG: "${CI_COMMIT_SHORT_SHA}"
+  IMAGE_FULL: "${CONTAINER_REGISTRY}/${APP_NAME}:${IMAGE_TAG}"
+
+# ---------------- 共用範本 ----------------
+
+.verify_template:
+  stage: verify
+  tags:
+    - "<ci-verify-runner-tag>"
+  script:
+    - if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi
+    - python3 run.py doctor
+    - python3 run.py setup
+    - python3 run.py check
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - health.json
+
+.package_template:
+  stage: package
+  tags:
+    - "<ci-build-runner-tag>"
+  script:
+    - echo "Building image ${IMAGE_FULL}..."
+    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$CONTAINER_REGISTRY"
+    - >
+      docker build
+      --build-arg NODE_IMAGE="${NODE_BASE_IMAGE}"
+      --build-arg PYTHON_IMAGE="${PYTHON_BASE_IMAGE}"
+      --build-arg NPM_REGISTRY="${NPM_REGISTRY}"
+      --build-arg UV_DEFAULT_INDEX="${UV_DEFAULT_INDEX}"
+      -t "${IMAGE_FULL}"
+      .
+    - docker push "${IMAGE_FULL}"
+
+.k8s_deploy_template:
+  stage: deploy
+  tags:
+    - "<ci-k8s-deploy-runner-tag>"
+  script:
+    - echo "Deploying ${IMAGE_FULL} to K8s overlay=${K8S_OVERLAY}, namespace=${K8S_NAMESPACE}..."
+    # 方式 A（預設）：直接以 Kustomize 更新映像標籤並套用至叢集
+    # 需於 GitLab CI Variables 注入對應環境的 KUBECONFIG_FILE（File 型別）
+    - export KUBECONFIG="${KUBECONFIG_FILE}"
+    - cd "deploy/k8s/overlays/${K8S_OVERLAY}"
+    - kustomize edit set image "foundry-app=${IMAGE_FULL}"
+    - kubectl apply -k .
+    - kubectl -n "${K8S_NAMESPACE}" rollout status "deployment/${APP_NAME}" --timeout=180s
+    # 方式 B（若企業改採 GitOps / Argo CD）：
+    # 可改為更新 GitOps manifest repo 中的 image tag，由 Argo CD 自動同步至 K8s。
+
+# ---------------- Stage 1: 品質與架構閘門 ----------------
+
+verify_mr_and_branches:
+  extends: .verify_template
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "test" || $CI_COMMIT_BRANCH == "prod"'
+
+# ---------------- Stage 2: 容器映像建置與推送 ----------------
+
+package_test:
+  extends: .package_template
+  needs:
+    - verify_mr_and_branches
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "test"'
+
+package_prod:
+  extends: .package_template
+  needs:
+    - verify_mr_and_branches
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "prod"'
+
+# ---------------- Stage 3: 觸發 K8s 部署 ----------------
+
+deploy_k8s_test:
+  extends: .k8s_deploy_template
+  needs:
+    - package_test
+  environment:
+    name: test
+  variables:
+    K8S_OVERLAY: "test"
+    K8S_NAMESPACE: "foundry-test"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "test"'
+
+deploy_k8s_prod:
+  extends: .k8s_deploy_template
+  needs:
+    - package_prod
+  environment:
+    name: prod
+  variables:
+    K8S_OVERLAY: "prod"
+    K8S_NAMESPACE: "foundry-prod"
+  # 正式環境預設採手動確認觸發，避免誤推即上線
+  when: manual
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "prod"'

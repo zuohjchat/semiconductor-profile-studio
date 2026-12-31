@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: foundry-app
+  annotations:
+    # 請依企業 Ingress Controller（如 nginx / traefik）確認 HTTPS 強制轉址與 Origin 標頭保留
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  # ingressClassName: nginx
+  tls:
+    - hosts:
+        - work.invalid
+      secretName: foundry-app-tls
+  rules:
+    - host: work.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: foundry-app
+                port:
+                  name: http

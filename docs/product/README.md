@@ -1,0 +1,31 @@
+# Semiconductor Profile Studio（半導體剖面設計工作台）
+
+**產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
+
+- **目前階段**：Stage 0（已完成獨立產品倉初始化、`width: 'canvas'` 外殼擴充、雙邊架構收斂與正式規格歸檔；準備進入核心 POC 與 V1 開發）
+- **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
+
+## 正式產品文件索引
+
+| 文件 | 說明 |
+|---|---|
+| [產品決策紀錄 (decisions.md)](decisions.md) | 經 Product Owner 正式拍板的產品與架構決策、生效日與影響範圍 |
+| [使用者需求規格 (URD.md)](URD.md) | 服務對象、6 大工程師工作旅程、V1 必交範圍、不承諾項目與 V2/V3 路線 |
+| [介面與操作規範 (UIUX.md)](UIUX.md) | 雙工作區模式（方案 A 停駐 / 方案 B 浮動 HUD）、工具引導、出版風格與快捷鍵 |
+| [系統架構設計 (SASD.md)](SASD.md) | Vue 3 + FastAPI 分工、SVG 分層、幾何引擎選型、Foundry 外殼擴充與機敏資料紅線 |
+| [文件模型規範 (document-model.md)](document-model.md) | 自有 `*.sprofile` 版本化結構模型、來源 Provenance 與舊版 JSON 回歸相容 |
+| [幾何與比例規範 (geometry.md)](geometry.md) | L1–L7 幾何分級、等厚薄膜與 Branch 鎖定條件、三種比例模式與極端測試集 |
+| [POC 與驗收基準 (acceptance.md)](acceptance.md) | Stage 0 六組必要技術 POC 與 V1 端對端驗收條件 |
+| [來源與維護 (operations.md)](operations.md) | `app-starter` 基準 SHA、框架客製清單、部署與選擇性升級指引 |
+| [研究收斂與原型歸檔](research-archive/) | 雙邊交叉審查紀錄、可離線開啟的互動式設計原型與實機渲染截圖 |
+
+## 實際程式入口
+
+- 前端產品登錄：`frontend/src/product.ts`（`layout: 'top'`, `theme: 'slate'`, `width: 'canvas'`）
+- 前端業務功能：`frontend/src/features/`（V1 將於 `features/profile/` 依職責模組化開發）
+- 前端共用外殼：`frontend/src/shared/`（含 `Shell.vue`、`workspace.ts`、`layout.css`）
+- 後端產品組裝：`backend/app/product.py`
+
+## 換新 AI 對話接手時
+
+請先依序閱讀本頁、[decisions.md](decisions.md)、[SASD.md](SASD.md)、[框架指南](../framework_框架指南.md) 與 [開發憲法](../../.github/copilot-instructions.md)，再開始設計或修改程式。

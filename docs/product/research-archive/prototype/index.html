@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="slate" data-workspace="dock">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Profile Studio · 半導體製程剖面專業工作台 (Interactive Prototype)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="studio-shell">
+    <!-- Top Bar (Workspace A: Full-width compact bar / Workspace B: Floating capsule) -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+              <path d="M2 4.5L8 2l6 2.5v7L8 14l-6-2.5v-7z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M2 7.5L8 10l6-2.5" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M8 10v4" stroke="currentColor" stroke-width="1.3"/>
+            </svg>
+          </span>
+          <span class="brand-title">Profile Studio</span>
+        </div>
+        <span class="sep"></span>
+        <div class="doc-meta">
+          <input id="docNameInput" class="doc-name-input" type="text" value="SHG-DTMOS_4H-SiC_Rev3" aria-label="文件名稱" />
+          <span id="dirtyBadge" class="dirty-dot" title="已儲存"></span>
+        </div>
+        <div class="template-picker">
+          <select id="templateSelect" class="compact-select" aria-label="切換範例結構">
+            <option value="dtmos">範例 1 · SHG-DTMOS 雙溝槽 SiC (Na 2021)</option>
+            <option value="splitgate">範例 2 · Split-Gate Field Plate 3-Cell (Tambone 2023)</option>
+            <option value="ganhemt">範例 3 · AlGaN/GaN MIS-HEMT 超薄異質層 (Chen 2025)</option>
+            <option value="blank">空白畫布 · 從零建立</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="segmented" role="group" aria-label="圖面出版風格">
+          <button type="button" class="seg-btn active" data-pub="corporate" title="企業簡報風格：低彩度、乾淨界線">簡報風</button>
+          <button type="button" class="seg-btn" data-pub="ieee" title="IEEE/學術論文風格：高辨識度材質紋理、黑白友善">論文風</button>
+          <button type="button" class="seg-btn" data-pub="cad" title="工程製圖風：強調邊界、尺寸與中心線">CAD風</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="btn-group">
+          <button id="btnUndo" class="icon-btn" title="復原 (Ctrl+Z)" disabled>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M5.5 4.5L2.5 7.5l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7.5h6.5a3.5 3.5 0 110 7H7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+          <button id="btnRedo" class="icon-btn" title="重做 (Ctrl+Y)" disabled>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M10.5 4.5l3 3-3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 7.5H6.5a3.5 3.5 0 100 7H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+
+        <span class="sep"></span>
+
+        <div class="segmented ws-switch" role="group" aria-label="工作區模式比較">
+          <button type="button" class="seg-btn active" data-ws="dock" title="方案 A：精準雙側停駐 + 獨立垂直工具軌">A · 停駐</button>
+          <button type="button" class="seg-btn" data-ws="hud" title="方案 B：畫布優先 + 浮動 HUD 面板">B · 浮動</button>
+        </div>
+
+        <button id="btnTheme" class="icon-btn" title="切換介面明暗主題 (不影響圖面輸出色)">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M13.5 9.8A5.5 5.5 0 016.2 2.5a5.5 5.5 0 107.3 7.3z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        </button>
+
+        <div class="export-wrap">
+          <button id="btnExportMenu" class="primary-btn">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 2.5v7.5m0 0L5.2 7.2M8 10l2.8-2.8M3 12.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>匯出</span>
+          </button>
+          <div id="exportDropdown" class="dropdown-menu hidden" role="menu">
+            <button type="button" class="dropdown-item" data-export="svg"><strong>匯出向量 SVG</strong><span>純淨無 UI 干擾，含材質紋理</span></button>
+            <button type="button" class="dropdown-item" data-export="png"><strong>匯出高解析 PNG (2×)</strong><span>透明或白底，適合簡報貼上</span></button>
+            <button type="button" class="dropdown-item" data-export="json"><strong>另存專案模型 (.json)</strong><span>完整結構與參數，可重開編輯</span></button>
+            <div class="dropdown-sep"></div>
+            <label class="dropdown-item file-label">
+              <strong>匯入專案模型 (.json)</strong><span>載入既有結構模型</span>
+              <input id="importJsonInput" type="file" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workbench Body -->
+    <div class="workbench">
+      <!-- Left Tool Rail (Workspace A: vertical left rail / Workspace B: floating bottom dock) -->
+      <nav class="tool-rail" aria-label="繪圖工具">
+        <button class="tool-btn active" data-tool="select" title="選取與直接操作 (V)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3.5 2.5l9 5-4 1.3-1.5 4.2-3.5-10.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          <span class="tool-key">V</span>
+        </button>
+        <button class="tool-btn" data-tool="pan" title="平移畫布 (H / 空白鍵)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12M8 2L6 4m2-2l2 2M8 14l-2-2m2 2l2-2M2 8l2-2M2 8l2 2M14 8l-2-2m2 2l-2 2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="tool-key">H</span>
+        </button>
+        <span class="rail-sep"></span>
+        <button class="tool-btn" data-tool="trench" title="新增溝槽空腔 (T)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 4h3v7.5a1.5 1.5 0 001.5 1.5h3a1.5 1.5 0 001.5-1.5V4h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span class="tool-key">T</span>
+        </button>
+        <button class="tool-btn" data-tool="layer" title="新增堆疊材料層 (L)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2.5" y="3" width="11" height="3.5" rx="0.8" stroke="currentColor" stroke-width="1.4"/><rect x="2.5" y="9.5" width="11" height="3.5" rx="0.8" stroke="currentColor" stroke-width="1.4"/></svg>
+          <span class="tool-key">L</span>
+        </button>
+        <button class="tool-btn" data-tool="implant" title="新增摻雜/植入區 (D)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 4h10v4.5a3.5 3.5 0 01-3.5 3.5h-3A3.5 3.5 0 013 8.5V4z" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 1.8"/></svg>
+          <span class="tool-key">D</span>
+        </button>
+        <button class="tool-btn" data-tool="arrow" title="新增製程箭頭組 (R)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4.5 3v9m0 0l-2-2m2 2l2-2M11.5 3v9m0 0l-2-2m2 2l2-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="tool-key">R</span>
+        </button>
+        <button class="tool-btn" data-tool="callout" title="新增標註 / 尺寸 (M)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 12L7 6h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="3" cy="12" r="1.5" fill="currentColor"/></svg>
+          <span class="tool-key">M</span>
+        </button>
+        <span class="rail-sep"></span>
+        <button id="btnQuickInsert" class="tool-btn accent-rail" title="開啟半導體元件庫 (Shift+A)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="tool-key">+</span>
+        </button>
+        <button id="btnXray" class="tool-btn" title="薄層透視強化 (X)：放大顯示超薄氧化層與異質接面">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 8h5M8 5.5v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          <span class="tool-key">X</span>
+        </button>
+      </nav>
+
+      <!-- Left Panel: Structure Tree (Outline) -->
+      <aside id="leftPanel" class="panel panel-left" aria-label="結構樹">
+        <div class="panel-header">
+          <span class="panel-title">結構樹 <span id="nodeCountBadge" class="count-pill">0</span></span>
+          <div class="panel-actions">
+            <button id="btnToggleLeft" class="mini-icon-btn" title="收合/展開結構樹">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M10 3.5L5.5 8 10 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="tree-search-wrap">
+          <input id="treeSearch" class="tree-search" type="search" placeholder="搜尋材料、溝槽、膜層..." />
+        </div>
+        <div id="treeList" class="tree-list" role="tree"></div>
+      </aside>
+
+      <!-- Quick Insert Floating Drawer (Component Library - Decoupled from Tree!) -->
+      <div id="libraryDrawer" class="library-drawer hidden" role="dialog" aria-label="半導體元件庫">
+        <div class="panel-header">
+          <span class="panel-title">半導體元件庫 <span class="kbd">Shift+A</span></span>
+          <button id="btnCloseLibrary" class="mini-icon-btn" title="關閉 (Esc)">✕</button>
+        </div>
+        <div class="lib-search-wrap">
+          <input id="libSearch" class="tree-search" type="search" placeholder="快速搜尋：U-Trench, Gate Oxide, P-Well..." />
+        </div>
+        <div id="libraryGrid" class="library-grid"></div>
+      </div>
+
+      <!-- Center Canvas Viewport -->
+      <main id="canvasViewport" class="canvas-viewport" tabindex="0">
+        <!-- HUD Floating Collapse Triggers (visible when panels collapsed or in HUD mode) -->
+        <button id="btnFloatLeft" class="hud-pill hud-left-toggle" title="切換結構樹">結構樹</button>
+        <button id="btnFloatRight" class="hud-pill hud-right-toggle" title="切換屬性面板">屬性</button>
+
+        <!-- Canvas Toolbar Pill (Quick View Controls) -->
+        <div class="canvas-top-hud">
+          <span id="xrayBanner" class="hud-badge hidden">薄層透視強化已開啟（最小可視厚度 10px）</span>
+          <span id="modeHint" class="hud-hint">點擊物件選取 · 拖曳橘色控制點調整幾何 · 滾輪縮放 · 空白鍵平移</span>
+        </div>
+
+        <!-- Main Interactive SVG Stage -->
+        <svg id="stageSvg" class="stage-svg" xmlns="http://www.w3.org/2000/svg">
+          <defs id="svgDefs"></defs>
+          <g id="viewportTransform">
+            <!-- Artboard Paper -->
+            <g id="artboardLayer"></g>
+            <!-- Reference Tracing Image -->
+            <g id="referenceLayer"></g>
+            <!-- Semiconductor Structure Nodes -->
+            <g id="structureLayer"></g>
+            <!-- Annotations, Process Arrows, Dimensions, Centerlines -->
+            <g id="annotationLayer"></g>
+            <!-- Auto Material Legend -->
+            <g id="legendLayer"></g>
+            <!-- Interactive Overlay (Selection, Smart Guides, Direct Handles) -->
+            <g id="overlayLayer"></g>
+          </g>
+        </svg>
+
+        <!-- Toast notification -->
+        <div id="toast" class="toast hidden" role="status"></div>
+      </main>
+
+      <!-- Right Panel: Contextual Inspector -->
+      <aside id="rightPanel" class="panel panel-right" aria-label="屬性與幾何檢查器">
+        <div class="panel-header">
+          <span id="inspectorTitle" class="panel-title">圖紙與出版設定</span>
+          <button id="btnToggleRight" class="mini-icon-btn" title="收合/展開屬性面板">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div id="inspectorBody" class="inspector-body"></div>
+      </aside>
+    </div>
+
+    <!-- Compact Status Bar -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <span id="statusTool">工具：選取 (V)</span>
+        <span class="status-sep">·</span>
+        <span id="statusCoords">X: 0, Y: 0</span>
+        <span class="status-sep">·</span>
+        <span id="statusScaleMode">比例：示意模式 (Schematic)</span>
+      </div>
+      <div class="status-right">
+        <label class="status-toggle"><input id="chkSnap" type="checkbox" checked /> 智慧吸附</label>
+        <label class="status-toggle"><input id="chkGrid" type="checkbox" checked /> 格線</label>
+        <label class="status-toggle"><input id="chkLegend" type="checkbox" checked /> 自動圖例</label>
+        <span class="status-sep">·</span>
+        <button id="btnZoomOut" class="status-btn" title="縮小">−</button>
+        <span id="statusZoom" class="zoom-readout">100%</span>
+        <button id="btnZoomIn" class="status-btn" title="放大">+</button>
+        <button id="btnZoomFit" class="status-btn" title="適合畫面 (0)">適合畫面</button>
+      </div>
+    </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

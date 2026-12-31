@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: foundry-app-config
+data:
+  # 企業 K8s 環境固定使用 enterprise 模式，切勿改為 local
+  FOUNDRY_AUTH: "enterprise"
+  # 以下為範例佔位值，各環境請於 overlays/*/patch-env.yaml 覆寫為實際企業設定
+  OIDC_ISSUER: "https://login.invalid/realms/example"
+  OIDC_ORIGIN: "https://work.invalid"
+  OIDC_CLIENT_ID: "example-web"
+  OIDC_ROLE_PATH: "team/roles"
