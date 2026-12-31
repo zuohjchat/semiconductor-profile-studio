@@ -88,9 +88,11 @@ V1 開發 `frontend/src/features/profile/commands/` 時，所有編輯操作都�
 | 端點 | 用途 | 說明 |
 |---|---|---|
 | `GET /api/profile/schema/commands` | 取得完整 `SemanticCommand` JSON Schema | 讓 AI / MCP Client 動態發現最新支援的所有繪圖指令與參數規範 |
-| `GET/POST /api/profile/projects` | 列出／建立個人專案 | 管理 `Project → Drawing → Revision` 階層 |
-| `GET/PUT /api/profile/drawings/{id}` | 讀取／儲存圖面與建立新版本（`v1 → v2`） | `Ctrl+S` 原地更新草稿、`Ctrl+Shift+S` 寫入新 Revision |
-| `POST /api/profile/drawings/{id}/commands` | **AI Command Bridge 核心入口** | 接收 `SemanticCommand[]`（帶 `provenance: 'ai_candidate'`），執行驗證並寫入新 Revision 或即時推送畫布；違規時回傳結構化錯誤碼供 AI 重試 |
+| `GET/POST /api/profile/projects` | 列出／建立技術平台與個人專案 | 管理 `L2 平台/專案 → 圖面 → L3 Revision/Delta` |
+| `GET/POST /api/profile/modules` | 跨產品線標準製程模組庫（`L1`） | 獨立版控可重用結構模組（如 Gate Trench、P⁺ Shield），供不同專案交叉引用與覆寫參數 |
+| `GET/PUT /api/profile/drawings/{id}` | 讀取／儲存圖面、`Spec Table` 與新版本（`v1 → v2`） | `Ctrl+S` 原地更新、`Ctrl+Shift+S` 寫入新 Revision 與 Delta 備註 |
+| `POST /api/profile/drawings/{id}/commands` | **AI Command Bridge 核心入口** | 接收 `SemanticCommand[]`（帶 `provenance: 'ai_candidate'`），執行驗證並寫入新 Revision；違規時回傳結構化錯誤碼供 AI 重試 |
+| `GET /api/profile/knowledge/search` | **省 Token 知識檢索入口（`L0 + L4`）** | 依多維標籤（耐壓、材料、架構、規格範圍）回傳精簡 **Semantic Card（~50 tokens）與 Spec Table（~30 tokens）**，零圖片消耗；AI 命中後再載入 `*.sprofile` 配方 |
 | `GET/POST /api/profile/templates` | 站台公版範例庫查詢／發布／Clone | 發布時後端強制執行**去機敏淨化**（剝離 `referenceImage`、驗證無危險字串） |
 
 ---

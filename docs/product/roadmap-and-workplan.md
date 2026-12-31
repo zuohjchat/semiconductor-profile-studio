@@ -29,11 +29,12 @@
 
 > **核心目標**：徹底解決「10 專案 × 20 張圖 × 多版本」歸檔與 `Ctrl+S` 存檔體驗、建立「站台公版範例庫（含去機敏發布）」、並打通 **FastAPI AI Command Bridge**，讓 Cursor / 外部 AI 不需 Computer Use 即可直接送 JSON 驅動畫圖。
 
-### V1.1 · Wave 1｜FastAPI 資產儲存核心、站台範例庫 API 與 AI Command Bridge
-- **後端資料層（`backend/app/profile/`）**：建立輕量可遷移的 SQLite / JSON 儲存層（支援 `app-starter` `scripts/storage.py` 備份），實作 `Project → Drawing → Revision (v1/v2/v3)` 資料模型與 `identity.py` 權限隔離（個人專案僅本人可見）。
-- **站台公版範例庫 API**：實作 `GET/POST /api/profile/templates` 與 Clone 端點；發布為站台範例時，後端強制執行**去機敏淨化閘門**（自動剝離 `referenceImage`、驗證無危險腳本、標記發布者與版本）。
+### V1.1 · Wave 1｜5 層可組合知識庫核心（SQLite/PostgreSQL 就緒）、站台範例庫 API 與 AI Command Bridge
+- **後端 5 層知識儲存層（`backend/app/profile/`）**：透過 Repository 抽象層（開發期用 **SQLite**、企業部署可無痛切換 **PostgreSQL**），以 `< 8` 張正規化表打好 **L0 規格表（`Spec Table`）→ L1 跨線共用模組（`Process Module`）→ L2 平台／專案／站序（含依賴 DAG 欄位預留）→ L3 版本與差異覆寫（`Revision / Delta`）→ L4 多維知識標籤（`Tags`）** 的資料地基，並接軌 `identity.py` 帳號權限隔離。
+- **省 Token 知識檢索與自動摘要**：每次定稿存檔自動產生純文字 **Semantic Card（~50 tokens）** 與結構化 **Spec 索引（~30 tokens）**，開放 `GET /api/profile/knowledge/search`（零圖片檢索），為未來 AI 複用與 RAG 打底。
+- **站台公版範例庫 API**：實作 `GET/POST /api/profile/templates`（含個人範本與站台公版）與 Clone 端點；發布為站台範例時，後端強制執行**去機敏淨化閘門**（自動剝離 `referenceImage`、驗證無危險腳本、標記發布者與版本）。
 - **AI Command Bridge & Schema 探索**：實作 `GET /api/profile/schema/commands` 與 `POST /api/profile/drawings/{id}/commands`（接收 `SemanticCommand[]`，執行 schema 驗證與 `PROVENANCE_PROTECTED` 保護，寫入新 Revision 並回傳結構化結果），讓 Cursor / 外部 Agent 立即具備程式化畫圖能力。
-- **閘門**：後端 pytest 覆蓋全部 CRUD、版本遞增、權限隔離、去機敏發布與 AI Command 寫入測試，`python run.py check` 全綠燈。
+- **閘門**：後端 pytest 覆蓋全部 L0–L4 CRUD、版本遞增、模組交叉引用、省 Token 知識搜尋、權限隔離、去機敏發布與 AI Command 寫入測試，`python run.py check` 全綠燈。
 
 ### V1.1 · Wave 2｜`Ctrl+S` 存檔升級、專案總管／站台範例庫 UI 與 `.pptx` 匯出
 - **存檔快捷鍵與體驗全面升級**：全域攔截 `Ctrl+S`（不再存成 `.html`）與頂列獨立 **`儲存`** 按鈕；支援原地覆寫目前版本、`Ctrl+Shift+S` 存為新版本（自動遞增 `v1 → v2` 並可填備註），同時相容 Chrome/Edge 本機資料夾歸檔（File System Access API）作為離線備援。
@@ -62,11 +63,11 @@
 
 > **核心目標**：實現半導體專屬的「多站 Layer 卡通圖因果演進」——從基板一步步疊加／蝕刻到完整元件，改中間任一站點時由 AI 連動重算後續站點，並以視覺化差異比較讓工程師精準把關。
 
-### V3.0 · Wave 1｜Process-Step Stack（Step 1→N 因果鏈）與改前站下游連動重算
-- **製程站序模型（`stepChain`）**：將單一元件建模為有序的製程站點鏈（`Step 1 基板 → Step 2 EPI → … → Step 10 溝槽蝕刻 → … → Step 20 金屬化`），每站皆有獨立可編修的卡通圖（Artboard），最後一站即完整元件剖面。
-- **企業 Process Flow 編譯器**：接軌 `semiconductor-profile-lab` 之雙溝槽與多階梯氧化層推演研究，將 Process Flow 批次編譯為多站 `Command[]` 序列。
-- **上游變更連動重算**：修改第 $k$ 站參數時，保留修改前完整快照（`Rev 1`），自動標記受影響的第 $k+1 \to N$ 站，交由幾何引擎＋AI Compiler 連動重算產生 `Rev 2`。
+### V3.0 · Wave 1｜Process-Step Stack（依賴圖 Dependency DAG）與選擇性下游連動重算
+- **雙維度製程站序模型與時間軸（`Process Timeline`）**：嚴格區分左側單畫布 `Z-Order` 圖層與下方橫向製程時間軸（`Step 1 基板 → Step 2 EPI → … → Step N` ＋ 固定 `★ 最終元件 Final Product`）；每站記載明確前置依賴（Dependency DAG）與規格綁定（`Spec Table`）。
+- **企業 Process Flow 編譯器**：接軌 `semiconductor-profile-lab` 之雙溝槽與多階梯氧化層推演研究，將 Process Flow 批次編譯為多站 `Command[]` 序列並複用 L1 標準模組。
+- **精準選擇性下游重算**：修改第 $k$ 站參數（或 Spec 規格數字）時，保留修改前完整快照（`Rev 1`），依 Dependency DAG **僅標記真正受影響之下游站點為 🟡 待重算（無關站點維持 🟢 跳過不誤改）**，交由幾何引擎＋AI Compiler 連動重算產生 `Rev 2`。
 
-### V3.0 · Wave 2｜跨版本／跨站幾何差異比較（Impact Diff）與簽核交付
-- **視覺化差異引擎（Impact Diff）**：比對 `Rev 1 vs Rev 2`（或任兩站差異），複用捲簾滑動比對（Split Curtain）與並排比較模式，在畫布上以語意色高亮「新增區域（綠）、幾何／膜厚變動（橘）、移除區域（紅虛線）」。
-- **差異清單與選擇性合併**：右側列出受影響站點與參數變化表，工程師可逐站確認採用、保留原站或匯出「變更前後對照組圖（PNG / PPTX）」供製程審查會議簽核。
+### V3.0 · Wave 2｜雙層差異比較（單站 Step Diff ＋ 最終元件 Final Product Diff）與簽核交付
+- **雙層幾何與規格差異引擎（Impact Diff）**：同時支援「**單站 Layer 前後差異**（點任一受影響站看 `Rev 1 vs Rev 2`）」與「**最終合成元件總覽差異**（`★ 最終元件` 頁籤看全部站點疊完後的完整長相與規格變化總表）」。
+- **視覺化 Diff 檢視與審核**：複用捲簾滑動比對（Split Curtain）與並排比較模式，在畫布上以語意色高亮「新增區域（綠）、幾何／膜厚變動（橘）、移除區域（紅虛線）」，工程師可逐站確認採用、保留原站或匯出「變更前後對照組圖（PNG / PPTX）」供製程審查會議簽核。

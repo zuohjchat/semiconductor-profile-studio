@@ -19,7 +19,11 @@ Vue 3 工作區與面板 (panels / tools)
 
 ## 二、前後端工作分配
 - **瀏覽器前端（即時、離線可用）**：所有拖曳、縮放、平移、節點曲線編輯、參數聯動、Smart Guides、一般 Boolean 與等厚 Offset（必要時移至 Web Worker）、Undo/Redo、`*.sprofile` 存檔重開、純淨 SVG 與透明/白底 PNG 匯出。
-- **FastAPI 後端（企業治理與進階處理）**：Keycloak OIDC 驗證與權限控管（`identity.py`）、`resvg-py` 出版級無依賴高 DPI 轉檔（可選）、V1.1 原生可編輯 `.pptx`（`python-pptx` → DrawingML `<a:custGeom>`）、未來 OpenCV/scikit-image 影像重建、AI 初稿服務與團隊模板庫。
+- **FastAPI 後端（企業治理、知識庫與 AI 橋接）**：
+  - **認證與權限**：Keycloak OIDC / 本地認證（`identity.py`），嚴格隔離個人私人專案與站台公版範例。
+  - **5 層知識儲存層（`backend/app/profile/`）**：實作 `L0–L4` 正規化核心表（`< 8` 張表：Platforms/Projects、Modules、Drawings/Steps/DAG、Revisions/Deltas、Specs、Tags/Templates），透過 Repository 抽象層於開發期使用 **SQLite**、企業多部門部署無痛切換 **PostgreSQL**。
+  - **AI Command Bridge & 去機敏閘門**：暴露 `/api/profile/schema/commands`、`/api/profile/drawings/{id}/commands` 與 `/api/profile/knowledge/search`，讓外部 AI（Cursor / 企業 LLM）以純 JSON 查規格與驅動畫圖；發布至站台公版範例時強制剝離參考底圖與危險內容。
+  - **高階交付與進階運算**：V1.1 原生可編輯 `.pptx`（`python-pptx` → DrawingML）、`resvg-py` 出版級轉檔（可選）、V2.0 影像輔助描圖與 LLM 初稿編譯、V3.0 Process Flow 推演與 Impact Diff。
 - **Python Shapely 定位**：僅用於開發與 CI 階段的**獨立幾何品質與拓撲驗證**，首版不作為存檔覆寫引擎，避免前後端雙套幾何規則不一致。
 
 ## 三、前端模組建議切分（於 `frontend/src/features/profile/`）

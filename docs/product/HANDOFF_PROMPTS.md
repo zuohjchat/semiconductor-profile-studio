@@ -14,23 +14,23 @@
 
 ---
 
-## 1. Phase 2（V1.1）· Wave 1 開工提示詞（FastAPI 專案多版本資產庫 + 站台範例庫 + AI Command Bridge）
+## 1. Phase 2（V1.1）· Wave 1 開工提示詞（5 層可組合知識庫 + 站台範例庫 + AI Command Bridge）
 
 > 請先閱讀以下文件建立完整上下文：
-> - `docs/product/README.md`、`decisions.md`、`SASD.md`、`document-model.md`、`ai-control-architecture.md`、`roadmap-and-workplan.md`
+> - `docs/product/README.md`、`decisions.md`（特別是 HD-07 至 HD-10）、`SASD.md`、`document-model.md`（第五節 5 層可組合知識模型）、`ai-control-architecture.md`、`roadmap-and-workplan.md`
 > - `.github/copilot-instructions.md` 與目前 `backend/app/`、`frontend/src/features/profile/commands/` 程式碼
 >
-> 現在進入 **Phase 2（V1.1）· Wave 1**，請完成後端資產管理與 AI 操縱核心（不破壞既有 Foundry 外殼與 `identity.py` 認證機制）：
-> 1. **個人多專案與多版本儲存層（`backend/app/profile/`）**：
->    - 以 SQLite 建立 `Project → Drawing → Revision (v1, v2, v3...)` 資料表，支援儲存完整 `*.sprofile` JSON、版本備註（`revisionNote`）、SVG 縮圖與帳號擁有者權限隔離（私人專案僅本人可讀寫）。
->    - 提供 `GET/POST/PATCH/DELETE /api/profile/projects` 與 `GET/POST/PUT /api/profile/drawings/{id}`（含建立新版本、讀取歷史版本列表與回溯）。
-> 2. **站台公版範例庫 API（`/api/profile/templates`）**：
->    - 支援「個人範本（`personal_template`）」與「站台公版範例（`site_gallery`）」查詢、發布與一鍵 Clone 開新檔（Clone 必為獨立複本，絕不修改公版）。
->    - 發布至 `site_gallery` 時，後端強制執行**去機敏淨化閘門**（自動剝離 `referenceImage`、驗證無危險腳本／非有限數值、寫入 `provenance` 發布紀錄）。
+> 現在進入 **Phase 2（V1.1）· Wave 1**，請完成後端 5 層知識儲存層與 AI 操縱核心（不破壞既有 Foundry 外殼與 `identity.py` 認證機制）：
+> 1. **5 層可組合知識儲存層（`backend/app/profile/`，SQLite 實作＋Repository 抽象層預留 PostgreSQL 切換）**：
+>    - 以 `< 8` 張正規化表實作 **L0 工程規格表（`Spec Table`）→ L1 跨產品線標準模組（`Process Module`）→ L2 技術平台／專案／圖面與站序（預留依賴 DAG 欄位）→ L3 版本與差異覆寫（`Revision / Delta / revisionNote`）→ L4 多維知識標籤（`Tags`）**，嚴格落實 `identity.py` 帳號權限隔離。
+>    - 實作 `GET/POST/PATCH/DELETE /api/profile/projects`、`/api/profile/modules` 與 `/api/profile/drawings/{id}`（支援原地更新、建立新版本 `v1 → v2`、讀取歷史版本與回溯）。
+> 2. **省 Token 知識檢索與站台公版範例庫 API**：
+>    - 每次定稿存檔自動產生純文字 **Semantic Card（~50 tokens）** 與結構化 **Spec 索引**，實作 `GET /api/profile/knowledge/search`（依多維標籤／規格條件回傳純文字摘要與 Spec，絕不以 PNG 當知識檢索）。
+>    - 實作 `GET/POST /api/profile/templates`（個人範本 `personal_template` 與站台公版 `site_gallery`）及 Clone 端點；發布至 `site_gallery` 時，後端強制執行**去機敏淨化閘門**（剝離 `referenceImage`、驗證無危險腳本／非有限數值、寫入 `provenance` 發布紀錄）。
 > 3. **AI Command Bridge & Schema 自我探索（取代 Computer Use）**：
 >    - 實作 `GET /api/profile/schema/commands`：輸出目前所有 `SemanticCommand` 的完整 JSON Schema，讓 Cursor / 外部 LLM 動態發現繪圖指令。
 >    - 實作 `POST /api/profile/drawings/{id}/commands`：接收 `SemanticCommand[]`（帶 `provenance: 'ai_candidate'`），執行 schema 與 `PROVENANCE_PROTECTED` 檢查，將結果寫入新 Revision 並回傳結構化成功／錯誤碼供 AI 自我修正。
-> 4. 補齊完整後端 `pytest` 測試（CRUD、版本遞增、權限隔離、去機敏淨化、AI Command Bridge 寫入與錯誤攔截），確保 `python run.py check` 全數通過後 commit 並 push 到 `main`。
+> 4. 補齊完整後端 `pytest` 測試（L0–L4 CRUD、模組引用、版本遞增、省 Token 知識檢索、權限隔離、去機敏淨化、AI Command Bridge 寫入與錯誤攔截），確保 `python run.py check` 全數通過後 commit 並 push 到 `main`。
 
 ---
 
@@ -74,24 +74,24 @@
 
 ---
 
-## 5. Phase 4（V3.0）· Wave 1 開工提示詞（Process-Step Stack 多站演進鏈 + 改前站下游連動重算）
+## 5. Phase 4（V3.0）· Wave 1 開工提示詞（Process-Step Stack 依賴圖 DAG + 選擇性下游連動重算）
 
-> 請先閱讀 `docs/product/decisions.md`（HD-09）、`document-model.md`（第五節）、`roadmap-and-workplan.md` 與現行程式碼。
+> 請先閱讀 `docs/product/decisions.md`（HD-09）、`document-model.md`（第五節）、`UIUX.md`（第五節）、`roadmap-and-workplan.md` 與現行程式碼。
 >
 > 現在進入 **Phase 4（V3.0）· Wave 1（多層製程演進推演）**：
-> 1. **Process-Step Stack 模型與 UI**：區分單畫布 `Z-Order` 圖層與跨站 `stepChain`（`Step 1 基板 → Step 2 EPI → … → Step N 完整元件`），實作製程站序時間軸列，讓每一站皆有獨立卡通圖且可依序累加演進。
-> 2. **Process Flow 編譯器與上游變更連動重算**：支援匯入結構化 Process Flow 展開多站 `Command[]`；當工程師修改第 $k$ 站參數時，保留修改前快照（`Rev 1`），自動標記受影響的第 $k+1 \to N$ 站並透過幾何引擎＋AI Compiler 連動重算產生 `Rev 2`。
-> 3. 補齊多站演進與連動重算單元測試，通過 `python run.py check` 與瀏覽器驗證後 commit 並 push。
+> 1. **雙維度介面（左側結構樹 ＋ 下方製程時間軸 `Process Timeline`）**：嚴格區分單畫布 `Z-Order` 圖層與下方橫向製程站序（`🟢S1 → … → 🔵S5(修改) → 🟡S6(受影響) → 🟢S8(無關跳過) → ★ 最終元件 Final Product`），支援 `Spec Table` 規格參數與圖形雙向綁定。
+> 2. **Process Flow 編譯器與 Dependency DAG 選擇性下游重算**：匯入 Process Flow 展開多站 `Command[]` 並複用 L1 標準模組；當 RD 修改第 $k$ 站參數或規格數字時，保留修改前快照（`Rev 1`），依 Dependency DAG **僅重算真正受影響之下游站點（無關站點跳過不動）** 產生 `Rev 2`。
+> 3. 補齊 DAG 影響計算與選擇性下游重算單元測試，通過 `python run.py check` 與瀏覽器驗證後 commit 並 push。
 
 ---
 
-## 6. Phase 4（V3.0）· Wave 2 開工提示詞（跨版本／跨站幾何差異比較 Impact Diff + 簽核交付）
+## 6. Phase 4（V3.0）· Wave 2 開工提示詞（雙層差異比較：單站 Step Diff + 最終元件 Final Product Diff）
 
 > 請先閱讀 `docs/product/UIUX.md`（第五節）、`decisions.md`（HD-09）、`roadmap-and-workplan.md` 與 V3.0 Wave 1 程式碼。
 >
 > 現在進入 **Phase 4（V3.0）· Wave 2（差異比對與簽核交付）**：
-> 1. **幾何差異比對引擎（Impact Diff）**：比對 `Rev 1 vs Rev 2`（或改第 $k$ 站後的受影響下游站點），計算新增／變動／移除的節點與幾何輪廓。
-> 2. **視覺化 Diff 檢視與審核**：複用捲簾滑動比對（Split Curtain）與並排檢視，以語意色高亮新增（綠）、尺寸／位置變動（橘）、移除（紅虛線），右側提供差異清單逐站確認採用、回溯或匯出「變更前後對照組圖（PNG / PPTX）」。
+> 1. **雙層幾何與規格差異引擎（Impact Diff）**：同時支援「**單站 Layer 前後差異**（點任一受影響站比對 `Rev 1 vs Rev 2`）」與「**最終合成元件總覽差異**（`★ 最終元件` 頁籤呈現完整元件長相與規格變化總表）」。
+> 2. **視覺化 Diff 檢視與審核**：複用捲簾滑動比對（Split Curtain）與並排檢視，以語意色高亮新增（綠）、幾何／膜厚變動（橘）、移除（紅虛線），右側提供差異清單逐站確認採用、回溯或匯出「變更前後對照組圖（PNG / PPTX）」。
 > 3. 完成全套測試、`python run.py check` 與瀏覽器實機驗證後 commit 並 push。
 
 ---
