@@ -47,13 +47,30 @@
 
 ---
 
-## 4. Stage 1 · Milestone 3 & 4 開工提示詞（出版美學 + 多畫板 + 舊圖描繪 + 匯出驗收）
+## 4. Wave 2 合併開工提示詞（直達 Profile Studio 1.0 完整正式版！）
 
-> 請先閱讀 `docs/product/URD.md`、`docs/product/UIUX.md`、`docs/product/acceptance.md` 與目前 `frontend/src/features/profile/` 程式碼。
+> 請先閱讀 `docs/product/README.md`、`UIUX.md`、`URD.md`、`component-library.md`、`roadmap-and-workplan.md`、`acceptance.md` 與目前 `frontend/src/features/profile/` 已完成的 Wave 1 程式碼（Commit `95dfcdb` 之後）。
 >
-> 現在進入 **Stage 1 · Milestone 3 & 4（V1 完整收尾）**，請完成：
-> 1. 17+ 語意材料庫與 3+ 套出版風格（企業簡報風 / IEEE 論文 Hatch 紋理風 / CAD 風）、薄層透視強化（`X`）、工程示意模式與一鍵「整理圖面」。
-> 2. 完整工程標註（水平/垂直/斜向尺寸、角度、引線、製程箭頭組、切面/對稱線、自動材料圖例、上下標快捷輸入）。
-> 3. 輕量多畫板（Multi-Artboard）：複製畫板、Baseline vs Exp A/B 比較與多畫板組圖匯出。
-> 4. 舊圖描繪（剪貼簿貼圖／上傳、透明度、旋轉、鎖定、兩點校正、疊合／左右比較／快速切換）、個人元件收藏、`*.sprofile` 存取、舊版 `profile-studio-demo-v1` JSON 相容轉換，以及純淨 SVG / 透明 PNG / 白底 2× PNG 匯出。
-> 5. 逐項執行 `acceptance.md` 全部 V1 驗收旅程與 `python run.py check`，整理 V1.0 交付驗收報告。
+> 現在進入 **Wave 2（V1.0 完整版最終衝刺）**，請依序完成以下 6 大模組，並確保所有操作都走統一的 `commands/bus.ts`（支援 Undo/Redo 與未來 AI 操縱）：
+> 1. **結構樹全面升級（類 Figma/Photoshop 圖層管理）**：
+>    - 在 `StructureTree.vue` 右上角加入 **`＋` 快速新增選單**（可直接新增：空白群組資料夾、材料疊層、溝槽、基本形狀、摻雜區、標註）。
+>    - 支援**雙擊節點即時改名（Inline Rename）**、**拖曳調整繪製順序（Z-Order）與拖進／拖出群組**、以及「依結構分類 / 依繪製順序」視圖切換。
+>    - 加入結構樹與畫布通用的**右鍵情境選單**（複製、群組／解散、上移／下移／置頂／置底、轉自由路徑、存為個人元件、刪除）。
+> 2. **基本幾何小模板與類 Illustrator 專業工具**：
+>    - 工具軌新增**基本形狀展開選單**（矩形、圓角矩形、圓形、橢圓、梯形、三角形、多邊形、直線／折線）與**樣式吸管工具（`I`）**；元件庫補齊「基本幾何」分類。
+>    - 多選 2 個以上形狀時，右側 Inspector 顯示 **Pathfinder 布林運算按鈕**（聯集 Union / 差集挖空 Subtract / 交集 Intersect / 排除 Exclude），呼叫 `geometry/engine.ts` 的 Clipper2 產生乾淨新輪廓。
+>    - 加入 **`Ctrl+K` 快速指令面板**，方便快速搜尋工具、元件、風格與動作。
+> 3. **出版級美學系統與完整工程標註**：
+>    - 補齊 4 套一鍵出版風格（企業簡報風 / IEEE 論文 Hatch 紋理風 / CAD 風 / **黑白列印 Monochrome 風**），新增一鍵**「整理圖面（Auto-Tidy）」**（統一線寬字級、文字避讓與更新右側獨立自動材料圖例）。
+>    - 補齊工程標註與符號：**局部放大鏡（Inset Zoom）**、**斷裂省略線（Break Line）**、**切面線（B–B'）／中心對稱線（a–a'）**，以及文字編輯時的**半導體上下標快捷列**（`N⁺`, `P⁺`, `N⁻`, `SiO₂`, `Si₃N₄`, `AlGaN`, `μm`, `nm`, `°`）。
+> 4. **輕量多畫板（Multi-Artboard）與方案比較**：
+>    - 實作畫板分頁列：新增空白畫板、**一鍵複製目前畫板**（Baseline / Exp A / Exp B 或連續製程 Step 1→2→3）、重新命名與刪除。
+>    - 支援「單畫板編輯」與「**多畫板並排比較檢視**」切換，共享材料風格。
+> 5. **舊圖重建（類修圖軟體比對）與個人元件庫**：
+>    - 實作參考底圖（支援 `Ctrl+V` 直接貼上截圖或上傳 PNG/JPG、透明度、旋轉、鎖定、兩點比例校正切換為 `calibrated` / `engineering_schematic`）。
+>    - 提供**疊合 / 左右滑動捲簾對比（Split Comparison）/ 快速閃切（`\` 鍵）**三種比對檢視模式。
+>    - 實作**個人元件庫**：框選結構 →「存為我的元件」→ 在元件庫「我的收藏」一鍵插入並配發獨立 ID。
+> 6. **完整存取、乾淨匯出與 V1.0 全驗收**：
+>    - 實作 `*.sprofile` 存檔與重開、舊版 `profile-studio-demo-v1` JSON 相容轉換（帶輸入防禦與錯誤保留原圖）。
+>    - 實作純淨 SVG、透明 PNG、白底高解析 PNG（2× / 3×）與**多畫板並排組圖匯出**（自動剝離底圖、格線、選框、控制柄與 X-Ray 高亮）。
+>    - 補齊對應單元測試，執行 `python run.py check` 全數通過，並在真實瀏覽器驗證 1280×720 / 1440×900 與明暗主題後 commit 並 push 到 `main`。
