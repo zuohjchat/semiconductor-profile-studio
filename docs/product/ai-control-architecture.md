@@ -25,14 +25,14 @@
 
 **關鍵原則**：
 1. **AI 不畫像素，也不直接吐死 SVG 字串**：AI 只能透過與人類完全相同的 **Semantic Commands** 建立或修改物件（例如 `create_trench`、`add_conformal_film`、`etch_bottom_oxide`、`add_implant`、`add_dimension`）。
-2. **所有 AI 產物天生 100% 可編輯**：因為 AI 呼叫的是參數化元件與結構命令，畫完後工程師立刻可以拖曳改深度、調圓角、換出版風格，就像自己畫的一樣。
+2. **AI 產物須可繼續編輯**：因為 AI 呼叫的是參數化元件與結構命令，畫完後工程師立刻可以拖曳改深度、調圓角、換出版風格，就像自己畫的一樣。
 3. **可完整 Undo / Redo**：AI 一次生成 12 個結構的動作，包裝為一個複合交易（`BatchCommand`），工程師按一次 `Ctrl+Z` 就能整批退回。
 
 ---
 
 ## 二、V1 必須預留的 AI 操縱介面（Command & Tool Contract）
 
-V1 開發 `frontend/src/features/profile/commands/` 時，所有編輯操作都必須以可序列化的純 JSON Command 實作，使未來可直接暴露為 LLM Function Calling 或 MCP Tools：
+下表為語意示例，不代表已上線命令名稱。實際名稱、支援範圍及參數以版本對應的 commands/types.ts、執行器及授權 Schema 一致性測試為準。
 
 | Command 名稱 | 語意動作 | 關鍵輸入參數（JSON Schema 概念） | 失敗保護 |
 |---|---|---|---|
@@ -55,10 +55,10 @@ V1 開發 `frontend/src/features/profile/commands/` 時，所有編輯操作都�
   "code": "FILM_PINCH_OFF",
   "targetId": "gate_tr",
   "reason": "Film thickness 0.30um exceeds half of trench bottom width 0.55um.",
-  "maxValidThickness": 0.25
+  "requiresReview": true
 }
 ```
-讓 AI 能讀懂幾何約束並自動修正參數重試，而不是畫出破圖。
+此例需 RD 判斷是否刻意封口。AI 只能修正格式、順序、可安全推導的缺值與自己推測的參數。V2 最多自動重試三輪，有人工規格衝突立即停止，附位置及原因。
 
 ---
 
@@ -69,39 +69,32 @@ V1 開發 `frontend/src/features/profile/commands/` 時，所有編輯操作都�
 - `ai_candidate`：AI 推測產生的初稿（畫布可開啟「顯示 AI 未確認項目」虛線微光標示，右側 Inspector 顯示推測依據與 `[確認採用]` / `[微調]` / `[拒絕]` 按鈕）
 - `enterprise_spec` / `approved`：來自企業核准規格或權責工程師簽核
 
-**鐵律**：AI 重新生成新草稿時，**禁止靜默覆蓋**任何已被標記為 `user_specified` 或 `approved` 的欄位，必須以差異比較清單（Diff Review）交由工程師決定。
+**鐵律**：AI 重新生成新草稿時，**禁止靜默覆蓋**任何已被標記為 `user_specified`、`enterprise_spec` 或 `approved` 的欄位，必須以差異比較清單（Diff Review）交由工程師決定。
 
 ---
 
-## 四、對接未來 V2（AI 初稿）與 V3（Process Flow 推演）的無縫路徑
-1. **V1.0 實作（✅ 已完成）**：把上述 Command Pattern 作為人類 UI 操作的唯一入口（`frontend/src/features/profile/commands/bus.ts`），實作 28 種 `SemanticCommand`、`dispatchBatch`、幾何錯誤碼與 `PROVENANCE_PROTECTED` 保護。
-2. **V1.1 接通 FastAPI Command Bridge（取代 Computer Use）**：後端 FastAPI 開出標準專案儲存與 Command 橋接端點，讓 Cursor 或外部企業 Agent 不需點滑鼠，直接以 JSON 驅動繪圖引擎並寫入指定專案圖面。
-3. **V2.0 接入 AI 初稿與人機共編**：後端 `/api/profile/ai-draft` 串接企業核准 LLM，輸出 `Command[]` 陣列 → 前端預覽並以 `ai_candidate` 虛線微光渲染 → 工程師逐項「確認／微調／拒絕」。
-4. **V3.0 接入 Process Flow 逐站演進與差異比較**：站點編譯器將每一站製程動作（Litho / Etch / Dep / Implant）編譯為同一套 `Command[]` 序列，依序作用於 `Step 1 → Step N`；修改第 $k$ 站時自動重算第 $k+1 \to N$ 站並提供 `Impact Diff` 視覺化審核。
+## 四、執行與採用
 
----
+V1 已有 TypeScript Command Bus 與批次工作副本。V1.1 以[共用核心](SASD.md)在無瀏覽器時執行。伺服器從已驗證身分決定權限與來源，禁止客戶端自授核准。先驗 Schema、目標畫板和基準版本，再在副本執行，檢查直接及間接受影響物件。含重複 ID、刪畫板、群組、布林、依附與來源變動，不能只攔 node.update。
 
-## 五、FastAPI AI Command Bridge & MCP 接口規格（V1.1 必交）
+不合法的命令回傳命令位置、目標、錯誤碼與可採取的動作。整批失敗不部分寫入。成功只建立隔離候選，附基準與差異；候選不進正式搜尋、匯出或發布。過期基準拒絕覆寫。工程師採用時重驗權限、基準與依附，套用到工作內容可整批復原。採用不自動授予企業核准。V2 再支援逐項審查，V3 延伸至站序。
 
-為讓 Cursor、Antigravity 或企業內部 LLM 能直接讀寫圖面而無需脆弱的 Computer Use，V1.1 後端提供統一 REST + Schema 自我探索端點（皆受 `identity.py` 權限保護）：
+## 五、V1.1 FastAPI 與 MCP 共用契約
 
-| 端點 | 用途 | 說明 |
-|---|---|---|
-| `GET /api/profile/schema/commands` | 取得完整 `SemanticCommand` JSON Schema | 讓 AI / MCP Client 動態發現最新支援的所有繪圖指令與參數規範 |
-| `GET/POST /api/profile/projects` | 列出／建立技術平台與個人專案 | 管理 `L2 平台/專案 → 圖面 → L3 Revision/Delta` |
-| `GET/POST /api/profile/modules` | 跨產品線標準製程模組庫（`L1`） | 獨立版控可重用結構模組（如 Gate Trench、P⁺ Shield），供不同專案交叉引用與覆寫參數 |
-| `GET/PUT /api/profile/drawings/{id}` | 讀取／儲存圖面、`Spec Table` 與新版本（`v1 → v2`） | `Ctrl+S` 原地更新、`Ctrl+Shift+S` 寫入新 Revision 與 Delta 備註 |
-| `POST /api/profile/drawings/{id}/commands` | **AI Command Bridge 核心入口** | 接收 `SemanticCommand[]`（帶 `provenance: 'ai_candidate'`），執行驗證並寫入新 Revision；違規時回傳結構化錯誤碼供 AI 重試 |
-| `GET /api/profile/knowledge/search` | **省 Token 知識檢索入口（`L0 + L4`）** | 依多維標籤（耐壓、材料、架構、規格範圍）回傳精簡 **Semantic Card（~50 tokens）與 Spec Table（~30 tokens）**，零圖片消耗；AI 命中後再載入 `*.sprofile` 配方 |
-| `GET/POST /api/profile/templates` | 站台公版範例庫查詢／發布／Clone | 發布時後端強制執行**去機敏淨化**（剝離 `referenceImage`、驗證無危險字串） |
+路徑均以 `/api/profile` 開頭。MCP 工具沿用同一授權與命令契約，不另建幾何或身分服務。
 
----
+| 入口 | 行為 |
+|---|---|
+| GET /schema/commands | 回傳已實作且本次有權使用的命令和 JSON Schema |
+| /projects、/modules | 建立、查詢、維護及移除；模組固定版引用與覆寫，移除不破壞既有快照 |
+| POST /drawings、GET/PUT /drawings/{id} | 建立、讀取、依基準更新工作內容；歷史讀取、另存與回溯使用子路徑 /revisions |
+| POST /drawings/{id}/commands | 基準、請求識別與 SemanticCommand[] 產生候選，回傳候選識別與摘要。本人可查閱、採用或捨棄，AI 不可代為採用 |
+| GET /knowledge/search | 先驗權再依材料、耐壓、站別及規格範圍搜尋，單位正規化，回傳允許的摘要 |
+| /templates | 個人範本、站台公版查詢、預覽、發布及 Clone，依 SASD 的發布規則 |
+| POST /export/pptx | 依授權圖面輸出可編輯 DrawingML |
 
-## 六、細節需求回寫與 AI 同步鐵律（AI Parity Gate · HD-10）
+例如只需引用指定版 Trench Gate 並覆寫深度 1.8 μm，模型只取可用參數、單位和限制，讓核心展開幾何。一般搜尋不用影像；經授權的 SEM 描圖、輪廓及出版品質審查才取必要視覺內容。以同一模型、任務及相同正確性比較索引、摘要、完整文件與影像成本，報告實測 token 和命中率，不承諾固定倍數。
 
-未來系統進入真實使用階段後，任何來自使用者的細節優化或新功能需求，**嚴禁只改前端畫面而忽略 AI 呼叫能力**。每次變更必須通過以下 4 關檢核：
+## 六、AI Parity Gate
 
-1. **規格先回寫**：將新細節補進對應的 `docs/product/*.md`（`UIUX.md` / `document-model.md` / `ai-control-architecture.md` / `decisions.md`）。
-2. **單一命令口徑**：所有會改動圖面或資產狀態的操作，一律走 `commands/bus.ts` 的 `SemanticCommand`（支援 Undo/Redo 與 `Provenance`）。
-3. **AI 接口同步**：若新增了節點類型、屬性、樣式或批次動作，必須同步更新 `GET /api/profile/schema/commands`（及 MCP Tool 定義），確保人類能按的功能，AI 也同樣能呼叫。
-4. **回歸測試護航**：補齊對應單元測試與 `python run.py check` 全綠燈。
+先更新對應規格。凡可重現的文件變更共用命令及驗證，對外只提供授權子集。驗證同輸入的幾何、錯誤與 Undo 行為。純面板、快捷鍵、游標預覽不用新增命令。存檔、發布、採用及授權走既有業務權限，不因有按鈕就開成 AI 工具。

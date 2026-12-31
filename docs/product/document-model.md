@@ -11,9 +11,9 @@
 |---|---|
 | `schemaVersion` | 語意版本號（如 `"1.0.0"`），未知高版本須拒絕並保留原圖 |
 | `id` / `name` / `updatedAt` | 穩定專案識別碼與基本中繼資料 |
-| `artboards[]` | 多畫板陣列（支援 Baseline / Exp A / Exp B 或連續製程站序），各含 `id`, `name`, `width`, `height`, `scaleMode`, `calibration`, `nodeIds[]`, `reference` |
+| `artboards[]` | 多畫板陣列（可並排顯示不同方案或站點，名稱不作關聯鍵），各含 `id`, `name`, `width`, `height`, `scaleMode`, `calibration`, `nodeIds[]`, `referenceImage` |
 | `nodes{}` | 以穩定 ID 為鍵的物件字典：支援 `layer`, `trench`, `branch`, `film`, `implant`, `path`, `group`, `arrowGroup`, `callout`, `dimension`, `centerline`, `inset` |
-| `materials{}` | 材料語意定義表（`id`, `label`, `category`, `palette`, `hatch`），跨畫板共享 |
+| `materials{}`（目標模型，V1 用 catalog） | 材料語意定義表（`id`, `label`, `category`, `palette`, `hatch`），跨畫板共享 |
 | `pubStyle` | 目前出版風格（`corporate` / `ieee` / `cad` / `monochrome` / `custom`） |
 | `bindings[]` | 結構依附與邊段綁定（`id`, `sourceId`, `targetId`, `edgeSegmentId`, `offset`, `constraint`, `detached`）；**禁止用顏色或陣列索引配對** |
 | `components[]` | 專案內可重用個人元件定義（插入時深拷貝並重新指派獨立 ID 與內部綁定） |
@@ -30,19 +30,23 @@
 
 ## 五、企業級「5 層可組合繪圖知識模型」（V1.1 打底、V2–V3 全面活用）
 
-單純的「3 層資料夾樹（專案 → 圖 → 版本）」無法支撐企業多產品線交叉組合（如同**王品集團**旗下有不同性質的餐廳、不同套餐、可跨餐廳交叉搭配的餐點與嚴選食材）。因此，後端資料庫（V1.1 先以 SQLite 落地，並透過 Repository 抽象層預留無痛切換 **PostgreSQL**）以**不到 8 張正規化核心表**建立 5 層可組合知識模型：
+五層描述重用關係，資料表按實際責任設計。見[完整示例](engineering-knowledge-model.md)。
 
 | 層級 | 企業類比（王品集團） | 半導體繪圖知識庫對應 | 對 AI 與複用的核心價值 |
 |---|---|---|---|
-| **L0｜食材與規則** | 嚴選食材與搭配禁忌 | **原子材料、工程規格表（`Spec Table`）與製程約束規則**（如 4H-SiC、50nm SiO₂、蝕刻斜壁角 84–88°、膜厚下限） | RD 手上的真實數值規格結構化獨立存放並與圖形雙向綁定，AI 查數據不必看圖猜 |
+| **L0｜食材與規則** | 嚴選食材與搭配禁忌 | **原子材料、工程規格表（`Spec Table`）與製程約束規則**（如 4H-SiC、50nm SiO₂、蝕刻斜壁角 84–88°、膜厚下限） | RD 手上的真實數值規格結構化獨立存放並與圖形依比例模式連動，AI 查數據不必看圖猜 |
 | **L1｜單道料理** | 可跨餐廳共用的招牌菜 | **可重用製程／結構模組（`Process Module`）**（如 Gate Trench 模組、P⁺ 屏蔽模組、Ohmic 接觸模組，各自獨立版控） | **關鍵解耦層**：同一模組可被不同產品線交叉引用（Reference）並僅覆寫局部參數，終結 Copy-Paste |
-| **L2｜餐廳與套餐** | 某品牌餐廳的一套完整餐點與上菜順序 | **技術平台（SiC / GaN / IGBT）下的完整元件製程鏈（`Process-Step Stack`）**（`Step 1 → Step N` 組裝順序＋**依賴圖 Dependency DAG**） | 精準記載每站依賴哪些前置結構；修改第 5 站時，只標記受影響之下游站點（如 6、7、18），無關站點（如 8）直接跳過不誤改 |
-| **L3｜客製變體** | 套餐微調（熟度、換湯） | **實驗方案與修訂版（`Variant & Revision`）**（Baseline / Exp A / Exp B，`v1 → v2`，含 `parentRevisionId` 與 `revisionNote`） | **僅紀錄相對於標準套餐的差異覆寫（Delta / Override）**，AI 一眼讀懂實驗設計變化 |
-| **L4｜集團索引圖譜** | 跨餐廳的菜單分類與標籤 | **多維知識標籤與關聯圖譜（`Tags & Knowledge Graph`）**（依耐壓、元件架構、製程站別、異常模式、能見度 `private / personal_template / site_gallery` 交叉檢索） | 跳脫單一資料夾樹限制，AI 可跨產品線精準查詢所有已核准設計案例 |
+| **L2｜餐廳與套餐** | 某品牌餐廳的一套完整餐點與上菜順序 | **技術平台（SiC / GaN / IGBT）下的完整元件製程鏈（`Process-Step Stack`）**（`Step 1 → Step N` 組裝順序＋**依賴圖 Dependency DAG**） | 依輸入結構與參數判斷影響，規格相同仍可能需重繪 |
+| **L3｜客製變體** | 套餐微調（熟度、換湯） | **實驗方案與修訂版（`Variant & Revision`）**（Baseline / Exp A / Exp B，`v1 → v2`，含 `parentRevisionId` 與 `revisionNote`） | **記錄固定基準及差異覆寫（Delta / Override）**，AI 一眼讀懂實驗設計變化 |
+| **L4｜集團索引圖譜** | 跨餐廳的菜單分類與標籤 | **多維知識標籤與關聯圖譜（`Tags & Knowledge Graph`）**（依耐壓、元件架構、製程站別、異常模式 交叉檢索） | 跳脫單一資料夾樹限制，AI 可跨產品線精準查詢有權讀取的已核准設計案例 |
 
-### 省 Token 知識儲存原則（拒絕以圖片當知識庫）
-- **圖片（PNG / SVG 縮圖）僅供人類視覺預覽，永遠不作為 AI 知識檢索來源**（單張 PNG 耗 1,200–2,500 tokens 且無法讀出精準規格）。
-- 每張定稿圖於後端同時維護三層純文字知識：
-  1. **規格與依賴索引（SQL 表）**：~30 tokens，供 AI 精準條件查詢與 DAG 影響分析。
-  2. **精簡知識卡片摘要（Semantic Card）**：~50 tokens，自動產出 3–5 行拓撲與關鍵規格摘要，供語意檢索（RAG）初篩。
-  3. **語意場景圖與命令配方（`*.sprofile` + `Command[]`）**：~200–500 tokens，命中目標參考圖後才載入，供 AI 當作精準可微調的參數範本。
+## 六、最小可重現單位
+
+- V1 的實際格式以 `frontend/src/features/profile/document/types.ts` 及序列化結果為準。上表為語意目標，勿直接把規劃欄位當作舊檔必填。匯入保留既有 ID 和校正，沒有工程值就留空，不從像素補值。新增不相容欄位才升格式版本並驗證舊檔。
+- 圖面有一份可更新工作內容。第一次保存建立 v1 工作版本，另存新版凍結原版，當前內容成為新工作版本，備註可空白。若有未存修改，原版保留最後成功儲存內容。回溯以舊快照建立新版，不改寫歷史。被發布、引用或作為基準的內容固定到不可變快照，不指向可變工作內容。
+- Clone 重配物件與內部引用後獨立使用。引用保存模組 ID、固定修訂和以穩定參數鍵表示的可選覆寫。套用順序為固定版預設再套局部覆寫；移除覆寫回到該版預設。升版檢查型別、單位、範圍及已移除鍵，有衝突不部分套用。定稿保存解析後文件、必要材料與幾何結果、相關引擎版本及來源，或等價不可變依賴。不可只靠 Delta 串或重播最新命令還原。
+- Spec 以物件與參數鍵關聯數值、單位及來源。量測另記來源及有效校正，顯示厚度與視覺偏移獨立。多視圖共用同一規格時只更新可確定的依附。轉自由路徑後無法連動的關係標示解除，不再自動回寫。
+- 後續製程鏈中 Variant 指實驗方案，Revision 指一次保存的版本，Step 指製程位置，Artboard 指切面或視圖。方案固定基準修訂，同一站可有多畫板；獨立圖不必有站點。V1.1 不建空白站序與實驗流程。
+- 用途（一般圖、範本、模組）與可見範圍（本期個人、站台）分開，定稿為版本屬性。標籤不能授權。個人範本與站台公版都複製開新檔，僅公版對站台授權者可見。
+
+檢索先取有權讀取的規格及依賴索引，再看由同一快照產生的 Semantic Card，命中後按需讀參數、命令或文件。詳細限制見 [AI 接口](ai-control-architecture.md)。

@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 1（V1.0 完整正式版）已完成**（Commit `f5f6471`；完成雙工作區、Clipper2 幾何核心、統一 Command Bus、類 Figma 結構樹、Pathfinder、4 套出版風格、多畫板、底圖比對、個人元件庫與純淨匯出）；下一步進入 **Phase 2（V1.1：專案多版本資產庫、站台範例庫與 AI Command Bridge）**。
+- **目前階段**：**Phase 1（V1.0 完整正式版）已完成**（Commit `f5f6471`；完成雙工作區、Clipper2 幾何核心、統一 Command Bus、類 Figma 結構樹、Pathfinder、4 套出版風格、多畫板、底圖比對、個人元件庫與純淨匯出）；下一步交叉審查後再進入 **Phase 2（V1.1：專案多版本資產庫、站台範例庫與 AI Command Bridge）**。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 正式產品文件索引
@@ -10,14 +10,15 @@
 | 文件 | 說明 |
 |---|---|
 | [產品決策紀錄 (decisions.md)](decisions.md) | 經 Product Owner 正式拍板的產品與架構決策、生效日與影響範圍 |
-| [使用者需求規格 (URD.md)](URD.md) | 服務對象、6 大工程師工作旅程、V1 必交範圍、不承諾項目與 V2/V3 路線 |
+| [工程知識與案例](engineering-knowledge-model.md) | 從 RD 實驗推演共用、出圖、製程影響與 AI 邊界 |
+| [使用者需求規格 (URD.md)](URD.md) | 服務對象、8 大工程師工作旅程、V1 必交範圍、不承諾項目與 V2/V3 路線 |
 | [介面與操作規範 (UIUX.md)](UIUX.md) | 雙工作區模式（方案 A 停駐 / 方案 B 浮動 HUD）、工具引導、出版風格與快捷鍵 |
 | [系統架構設計 (SASD.md)](SASD.md) | Vue 3 + FastAPI 分工、SVG 分層、幾何引擎選型、Foundry 外殼擴充與機敏資料紅線 |
 | [文件模型規範 (document-model.md)](document-model.md) | 自有 `*.sprofile` 版本化結構模型、來源 Provenance 與舊版 JSON 回歸相容 |
 | [幾何與比例規範 (geometry.md)](geometry.md) | L1–L7 幾何分級、等厚薄膜與 Branch 鎖定條件、三種比例模式與極端測試集 |
 | [半導體圖形庫規範 (component-library.md)](component-library.md) | 四層元件體系（自由向量 → 參數原語 → 關聯組合 → 個人/合成模板） |
 | [AI 操縱架構規範 (ai-control-architecture.md)](ai-control-architecture.md) | 統一 Command API、JSON Schema、Provenance 審核流與未來 V2/V3 AI 接入設計 |
-| [開工順序與施工計畫 (roadmap-and-workplan.md)](roadmap-and-workplan.md) | Stage 0 POC → V1.0 四個 Milestone → V2/V3 的明確開工順序與過關閘門 |
+| [開工順序與施工計畫 (roadmap-and-workplan.md)](roadmap-and-workplan.md) | Stage 0 POC → V1.0 → V1.1 → V2/V3 的明確開工順序與過關閘門 |
 | [開新 Session 提示詞手冊 (HANDOFF_PROMPTS.md)](HANDOFF_PROMPTS.md) | 各階段開新對話直接複製貼上即可接續開工的標準提示詞 |
 | [POC 與驗收基準 (acceptance.md)](acceptance.md) | Stage 0 六組必要技術 POC 與 V1 端對端驗收條件 |
 | [來源與維護 (operations.md)](operations.md) | `app-starter` 基準 SHA、框架客製清單、部署與選擇性升級指引 |
@@ -26,11 +27,11 @@
 ## 實際程式入口
 
 - 前端產品登錄：`frontend/src/product.ts`（`layout: 'top'`, `theme: 'slate'`, `width: 'canvas'`）
-- 前端業務功能：`frontend/src/features/`（V1 將於 `features/profile/` 依職責模組化開發）
+- 前端業務功能：`frontend/src/features/`（V1 於 `features/profile/` 依職責模組化開發）
 - 前端共用外殼：`frontend/src/shared/`（含 `Shell.vue`、`workspace.ts`、`layout.css`）
 - 後端產品組裝：`backend/app/product.py`
 
 ## 換新 AI 對話接手時
 
 1. 請先依序閱讀本頁、[decisions.md](decisions.md)、[SASD.md](SASD.md)、[roadmap-and-workplan.md](roadmap-and-workplan.md)、[ai-control-architecture.md](ai-control-architecture.md)、[框架指南](../framework_框架指南.md) 與 [開發憲法](../../.github/copilot-instructions.md)，再開始設計或修改程式。
-2. **細節需求回寫與 AI 同步鐵律（HD-10）**：未來若因使用者回饋新增或修改任何功能細節，**必先回寫對應的 `docs/product/` 規格文件**，並確認該功能已同步進入 `commands/bus.ts` 與 AI Command Bridge Schema（詳見 `ai-control-architecture.md` 第六節），嚴禁只改前端 UI 卻遺漏 AI 呼叫能力。
+2. 先讀[工程案例](engineering-knowledge-model.md)與當波[驗收旅程](acceptance.md)。需求先回寫權威文件。文件操作依 HD-10、HD-13 檢查命令一致性，純介面互動不必增加 API。階段紀錄不代表本次重新驗證。

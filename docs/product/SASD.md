@@ -21,8 +21,7 @@ Vue 3 工作區與面板 (panels / tools)
 - **瀏覽器前端（即時、離線可用）**：所有拖曳、縮放、平移、節點曲線編輯、參數聯動、Smart Guides、一般 Boolean 與等厚 Offset（必要時移至 Web Worker）、Undo/Redo、`*.sprofile` 存檔重開、純淨 SVG 與透明/白底 PNG 匯出。
 - **FastAPI 後端（企業治理、知識庫與 AI 橋接）**：
   - **認證與權限**：Keycloak OIDC / 本地認證（`identity.py`），嚴格隔離個人私人專案與站台公版範例。
-  - **5 層知識儲存層（`backend/app/profile/`）**：實作 `L0–L4` 正規化核心表（`< 8` 張表：Platforms/Projects、Modules、Drawings/Steps/DAG、Revisions/Deltas、Specs、Tags/Templates），透過 Repository 抽象層於開發期使用 **SQLite**、企業多部門部署無痛切換 **PostgreSQL**。
-  - **AI Command Bridge & 去機敏閘門**：暴露 `/api/profile/schema/commands`、`/api/profile/drawings/{id}/commands` 與 `/api/profile/knowledge/search`，讓外部 AI（Cursor / 企業 LLM）以純 JSON 查規格與驅動畫圖；發布至站台公版範例時強制剝離參考底圖與危險內容。
+  - **儲存與命令**：FastAPI 在 backend/app/profile/ 管理資產與交易。介面見 [AI 與資產契約](ai-control-architecture.md)，資料語意見 [文件模型](document-model.md)。
   - **高階交付與進階運算**：V1.1 原生可編輯 `.pptx`（`python-pptx` → DrawingML）、`resvg-py` 出版級轉檔（可選）、V2.0 影像輔助描圖與 LLM 初稿編譯、V3.0 Process Flow 推演與 Impact Diff。
 - **Python Shapely 定位**：僅用於開發與 CI 階段的**獨立幾何品質與拓撲驗證**，首版不作為存檔覆寫引擎，避免前後端雙套幾何規則不一致。
 
@@ -47,3 +46,13 @@ Vue 3 工作區與面板 (panels / tools)
    - 企業剖面圖與 SEM 底圖具高度機密性，**嚴禁**寫入 `shared/recovery.ts` 的 `sessionStorage` 暫存。
    - 登入逾時立即遮蔽畫布；切換帳號或權限變更立即清空記憶體內的文件與底圖 Blob URL；所有未存狀態經由 `protect()` 攔截離開。
 3. **部署注意事項**：Foundry 現有 `identity.py` 為單程序記憶體會話，未來導入重度影像或 AI 背景工作時，需將長時間運算與登入會話分離。
+
+## 五、V1.1 如何從工作內容產生可靠成果
+
+**儲存。** SQLite 先支援個人與站台。需要授權、查詢、引用或版控的關係用關聯資料，完整文件及幾何可用版本化 JSON。Repository 限於已用操作，不設表數門檻。用相同測試驗證 PostgreSQL 的交易、並行更新、JSON 查詢、版本遷移及備份還原後才稱支援，未取得環境時明列未驗項目。
+
+**寫入。** 伺服器用帳號權限和基準版本比對後原子寫入。工作內容每次成功保存都更新並行檢查值，與使用者看到的 v1、v2 分離。存新版、發布及候選套用須防止重送重複建立。過期回覆不可清掉其後的修改。失敗保留原稿；版本衝突回報目前版，提供比較或另存。歷史、縮圖、搜尋摘要、匯出、模組及候選沿用來源權限。
+
+**執行。** 保留 TypeScript 文件、幾何與 dispatchBatch，前端渲染留在 Vue。先以同一合成文件在瀏覽器與無畫面環境測試建立溝槽、貼膜、複製依附及非法批次，對照規格、拓撲、幾何與錯誤。忽略時間及隨機 ID 字面差異，核對引用是否等價。優先試現有 Node 工具鏈，確認 DOM、Clipper2、初始化成本及企業 Linux 限制。執行載體待實測，新增常駐服務需另決策。FastAPI 驗權及提交，避免重寫 Python 幾何引擎。
+
+**發布。** 後端依允許內容重建獨立副本，排除底圖、未選畫板、隱藏內容、未使用元件、私有引用、來源路徑、歷史與對話。拒絕腳本、外部載入、非法數值及缺失依附。必要結構若無權公開或無法安全解析則停止發布。從同一份副本產生預覽、縮圖及檢索資料，內容變動後重新預覽。本人確認可分享的輪廓、數值與文字，後端再次驗權才上架。內部留發布者與來源版，不向套用者洩漏。
