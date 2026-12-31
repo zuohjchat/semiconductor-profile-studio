@@ -15,6 +15,10 @@
 | [系統架構設計 (SASD.md)](SASD.md) | Vue 3 + FastAPI 分工、SVG 分層、幾何引擎選型、Foundry 外殼擴充與機敏資料紅線 |
 | [文件模型規範 (document-model.md)](document-model.md) | 自有 `*.sprofile` 版本化結構模型、來源 Provenance 與舊版 JSON 回歸相容 |
 | [幾何與比例規範 (geometry.md)](geometry.md) | L1–L7 幾何分級、等厚薄膜與 Branch 鎖定條件、三種比例模式與極端測試集 |
+| [半導體圖形庫規範 (component-library.md)](component-library.md) | 四層元件體系（自由向量 → 參數原語 → 關聯組合 → 個人/合成模板） |
+| [AI 操縱架構規範 (ai-control-architecture.md)](ai-control-architecture.md) | 統一 Command API、JSON Schema、Provenance 審核流與未來 V2/V3 AI 接入設計 |
+| [開工順序與施工計畫 (roadmap-and-workplan.md)](roadmap-and-workplan.md) | Stage 0 POC → V1.0 四個 Milestone → V2/V3 的明確開工順序與過關閘門 |
+| [開新 Session 提示詞手冊 (HANDOFF_PROMPTS.md)](HANDOFF_PROMPTS.md) | 各階段開新對話直接複製貼上即可接續開工的標準提示詞 |
 | [POC 與驗收基準 (acceptance.md)](acceptance.md) | Stage 0 六組必要技術 POC 與 V1 端對端驗收條件 |
 | [來源與維護 (operations.md)](operations.md) | `app-starter` 基準 SHA、框架客製清單、部署與選擇性升級指引 |
 | [研究收斂與原型歸檔](research-archive/) | 雙邊交叉審查紀錄、可離線開啟的互動式設計原型與實機渲染截圖 |
