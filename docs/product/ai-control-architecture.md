@@ -74,6 +74,32 @@ V1 開發 `frontend/src/features/profile/commands/` 時，所有編輯操作都�
 ---
 
 ## 四、對接未來 V2（AI 初稿）與 V3（Process Flow 推演）的無縫路徑
-1. **V1 實作**：把上述 Command Pattern 作為人類 UI 操作的唯一入口，並實作 `dispatchCommand(cmd)` 與 `dispatchBatch(cmds)`。
-2. **V2 接入 AI**：後端 FastAPI 新增 `/api/profile/ai-draft`（串接企業核准 LLM），LLM 輸出 `Command[]` 陣列 → 前端預覽並以 `ai_candidate` 狀態渲染 → 工程師編修與確認。
-3. **V3 接入 Process Flow**：站點推演引擎將每一站製程動作（Litho / Etch / Dep / Implant）編譯為同一套 `Command[]` 序列，依序作用於多個 Artboard，重算受影響的下游站點。
+1. **V1.0 實作（✅ 已完成）**：把上述 Command Pattern 作為人類 UI 操作的唯一入口（`frontend/src/features/profile/commands/bus.ts`），實作 28 種 `SemanticCommand`、`dispatchBatch`、幾何錯誤碼與 `PROVENANCE_PROTECTED` 保護。
+2. **V1.1 接通 FastAPI Command Bridge（取代 Computer Use）**：後端 FastAPI 開出標準專案儲存與 Command 橋接端點，讓 Cursor 或外部企業 Agent 不需點滑鼠，直接以 JSON 驅動繪圖引擎並寫入指定專案圖面。
+3. **V2.0 接入 AI 初稿與人機共編**：後端 `/api/profile/ai-draft` 串接企業核准 LLM，輸出 `Command[]` 陣列 → 前端預覽並以 `ai_candidate` 虛線微光渲染 → 工程師逐項「確認／微調／拒絕」。
+4. **V3.0 接入 Process Flow 逐站演進與差異比較**：站點編譯器將每一站製程動作（Litho / Etch / Dep / Implant）編譯為同一套 `Command[]` 序列，依序作用於 `Step 1 → Step N`；修改第 $k$ 站時自動重算第 $k+1 \to N$ 站並提供 `Impact Diff` 視覺化審核。
+
+---
+
+## 五、FastAPI AI Command Bridge & MCP 接口規格（V1.1 必交）
+
+為讓 Cursor、Antigravity 或企業內部 LLM 能直接讀寫圖面而無需脆弱的 Computer Use，V1.1 後端提供統一 REST + Schema 自我探索端點（皆受 `identity.py` 權限保護）：
+
+| 端點 | 用途 | 說明 |
+|---|---|---|
+| `GET /api/profile/schema/commands` | 取得完整 `SemanticCommand` JSON Schema | 讓 AI / MCP Client 動態發現最新支援的所有繪圖指令與參數規範 |
+| `GET/POST /api/profile/projects` | 列出／建立個人專案 | 管理 `Project → Drawing → Revision` 階層 |
+| `GET/PUT /api/profile/drawings/{id}` | 讀取／儲存圖面與建立新版本（`v1 → v2`） | `Ctrl+S` 原地更新草稿、`Ctrl+Shift+S` 寫入新 Revision |
+| `POST /api/profile/drawings/{id}/commands` | **AI Command Bridge 核心入口** | 接收 `SemanticCommand[]`（帶 `provenance: 'ai_candidate'`），執行驗證並寫入新 Revision 或即時推送畫布；違規時回傳結構化錯誤碼供 AI 重試 |
+| `GET/POST /api/profile/templates` | 站台公版範例庫查詢／發布／Clone | 發布時後端強制執行**去機敏淨化**（剝離 `referenceImage`、驗證無危險字串） |
+
+---
+
+## 六、細節需求回寫與 AI 同步鐵律（AI Parity Gate · HD-10）
+
+未來系統進入真實使用階段後，任何來自使用者的細節優化或新功能需求，**嚴禁只改前端畫面而忽略 AI 呼叫能力**。每次變更必須通過以下 4 關檢核：
+
+1. **規格先回寫**：將新細節補進對應的 `docs/product/*.md`（`UIUX.md` / `document-model.md` / `ai-control-architecture.md` / `decisions.md`）。
+2. **單一命令口徑**：所有會改動圖面或資產狀態的操作，一律走 `commands/bus.ts` 的 `SemanticCommand`（支援 Undo/Redo 與 `Provenance`）。
+3. **AI 接口同步**：若新增了節點類型、屬性、樣式或批次動作，必須同步更新 `GET /api/profile/schema/commands`（及 MCP Tool 定義），確保人類能按的功能，AI 也同樣能呼叫。
+4. **回歸測試護航**：補齊對應單元測試與 `python run.py check` 全綠燈。

@@ -1,48 +1,72 @@
-# 開工順序與里程碑施工計畫（Roadmap & Workplan）
+# 開工順序與企業平台里程碑施工計畫（Roadmap & Workplan）
 
-本文件定義 `Semiconductor Profile Studio` 從 Stage 0 到 V1.0 正式交付、再到 V2/V3 演進的明確開工順序。每個階段皆有清楚的**交付物**與**通過閘門（Gate）**，禁止跳過 POC 直接盲寫龐大繪圖程式。
+本文件定義 `Semiconductor Profile Studio` 企業級雙層平台（底座：`Profile Studio` 繪圖與資產工作台 ＋ 上層：`Flow-to-Profile AI` 製程編譯器）的完整演進藍圖。
+
+> **執行節奏規範（HD-10）**：每個大 Phase 固定規劃為 **2 Waves**，避免過度拆碎導致溝通成本膨脹；每個 Wave 結束皆須通過單元測試、`python run.py check` 與真實瀏覽器驗證，並嚴格遵守「**細節需求回寫＋AI 同步鐵律**」。
 
 ---
 
-## Stage 0｜地基初始化與核心技術 POC（目前階段）
+## Stage 0｜地基初始化與核心技術 POC（✅ 已完成）
 
-| 任務 | 狀態 | 說明與交付物 |
+| 任務 | 狀態 | 交付物 |
 |---|---|---|
-| **0.1 獨立建倉與外殼擴充** | ✅ 已完成 | 建立 `D:\Code\semiconductor-profile-studio`、完成 `width: 'canvas'` 擴充、通過 `python run.py check` 並推送 GitHub `main` (`e29dcad`) |
-| **0.2 正式規格與 AI 架構歸檔** | ✅ 已完成 | 歸檔 `docs/product/` 全部 12 份文件與研究原型 |
-| **0.3 POC 02：幾何引擎決選** | ⏳ 下一步首發 | 於隔離測試集比較 `clipper2-ts` 與 `clipper2-wasm`（跑完 `geometry.md` 12 題極端案例＋Python Shapely 驗證），鎖定 V1 幾何套件 |
-| **0.4 POC 01 & 06：Vue SVG 效能與外殼實測** | ⏳ 接著執行 | 驗證 Vue 3 + Native SVG 局部更新於 100/500/2,000 物件的拖曳幀率，並實測 `width: 'canvas'` 在 1280×720 / 1440×900 與 Foundry 逾時／換帳號行為 |
-
-**Stage 0 過關閘門**：`clipper2` 選型拍板、12 題幾何自動化單測通過、`python run.py check` 全綠燈。
+| **0.1 獨立建倉與外殼擴充** | ✅ 已完成 | 建立 `D:\Code\semiconductor-profile-studio`、完成 `width: 'canvas'` 擴充 (`e29dcad`) |
+| **0.2 正式規格與 AI 架構歸檔** | ✅ 已完成 | 歸檔 `docs/product/` 完整規格與互動原型 (`289ac98`) |
+| **0.3 POC 01/02/06 鎖版** | ✅ 已完成 | 鎖定 `clipper2-ts` 通過 12 題極端幾何驗證集、Vue 3 + Native SVG 與 `width: 'canvas'` 實機驗證 |
 
 ---
 
-## Stage 1｜Profile Studio 1.0 正式開發（四個漸進 Milestone）
+## Phase 1（V1.0）｜單機級專業剖面繪圖工作台（✅ 已完成）
 
-### Milestone 1｜文件模型、AI-Ready 命令引擎與專業雙工作區骨架
-- 建立 `frontend/src/features/profile/document/`（`*.sprofile` TypeScript Schema、驗證器、舊 `profile-studio-demo-v1` 轉換器）。
-- 建立 `commands/`（統一 Command Bus、Undo/Redo 堆疊、預留 AI 批次呼叫與 Provenance 欄位）。
-- 將已驗證的 Prototype 雙工作區（方案 A 精準停駐＋方案 B 浮動 HUD、Slate/Obsidian 主題、#topbar-workbench Teleport）完整 Vue 3 元件化。
-- **補齊 PO 實測 UX 必改項**：建立工具十字準星游標、跟隨滑鼠的半透明預覽鬼影、明確中文 Tooltip 與操作提示列。
-- **閘門**：開啟頁面即可縮放、平移、切換 A/B 工作區與明暗主題、新建空白或載入合成範例，零 Console 錯誤並通過 `python run.py check`。
-
-### Milestone 2｜半導體參數原語、真實幾何運算與自由曲線共存
-- 實作 Level 1 基礎形狀與自由 Bézier 鋼筆／節點編輯（含 `setPointerCapture` 與 `pointercancel` 完整還原）。
-- 實作 Level 2/3 半導體參數原語：Substrate、Multi-EPI、U/V/斜壁/Split-Gate/階梯 Trench、Branch（含 4 種鎖定條件）、Conformal Film（Clipper2 真實等厚 Offset + 底部去膜 + 封口/自交防呆）、Implant、Contact、Mesa。
-- 實作「參數元件轉自由路徑（可復原）」、群組／雙擊深入／Esc 返回、水平陣列複製、鏡射、Smart Guides 吸附與結構樹重名消歧搜尋。
-- **閘門**：完成 `acceptance.md` Journey 1（十分鐘雙溝槽拼裝＋3 組複製單改中槽）與 12 題幾何自動化單測。
-
-### Wave 2（合併 Milestone 3 & 4：結構樹升級 + 類 Illustrator 工具 + 出版美學 + 多畫板 + 舊圖描繪 + 匯出驗收）
-- **結構樹完整升級**：支援在結構樹直接「`＋` 自行新增物件／群組資料夾」、雙擊改名、拖曳調整 Z-Order 順序與群組嵌套、結構分類／疊層順序視圖切換、右鍵選單。
-- **基本幾何小模板與類 Illustrator 工具**：工具軌與元件庫補齊矩形、圓角矩形、圓形、橢圓、梯形、三角形、多邊形、直線／折線；新增右側 Pathfinder 布林運算視覺按鈕（聯集／差集／交集／排除）、樣式吸管（`I`）與 `Ctrl+K` 快速指令面板。
-- **圖面美學與工程標註大全**：17+ 語意材料與 4 套出版風格（簡報風 / IEEE 論文 Hatch 紋理風 / CAD 風 / 黑白列印風）、薄層透視強化（`X`）、工程示意模式、一鍵「整理圖面」、局部放大鏡（Inset Zoom）、斷裂省略線（Break Line）、切面／對稱線、自動材料圖例、上下標快捷輸入列。
-- **輕量多畫板（Multi-Artboard）**：畫板分頁列、一鍵複製畫板（Baseline / Exp A / Exp B 或連續製程）、單畫板編輯／並排比較視圖切換、多畫板組圖匯出。
-- **舊圖重建（類修圖比對）**：`Ctrl+V` 剪貼簿貼圖／上傳底圖、透明度、旋轉、鎖定、兩點比例校正、疊合／左右滑動捲簾比對／快速閃切（`\` 鍵）。
-- **個人元件庫、安全存檔與高品質匯出**：框選存為「我的元件」並從元件庫重用、`*.sprofile` 存檔重開、舊版 `profile-studio-demo-v1` JSON 相容轉換、純淨 SVG / 透明 PNG / 白底 2×·3× PNG / 多畫板組圖匯出，完成 `acceptance.md` 全部 V1 驗收並通過 `python run.py check`。
+| Wave | 狀態 | 完成內容 |
+|---|---|---|
+| **V1.0 · Wave 1** | ✅ 已完成 (`95dfcdb`) | `*.sprofile` 文件模型與驗證器、AI-Ready 統一 Command Bus、雙工作區（方案 A 停駐 / 方案 B 浮動 HUD）、Slate/Obsidian 主題、建立工具十字準星與鬼影預覽、Clipper2 真實溝槽與等厚膜 Offset、Branch 4 種鎖定條件、Bézier 鋼筆、陣列／鏡射／Smart Guides |
+| **V1.0 · Wave 2** | ✅ 已完成 (`f5f6471`) | 類 Figma 結構樹（`＋` 新增、雙擊改名、拖曳排序與群組嵌套、分類／Z-Order 雙視圖、共用右鍵選單）、8 種基本幾何與吸管（`I`）、Pathfinder 四種布林運算、`Ctrl+K` 指令面板、4 套出版風格（含黑白列印風）與一鍵整理圖面、局部放大鏡／斷裂線／切面線／上下標快捷列、多畫板分頁與並排比較、舊圖 `Ctrl+V` 底圖與捲簾／`\` 閃切比對、個人元件庫、純淨 SVG / 透明與 2×·3× PNG / 多畫板組圖匯出 |
 
 ---
 
-## Stage 2｜V1.1 → V2.0 → V3.0 演進藍圖
-- **V1.1（企業交付升級）**：FastAPI 後端實作 SceneGraph → `python-pptx` 原生 DrawingML 可編輯 `.pptx` 匯出（POC 05b）、`resvg-py` 出版級轉檔、團隊共享元件庫。
-- **V2.0（AI 操縱繪圖與智慧描圖）**：接入企業 LLM 透過 `ai-control-architecture.md` 的 Command Protocol 自動產出可編輯初稿（含 Provenance 差異審核）；後端導入 OpenCV / scikit-image 協助舊圖與 SEM 邊界偵測。
-- **V3.0（Process Flow 逐站推演）**：接軌 `semiconductor-profile-lab` 之雙溝槽與多階梯氧化層推演研究，將企業製程站序編譯為多畫板 Command 序列，支援修改前站後重算受影響下游站點。
+## Phase 2（V1.1）｜多專案多版本資產庫、站台範例庫與 AI Command Bridge（⏳ 下一步）
+
+> **核心目標**：徹底解決「10 專案 × 20 張圖 × 多版本」歸檔與 `Ctrl+S` 存檔體驗、建立「站台公版範例庫（含去機敏發布）」、並打通 **FastAPI AI Command Bridge**，讓 Cursor / 外部 AI 不需 Computer Use 即可直接送 JSON 驅動畫圖。
+
+### V1.1 · Wave 1｜FastAPI 資產儲存核心、站台範例庫 API 與 AI Command Bridge
+- **後端資料層（`backend/app/profile/`）**：建立輕量可遷移的 SQLite / JSON 儲存層（支援 `app-starter` `scripts/storage.py` 備份），實作 `Project → Drawing → Revision (v1/v2/v3)` 資料模型與 `identity.py` 權限隔離（個人專案僅本人可見）。
+- **站台公版範例庫 API**：實作 `GET/POST /api/profile/templates` 與 Clone 端點；發布為站台範例時，後端強制執行**去機敏淨化閘門**（自動剝離 `referenceImage`、驗證無危險腳本、標記發布者與版本）。
+- **AI Command Bridge & Schema 探索**：實作 `GET /api/profile/schema/commands` 與 `POST /api/profile/drawings/{id}/commands`（接收 `SemanticCommand[]`，執行 schema 驗證與 `PROVENANCE_PROTECTED` 保護，寫入新 Revision 並回傳結構化結果），讓 Cursor / 外部 Agent 立即具備程式化畫圖能力。
+- **閘門**：後端 pytest 覆蓋全部 CRUD、版本遞增、權限隔離、去機敏發布與 AI Command 寫入測試，`python run.py check` 全綠燈。
+
+### V1.1 · Wave 2｜`Ctrl+S` 存檔升級、專案總管／站台範例庫 UI 與 `.pptx` 匯出
+- **存檔快捷鍵與體驗全面升級**：全域攔截 `Ctrl+S`（不再存成 `.html`）與頂列獨立 **`儲存`** 按鈕；支援原地覆寫目前版本、`Ctrl+Shift+S` 存為新版本（自動遞增 `v1 → v2` 並可填備註），同時相容 Chrome/Edge 本機資料夾歸檔（File System Access API）作為離線備援。
+- **專案總管與站台範例庫介面（Workspace Hub）**：左上角入口開啟三頁籤瀏覽視圖——**我的專案**（含 SVG 縮圖、版本歷史回溯）、**我的範本**、**站台公版範例**（取代寫死下拉選單，支援「發布目前圖面為範例」淨化確認彈窗與一鍵 Clone 開新檔）。
+- **AI 即時同步預覽**：當外部 AI 透過 Command Bridge 更新目前開啟的圖面時，前端可一鍵重新載入最新 Revision 並查看 AI 變更摘要。
+- **企業簡報交付（POC 05b）**：後端實作 `POST /api/profile/export/pptx`（`python-pptx` 原生 DrawingML 可編輯向量簡報匯出）。
+- **閘門**：補齊前後端測試、`python run.py check` 全數通過、真實瀏覽器驗證 1280×720 / 1440×900 與明暗主題。
+
+---
+
+## Phase 3（V2.0）｜Flow-to-Profile AI 應用與人機共編（雙產品上層落地）
+
+> **核心目標**：接通企業核准 LLM 與 Cursor Compiler，實現「自然語言／製程描述／舊圖 → AI 自動產出可編輯初稿 → 工程師審核微調」的人機共編閉環。
+
+### V2.0 · Wave 1｜LLM Command Compiler、自我修正迴圈與 `ai_candidate` 審核流
+- **後端 AI 草稿編譯服務**：實作 `POST /api/profile/ai-draft`，將自然語言／單站製程描述編譯為 `SemanticCommand[]`，若幾何閘門回傳錯誤（如 `FILM_PINCH_OFF`、`NEGATIVE_WIDTH`），自動將結構化錯誤回饋給 LLM 進行最多 3 輪自我修正。
+- **前端 AI 預覽與 Provenance 審核流**：畫布支援「顯示 AI 推測項目」虛線微光標示；右側 Inspector 提供逐項 `[確認採用]` / `[微調]` / `[拒絕]`，並嚴格執行鐵律：AI 重算絕不靜默覆蓋 `user_specified` 與 `approved` 節點。
+
+### V2.0 · Wave 2｜舊圖 / SEM 智慧輔助描圖與對話式局部修改
+- **SEM / 舊圖邊界偵測輔助**：後端導入輕量影像處理（OpenCV / scikit-image）從上傳底圖偵測主要疊層界面與溝槽開口，產出可編輯的 `ai_candidate` 參數初稿。
+- **對話式局部精修**：在工作台側欄提供精簡 AI 指令列（如「把中間溝槽加深 20% 並改成 Split-Gate」），直接轉為單一可 Undo 的 `BatchCommand`。
+
+---
+
+## Phase 4（V3.0）｜Multi-Step 製程演進推演與跨站差異比較（Impact Diff）
+
+> **核心目標**：實現半導體專屬的「多站 Layer 卡通圖因果演進」——從基板一步步疊加／蝕刻到完整元件，改中間任一站點時由 AI 連動重算後續站點，並以視覺化差異比較讓工程師精準把關。
+
+### V3.0 · Wave 1｜Process-Step Stack（Step 1→N 因果鏈）與改前站下游連動重算
+- **製程站序模型（`stepChain`）**：將單一元件建模為有序的製程站點鏈（`Step 1 基板 → Step 2 EPI → … → Step 10 溝槽蝕刻 → … → Step 20 金屬化`），每站皆有獨立可編修的卡通圖（Artboard），最後一站即完整元件剖面。
+- **企業 Process Flow 編譯器**：接軌 `semiconductor-profile-lab` 之雙溝槽與多階梯氧化層推演研究，將 Process Flow 批次編譯為多站 `Command[]` 序列。
+- **上游變更連動重算**：修改第 $k$ 站參數時，保留修改前完整快照（`Rev 1`），自動標記受影響的第 $k+1 \to N$ 站，交由幾何引擎＋AI Compiler 連動重算產生 `Rev 2`。
+
+### V3.0 · Wave 2｜跨版本／跨站幾何差異比較（Impact Diff）與簽核交付
+- **視覺化差異引擎（Impact Diff）**：比對 `Rev 1 vs Rev 2`（或任兩站差異），複用捲簾滑動比對（Split Curtain）與並排比較模式，在畫布上以語意色高亮「新增區域（綠）、幾何／膜厚變動（橘）、移除區域（紅虛線）」。
+- **差異清單與選擇性合併**：右側列出受影響站點與參數變化表，工程師可逐站確認採用、保留原站或匯出「變更前後對照組圖（PNG / PPTX）」供製程審查會議簽核。

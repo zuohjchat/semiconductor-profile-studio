@@ -26,4 +26,13 @@
 ## 四、舊版檔案相容與安全驗證
 - **舊檔回歸基準**：正式支援匯入舊 HTML 原型格式 `profile-studio-demo-v1`，自動轉換為獨立輪廓與對應材料，未提供依附欄位留空並於匯入摘要列明。
 - **輸入防禦**：匯入前須驗證 Schema 版本、有限數值（拒收 `NaN` / `Infinity`）、ID 唯一性、依附圖無循環引用，並剝離任何危險外部 URL 或腳本節點；驗證失敗時**必須保持目前畫布不受破壞**。
-- **參考底圖處理**：存檔時明確提示「內嵌底圖（專案檔較大）」或「僅存外部參照（重開缺圖可重新定位）」。
+- **參考底圖處理**：存檔時明確提示「內嵌底圖（專案檔較大）」或「僅存外部參照（重開缺圖可重新定位）」；**發布為站台公版範例時強制剝離所有參考底圖**。
+
+## 五、多專案版本封裝與製程演進鏈擴充（V1.1 / V3.0）
+- **專案與版本封裝（V1.1，存在後端索引與 `*.sprofile` 選擇性中繼資料）**：
+  - `projectId` / `projectName`：歸屬專案資料夾識別碼。
+  - `revision` / `revisionNote` / `parentRevisionId`：版本號（`1, 2, 3...`）、修改摘要與來源父版本，支援一鍵回溯與雙版本比對。
+  - `visibility`：`private`（個人專案）｜`personal_template`（我的範本）｜`site_gallery`（站台公版範例）。
+- **製程演進因果鏈（Process-Step Stack，V3.0）**：
+  - 區分單畫布內的 `Z-Order` 圖層與跨站的 `stepChain[]`（`stepIndex`, `stepCode`, `artboardId`, `commands[]`, `dependsOnStepIndex`）。
+  - 修改第 $k$ 站後，系統以 `parentRevisionId` 保留修改前快照，對第 $k+1 \to N$ 站重跑對應 `Command[]` 並產生可供視覺化比對的 `ImpactDiff` 結構。

@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：Stage 0（已完成獨立產品倉初始化、`width: 'canvas'` 外殼擴充、雙邊架構收斂與正式規格歸檔；準備進入核心 POC 與 V1 開發）
+- **目前階段**：**Phase 1（V1.0 完整正式版）已完成**（Commit `f5f6471`；完成雙工作區、Clipper2 幾何核心、統一 Command Bus、類 Figma 結構樹、Pathfinder、4 套出版風格、多畫板、底圖比對、個人元件庫與純淨匯出）；下一步進入 **Phase 2（V1.1：專案多版本資產庫、站台範例庫與 AI Command Bridge）**。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 正式產品文件索引
@@ -32,4 +32,5 @@
 
 ## 換新 AI 對話接手時
 
-請先依序閱讀本頁、[decisions.md](decisions.md)、[SASD.md](SASD.md)、[框架指南](../framework_框架指南.md) 與 [開發憲法](../../.github/copilot-instructions.md)，再開始設計或修改程式。
+1. 請先依序閱讀本頁、[decisions.md](decisions.md)、[SASD.md](SASD.md)、[roadmap-and-workplan.md](roadmap-and-workplan.md)、[ai-control-architecture.md](ai-control-architecture.md)、[框架指南](../framework_框架指南.md) 與 [開發憲法](../../.github/copilot-instructions.md)，再開始設計或修改程式。
+2. **細節需求回寫與 AI 同步鐵律（HD-10）**：未來若因使用者回饋新增或修改任何功能細節，**必先回寫對應的 `docs/product/` 規格文件**，並確認該功能已同步進入 `commands/bus.ts` 與 AI Command Bridge Schema（詳見 `ai-control-architecture.md` 第六節），嚴禁只改前端 UI 卻遺漏 AI 呼叫能力。
