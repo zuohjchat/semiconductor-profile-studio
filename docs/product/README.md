@@ -10,7 +10,7 @@
 | 文件 | 說明 |
 |---|---|
 | [產品決策紀錄 (decisions.md)](decisions.md) | 經 Product Owner 正式拍板的產品與架構決策、生效日與影響範圍 |
-| [工程知識與案例](engineering-knowledge-model.md) | 從 RD 實驗推演共用、出圖、製程影響與 AI 邊界 |
+| [工程知識與案例](engineering-knowledge-model.md) | HD-16 九個知識概念、跨層關係與 RD 實驗案例 |
 | [使用者需求規格 (URD.md)](URD.md) | 服務對象、8 大工程師工作旅程、V1 必交範圍、不承諾項目與 V2/V3 路線 |
 | [介面與操作規範 (UIUX.md)](UIUX.md) | 雙工作區模式（方案 A 停駐 / 方案 B 浮動 HUD）、工具引導、出版風格與快捷鍵 |
 | [系統架構設計 (SASD.md)](SASD.md) | Vue 3 + FastAPI 分工、SVG 分層、幾何引擎選型、Foundry 外殼擴充與機敏資料紅線 |
@@ -34,4 +34,4 @@
 ## 換新 AI 對話接手時
 
 1. 請先依序閱讀本頁、[decisions.md](decisions.md)、[SASD.md](SASD.md)、[roadmap-and-workplan.md](roadmap-and-workplan.md)、[ai-control-architecture.md](ai-control-architecture.md)、[框架指南](../framework_框架指南.md) 與 [開發憲法](../../.github/copilot-instructions.md)，再開始設計或修改程式。
-2. 先讀[工程案例](engineering-knowledge-model.md)與當波[驗收旅程](acceptance.md)。需求先回寫權威文件。文件操作依 HD-10、HD-13 檢查命令一致性，純介面互動不必增加 API。階段紀錄不代表本次重新驗證。
+2. 依 HD-16 先讀[工程案例](engineering-knowledge-model.md)與當波[驗收旅程](acceptance.md)。需求先回寫權威文件。文件操作依 HD-10、HD-13 檢查命令一致性，純介面互動不必增加 API。階段紀錄不代表本次重新驗證。
