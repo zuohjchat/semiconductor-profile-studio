@@ -378,7 +378,7 @@ export async function exportPptxBlob(
     method: 'POST',
     headers: { ...scope.headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ document, artboardIds }, (key, value) =>
-      ['referenceImage', 'semLines', 'benchmark'].includes(key) ? undefined : value),
+      key === 'referenceImage' ? undefined : value),
     signal: scope.signal,
   })
   scope.checkAccess(res)
