@@ -1,6 +1,6 @@
 # Profile Studio 施工交接
 
-2027-01-01 第三輪審查已結束。目前從 Phase 3 Wave 1 開始，Phase 2 僅供歷史查考，一次完成指定的一波。每段可獨立交辦。正式依據為 docs/product/README.md、decisions.md、當波 roadmap-and-workplan.md 與 acceptance.md。研究歸檔供參考。
+2027-01-01 第三輪審查已結束。目前從 Phase 3 Wave 2 開始，2.1 至 3.1 僅供歷史查考，一次完成指定的一波。每段可獨立交辦。正式依據為 docs/product/README.md、decisions.md、當波 roadmap-and-workplan.md 與 acceptance.md。研究歸檔供參考。
 
 ## Phase 2 Wave 1｜讓 RD 每天能存圖、找圖、還原
 
@@ -32,7 +32,13 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 ## Phase 3 Wave 2｜SEM 與外部 Flow 試驗
 
-依 docs/product/geometry.md、工程案例及當波驗收完成 SEM 校正、輪廓候選與設計量測對照。用 Copilot CLI 等核准工具讀指定 Excel 和本機知識，透過 MCP 建關鍵站候選，集中處理缺值。實測無校正、無權限與缺資料，跑 python run.py check，記錄可複用規則和人工修正量。
+### Codex
+
+從最新 main 開 feat/sem-flow-wave2。依 3.2 正式文件及 acceptance.md 第七節，完成校正、多點量測、Benchmark、局部輪廓、文字 AI 大圖相容、出版授權邊界、Excel 與外部 Agent 候選。交付可操作入口、合成案例及可重現測試，加入 Bundle 同步檢查。更新 operations.md，跑完整 check，推送分支並回報 SHA 及限制。
+
+### Antigravity
+
+接續同分支，依 UIUX.md 第十節精修兩條旅程。使用真實狀態操作兩張切片、量測重用、局部修正、授權出版及 Flow 缺項補值。依 acceptance.md 第七節完成瀏覽器及回歸驗證，更新文件、推送並附畫面與未測項。
 
 ## Phase 4 Wave 1｜製程演進
 

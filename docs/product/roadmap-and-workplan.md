@@ -57,7 +57,9 @@ Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與�
 - 已完成授權索引、規格區間搜尋（含單位正規化）與同版 Semantic Card 卡片體驗（`semantic_cards.py`、`HubKnowledgeTab.vue`、`StudioAi.vue`），並以合成案例與實際瀏覽器 8 項旅程完成驗證。
 - **仍待企業環境驗證**：企業實際 Gateway 協定、企業登入、真實文字模型品質與實際 token 成本。
 
-### V2.0 · Wave 2｜SEM 與外部 Flow POC
+### V2.0 · Wave 2｜SEM 與外部 Flow POC（待施工）
+
+- 同波完成影像校正、多點量測、Benchmark 重用、局部描圖、大圖相容、受控成果出版及外部 Flow 試驗。依 acceptance.md 第七節驗收。
 
 - 在既有底圖、兩點校正、捲簾上加入輪廓輔助、局部精修、設計與量測對照。外部 Agent 從 Excel 與指定知識來源產生關鍵站或最終示意，記錄缺項及人工修正，保留可追溯案例。
 

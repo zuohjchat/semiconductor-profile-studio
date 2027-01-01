@@ -116,3 +116,8 @@ K8 索引及 Semantic Card 同源同版。卡片提供名稱、來源版與位�
 - `GET /api/profile/knowledge/source/{kind}/{id}/{version}` 由後端重新驗權。kind 為 module、drawing 或 template。drawing 需附 `?etag=...`。無可用來源回 404，工作稿已異動回 409。後端實作見 `backend/app/profile/semantic_cards.py`。前端檔案庫見 `HubKnowledgeTab.vue`。
 
 在 backend 目錄執行 `python -m pytest tests/test_semantic_cards.py -qs -p no:cacheprovider`。本機 TestClient 合成資料包括點值、僅區間、無規格與角度。六題為 0.05 μm、50 nm、55 nm、56 nm、50 deg、0 nm。依序比較索引、卡片、卡片加上所有命中原文。三者均命中標準答案的 6 個目標，完整結果集各答對 6/6 題。一次執行的單題中位耗時為 5.05、4.61、9.71 ms，六題回應本文合計 611、1737、4972 bytes。三者共用篩選邏輯，數字只量測本機資料取回，沒有測模型理解或企業網路。實際 token 用量未提供，不能由位元組推算。
+
+
+## 3.2 實例驗證
+
+用前述雙溝槽案例同時示範 Excel 明載、模組建議、人工補值和未知。只有深度不補槽寬，Mask 名稱不補開口。記錄各項來源、可重用的規則、缺項及人工修正次數。另一張 SEM 沿用 D1 深度、W1／W2 上下 CD、T1／T2 側壁與底部膜厚定義，各自重新量測。
