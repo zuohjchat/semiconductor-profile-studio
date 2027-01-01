@@ -8,7 +8,7 @@ import HubKnowledgeTab from './HubKnowledgeTab.vue'
 const props = defineProps<{ store: StudioStore; cloud: CloudWorkspace; getThumbnail: () => string }>()
 const emit = defineEmits<{ (e: 'zoom-fit'): void; (e: 'open-publish'): void }>()
 
-const activeTab = ref<'projects' | 'templates' | 'modules'>('projects')
+const activeTab = ref<'projects' | 'templates' | 'modules' | 'search'>('projects')
 
 const selectedProjectId = ref<string | null>(null)
 const query = ref('')
@@ -83,6 +83,7 @@ function formatTime(iso: string): string {
               <button type="button" :class="{ active: activeTab === 'projects' }" @click="activeTab = 'projects'">我的專案 ({{ cloud.state.drawings.length }})</button>
               <button type="button" :class="{ active: activeTab === 'templates' }" @click="activeTab = 'templates'">範本與站台公版</button>
               <button type="button" :class="{ active: activeTab === 'modules' }" @click="activeTab = 'modules'">共用模組庫</button>
+              <button type="button" :class="{ active: activeTab === 'search' }" @click="activeTab = 'search'">工程搜尋</button>
             </div>
           </div>
           <div class="hub-tools">
@@ -101,6 +102,7 @@ function formatTime(iso: string): string {
 
         <HubKnowledgeTab
           v-if="activeTab !== 'projects'"
+          :key="activeTab"
           :tab="activeTab"
           :store="store"
           :cloud="cloud"

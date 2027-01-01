@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .. import identity
 from .knowledge_service import KnowledgeService
+from .semantic_cards import resolve_source, search
 from .rule import ConflictError, CoreExecutionError
 
 
@@ -166,8 +167,25 @@ def build_wave2_router(svc: KnowledgeService) -> APIRouter:
     _mount_module_routes(router, svc, read_g, write_g)
 
     @router.get("/knowledge/search", dependencies=read_g)
-    def search_knowledge(request: Request, q: str = Query(default="")):
-        return svc.search_knowledge(_owner(request), query=q)
+    def search_knowledge(
+        request: Request, q: str = Query("", max_length=240), spec: str = "",
+        low: float | None = Query(None, alias="min", allow_inf_nan=False),
+        high: float | None = Query(None, alias="max", allow_inf_nan=False),
+        unit: str = "", cardsOnly: bool = False, indexOnly: bool = False, material: str = "", platform: str = "",
+        structure: str = "", station: str = "", voltage: str = "",
+    ):
+        result = search(svc, _owner(request), q, spec, low, high, unit, cardsOnly or indexOnly,
+                      material=material, platform=platform, structure=structure, station=station, voltage=voltage)
+        if indexOnly:
+            return {"count": result["count"], "items": [
+                {key: card[key] for key in ("id", "kind", "name", "version", "etag")}
+                for card in result["cards"]
+            ]}
+        return result
+
+    @router.get("/knowledge/source/{kind}/{asset_id}/{version}", dependencies=read_g)
+    def knowledge_source(request: Request, kind: str, asset_id: str, version: int, etag: str | None = None):
+        return resolve_source(svc, _owner(request), kind, asset_id, version, etag)
 
     @router.post("/export/pptx", dependencies=read_g)
     def export_pptx(request: Request, body: ExportPptxPayload):

@@ -3,6 +3,7 @@ import type { CommandError, SemanticCommand } from './types'
 
 const PROTECTED_SOURCES = new Set<ProvenanceSource>([
   'user_specified',
+  'manual_trace',
   'enterprise_spec',
   'approved',
 ])

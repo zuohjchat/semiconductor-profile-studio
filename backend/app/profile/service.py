@@ -237,6 +237,7 @@ class ProfileService:
         existing = self.repo.get_drawing(owner, drawing_id)
         if not existing:
             raise LookupError("drawing not found")
+        self.repo.verify_candidate_modules(owner, commands)
         req_hash = request_fingerprint("submit_commands", {"baseEtag": base_etag, "commands": commands}) if request_id else ""
         if request_id:
             dup = self.repo.find_candidate_by_request(owner, drawing_id, request_id)
@@ -248,7 +249,10 @@ class ProfileService:
         if existing["working_etag"] != base_etag:
             raise ConflictError("基準版本已過期，請重新讀取最新圖面後再提交候選", _format_drawing(existing, include_doc=False))
         base_doc = json.loads(existing["working_json"])
-        core_res, elapsed_ms = self.runner.dispatch_commands(base_doc, commands, provenance="ai_candidate")
+        seed = request_id if request_id and request_id.startswith("studio-") and request_id[7:].isalnum() else None
+        core_res, elapsed_ms = self.runner.dispatch_commands(
+            base_doc, commands, provenance="ai_candidate", **({"seed": seed} if seed else {})
+        )
         if not core_res.get("ok"):
             err = core_res.get("error") or {}
             raise CoreExecutionError(
@@ -284,6 +288,8 @@ class ProfileService:
         cand = self.repo.get_candidate(owner, drawing_id, candidate_id)
         if not cand:
             raise LookupError("candidate not found")
+        if cand["status"] == "pending":
+            self.repo.verify_candidate_modules(owner, json.loads(cand["commands_json"]))
         return self._format_candidate(cand, elapsed_ms=0.0, deduplicated=False)
 
     def apply_candidate(self, owner: str, drawing_id: str, candidate_id: str, expected_etag: str) -> dict:
@@ -299,7 +305,7 @@ class ProfileService:
         node_count, ab_count = summarize_document(cand_doc)
         fields = {
             "name": doc_name, "working_etag": new_etag(), "working_json": safe_json_dumps(cand_doc),
-            "thumbnail_svg": existing.get("thumbnail_svg", ""),
+            "thumbnail_svg": "",
             "node_count": node_count, "artboard_count": ab_count, "updated_at": utc_now(),
         }
         status, row = self.repo.apply_candidate_atomic(owner, drawing_id, candidate_id, expected_etag, fields)

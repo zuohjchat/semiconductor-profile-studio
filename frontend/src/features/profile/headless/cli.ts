@@ -1,4 +1,5 @@
 import { ProfileCommandBus } from '../commands/bus'
+import { compileAi } from '../commands/ai'
 import type { SemanticCommand } from '../commands/types'
 import { SPROFILE_SCHEMA_VERSION, type ProvenanceSource } from '../document/types'
 import { validateDocument } from '../document/validator'
@@ -16,7 +17,12 @@ declare const process: {
 }
 
 interface CliRequest {
-  action: 'schema' | 'validate' | 'dispatch'
+  action: 'schema' | 'validate' | 'dispatch' | 'compile'
+  seed?: string
+  artboardId?: string
+  selection?: string[]
+  operations?: unknown
+  module?: Extract<SemanticCommand, {type:'module.insert'}>
   document?: unknown
   commands?: SemanticCommand[]
   provenance?: ProvenanceSource
@@ -53,12 +59,19 @@ function handleRequest(req: CliRequest): unknown {
       document: res.document ?? null,
     }
   }
-  if (req.action === 'dispatch') {
+  if (req.action === 'dispatch' || req.action === 'compile') {
     const valid = validateDocument(req.document)
     if (!valid.ok || !valid.document) {
       return {
         ok: false,
         error: { ok: false, code: 'INVALID_COMMAND', reason: valid.errors.join('；') || '無效的基準文件' },
+      }
+    }
+    if (req.action === 'compile') {
+      try {
+        return { ok: true, groups: compileAi(valid.document, req.artboardId ?? '', req.selection ?? [], req.operations, req.module) }
+      } catch (error) {
+        return { ok: false, error: { code: 'INVALID_COMMAND', reason: error instanceof Error ? error.message : '編譯失敗' } }
       }
     }
     if (!Array.isArray(req.commands) || req.commands.length === 0) {
@@ -69,7 +82,7 @@ function handleRequest(req: CliRequest): unknown {
     }
     const provenance: ProvenanceSource = req.provenance ?? 'ai_candidate'
     const bus = new ProfileCommandBus(valid.document)
-    const res = bus.dispatchBatch(req.commands, { provenance })
+    const res = bus.dispatchBatch(req.commands, { provenance, seed: req.seed })
     if (!res.ok) {
       return { ok: false, error: res }
     }

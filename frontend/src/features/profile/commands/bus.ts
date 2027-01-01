@@ -12,6 +12,7 @@ import {
   extractInternalBindings,
 } from './cloneHelper'
 import { checkAiCommandGuard } from './provenanceGuard'
+import { aiRestriction, validateAiResult } from './aiSafety'
 import { applyWave2Command } from './wave2Handlers'
 import {
   applyAlignment,
@@ -27,6 +28,7 @@ import {
   nextUid,
   shiftNode,
   validateNodeGeometry,
+  withReplayIds,
 } from './operations'
 import type { CommandResult, DispatchOptions, SemanticCommand } from './types'
 
@@ -35,6 +37,10 @@ export { deepClone, getActiveArtboard, getNodeBounds, nextUid }
 function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenance: ProvenanceSource): CommandResult {
   const guardErr = checkAiCommandGuard(doc, cmd, provenance)
   if (guardErr) return guardErr
+  if (provenance === 'ai_candidate') {
+    const reason = aiRestriction(doc, cmd)
+    if (reason) return { ok: false, code: 'PROVENANCE_PROTECTED', reason }
+  }
   const ab = getActiveArtboard(doc)
   if (cmd.type === 'doc.rename') {
     doc.name = cmd.name.trim() || doc.name
@@ -144,6 +150,14 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     }
     const next = { ...cur, ...cmd.patch } as ProfileNode
     if (provenance === 'ai_candidate') {
+      if (next.moduleRef) {
+        const overrides = { ...next.moduleRef.overrides }
+        for (const [key, value] of Object.entries(cmd.patch)) {
+          const param = key === 'w' ? 'width' : key === 'h' && next.type === 'trench' ? 'depth' : key
+          overrides[param] = value
+        }
+        next.moduleRef = { ...next.moduleRef, overrides }
+      }
       next.provenance = { source: 'ai_candidate', note: cmd.patch.provenance?.note ?? cur.provenance?.note, updatedAt: new Date().toISOString() }
     }
     const check = validateNodeGeometry(next)
@@ -409,6 +423,14 @@ export class ProfileCommandBus {
   }
 
   dispatchBatch(cmds: SemanticCommand[], opts: DispatchOptions = {}): CommandResult {
+    if (opts.seed !== undefined) {
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(opts.seed)) return { ok: false, code: 'INVALID_COMMAND', reason: '無效的重播識別碼' }
+      return withReplayIds(opts.seed, () => this.applyBatch(cmds, opts))
+    }
+    return this.applyBatch(cmds, opts)
+  }
+
+  private applyBatch(cmds: SemanticCommand[], opts: DispatchOptions): CommandResult {
     const snapshot = deepClone(this.doc)
     const working = deepClone(this.doc)
     const provenance = opts.provenance ?? 'user_specified'
@@ -418,10 +440,17 @@ export class ProfileCommandBus {
     for (let i = 0; i < cmds.length; i++) {
       const res = applySingleCommand(working, cmds[i], provenance)
       if (!res.ok) return { ...res, commandIndex: i }
+      if (res.createdIds?.some(id => Object.hasOwn(snapshot.nodes, id) || createdIds.includes(id))) {
+        return { ok: false, code: 'DUPLICATE_ID', reason: '重播識別碼重複，請重新產生候選', commandIndex: i }
+      }
       if (res.createdIds) createdIds.push(...res.createdIds)
       if (res.affectedIds) affectedIds.push(...res.affectedIds)
     }
 
+    if (provenance === 'ai_candidate') {
+      const error = validateAiResult(working)
+      if (error) return error
+    }
     if (!opts.skipHistory) this.recordUndo(snapshot)
     this.doc = working
     this.doc.updatedAt = new Date().toISOString()

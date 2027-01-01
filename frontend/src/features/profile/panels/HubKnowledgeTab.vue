@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import * as apiW2 from '../apiWave2'
 import type { StudioStore } from '../state/studioStore'
 import type { CloudWorkspace } from '../state/useCloudWorkspace'
 
 const props = defineProps<{
-  tab: 'templates' | 'modules'
+  tab: 'templates' | 'modules' | 'search'
   store: StudioStore
   cloud: CloudWorkspace
   getThumbnail: () => string
@@ -18,17 +18,45 @@ const modules = ref<apiW2.ProcessModuleItem[]>([])
 const loading = ref(false)
 const newTplName = ref('')
 const newModName = ref('')
+interface Card {
+  id: string
+  kind: 'drawing' | 'module' | 'template'
+  name: string
+  version: number
+  etag: string | null
+  reasons: string[]
+  values: string[]
+  conditions: string[]
+  locations: string[]
+  dependencies: string[]
+  parameters: string[]
+  missing: string[]
+}
+const query = ref('')
+const cards = ref<Card[]>([])
+const count = ref(0)
+const issue = ref('')
+let disposed = false
+onUnmounted(() => { disposed = true })
 
 async function refresh() {
+  if (loading.value) return
   loading.value = true
+  issue.value = ''
   try {
-    if (props.tab === 'templates') {
+    if (props.tab === 'search') {
+      cards.value = []
+      const params = new URLSearchParams({ q: query.value, cardsOnly: 'true' })
+      const result = await apiW2.callJson<{ cards: Card[]; count: number }>(`/api/profile/knowledge/search?${params}`)
+      cards.value = result.cards
+      count.value = result.count
+    } else if (props.tab === 'templates') {
       templates.value = await apiW2.listTemplates(scopeFilter.value)
     } else {
       modules.value = await apiW2.listModules()
     }
   } catch (err) {
-    props.store.showToast(err instanceof Error ? err.message : '無法讀取知識庫資料', 'error')
+    issue.value = err instanceof Error ? err.message : '無法讀取知識庫資料'
   } finally {
     loading.value = false
   }
@@ -53,10 +81,14 @@ async function saveAsPersonalTemplate() {
   }
 }
 
-async function onCloneTemplate(t: apiW2.TemplateSummary) {
+async function onCloneTemplate(t: Pick<apiW2.TemplateSummary, 'id' | 'name'>) {
+  if (loading.value) return
   if (props.store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要從此範本 Clone 建立新圖？')) return
+  const before = props.store.doc.value
+  loading.value = true
   try {
     const res = await apiW2.cloneTemplate(t.id)
+    if (disposed || before !== props.store.doc.value) return
     props.cloud.clearBinding()
     props.store.loadDocument(res.document, true)
     props.cloud.state.hubOpen = false
@@ -64,6 +96,8 @@ async function onCloneTemplate(t: apiW2.TemplateSummary) {
     props.store.showToast(`已從「${t.name}」建立獨立副本（修改不會影響原範本）`)
   } catch (err) {
     props.store.showToast(err instanceof Error ? err.message : 'Clone 範本失敗', 'error')
+  } finally {
+    loading.value = false
   }
 }
 
@@ -81,12 +115,13 @@ async function saveSelectionAsModule() {
     await apiW2.createModule({
       name,
       scope: 'personal',
-      nodes,
-      defaults: { depth: 150, width: 100 },
-      paramsSchema: {
-        depth: { type: 'number', min: 40, max: 400, unit: 'um' },
-        width: { type: 'number', min: 20, max: 300, unit: 'um' },
-      },
+      nodes: nodes.map((node) => ({
+        ...node,
+        specs: node.specs && Object.fromEntries(Object.entries(node.specs).map(([key, spec]) =>
+          [key, { ...spec, sharedVarId: null }])),
+      })),
+      bindings: props.store.doc.value.bindings.filter((b) =>
+        nodes.some(n => n.id === b.sourceId) && nodes.some(n => n.id === b.targetId)),
     })
     newModName.value = ''
     props.store.showToast(`已建立共用 Process Module「${name}」(v1)`)
@@ -96,9 +131,23 @@ async function saveSelectionAsModule() {
   }
 }
 
-function insertModule(m: apiW2.ProcessModuleItem, mode: 'pinned' | 'clone') {
-  const latest = m.versions[0]
-  if (!latest) return
+async function insertModule(m: apiW2.ProcessModuleItem | Card, mode: 'pinned' | 'clone') {
+  if (loading.value) return
+  const version = 'version' in m ? m.version : m.latestVerNum
+  const before = props.store.doc.value
+  loading.value = true
+  issue.value = ''
+  let latest: apiW2.ModuleVersionItem
+  try {
+    const url = `/api/profile/knowledge/source/module/${encodeURIComponent(m.id)}/${version}`
+    latest = (await apiW2.callJson<{ source: apiW2.ModuleVersionItem }>(url)).source
+    if (disposed || before !== props.store.doc.value) return
+  } catch (err) {
+    issue.value = err instanceof Error ? err.message : '請重新搜尋可用版本'
+    return
+  } finally {
+    loading.value = false
+  }
   const res = props.store.dispatch({
     type: 'module.insert',
     moduleId: m.id,
@@ -107,7 +156,7 @@ function insertModule(m: apiW2.ProcessModuleItem, mode: 'pinned' | 'clone') {
     mode,
     nodes: latest.nodes,
     bindings: latest.bindings,
-    x: 160 + Math.round(Math.random() * 80),
+    x: 160,
     y: 120,
   })
   if (res.ok) {
@@ -125,7 +174,12 @@ defineExpose({ refresh })
 
 <template>
   <div class="hk-wrap">
-    <div v-if="tab === 'templates'" class="hk-bar">
+    <form v-if="tab === 'search'" class="hk-bar" @submit.prevent="refresh">
+      <input v-model="query" class="hk-in" aria-label="關鍵字與工程規格" placeholder="例如 oxide 45-55 nm" maxlength="240" />
+      <button class="hk-btn primary" :disabled="loading">搜尋</button>
+      <span v-if="!loading && !issue" class="hk-hint" role="status">命中 {{ count }} 筆，每類最多列出 20 筆。可輸入材料、站別或 0.05 μm。</span>
+    </form>
+    <div v-else-if="tab === 'templates'" class="hk-bar">
       <div class="hk-seg">
         <button type="button" :class="{ active: scopeFilter === 'all' }" @click="scopeFilter = 'all'; refresh()">全部</button>
         <button type="button" :class="{ active: scopeFilter === 'personal' }" @click="scopeFilter = 'personal'; refresh()">我的範本</button>
@@ -146,7 +200,27 @@ defineExpose({ refresh })
       </div>
     </div>
 
+    <div v-if="issue" role="alert">{{ issue }}</div>
     <div v-if="loading" class="hk-empty">讀取中…</div>
+
+    <div v-else-if="tab === 'search'" class="hk-grid">
+      <article v-for="card in cards" :key="card.id" class="hk-card">
+        <strong>{{ card.name }} · v{{ card.version }}</strong>
+        <div class="hk-meta">{{ card.reasons.join('、') }}</div>
+        <details>
+          <summary>查看規格與來源</summary>
+          <div>位置 {{ card.id }} · {{ card.locations.join('、') }}</div>
+          <div>原值 {{ card.values.join('、') || '未提供' }}</div>
+          <div>適用 {{ card.conditions.join('、') || '未提供' }}</div>
+          <div>可調參數 {{ card.parameters.join('、') || '未宣告' }}</div>
+          <div>依賴 {{ card.dependencies.join('、') || '無已知依賴' }}</div>
+          <div>待補 {{ card.missing.join('、') || '無' }}</div>
+        </details>
+        <button v-if="card.kind === 'module'" type="button" class="hk-btn primary" @click="insertModule(card, 'pinned')">插入固定版模組</button>
+        <button v-else-if="card.kind === 'template'" type="button" class="hk-btn" @click="onCloneTemplate(card)">從範本開副本</button>
+        <button v-else-if="card.etag" type="button" class="hk-btn" @click="cloud.openDrawingById(card.id, card.etag).then(ok => ok && emit('zoom-fit'))">開啟原圖</button>
+      </article>
+    </div>
 
     <div v-else-if="tab === 'templates'" class="hk-grid">
       <div v-if="!templates.length" class="hk-empty">尚無範本或公版範例，可將目前圖面存為個人範本或經由白名單預覽發布為站台公版。</div>
@@ -181,6 +255,7 @@ defineExpose({ refresh })
 </template>
 
 <style scoped>
+.hk-card { overflow-wrap: anywhere; font-size: 12px; }
 .hk-wrap { display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow-y: auto; height: 100%; }
 .hk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .hk-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }

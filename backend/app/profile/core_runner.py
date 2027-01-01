@@ -41,6 +41,7 @@ class HeadlessCoreRunner:
         try:
             proc = subprocess.run(
                 [node, str(self.cli_path)],
+                env={k: v for k, v in os.environ.items() if k.upper() != "PROFILE_AI_KEY"},
                 input=encoded,
                 capture_output=True,
                 text=True,
@@ -90,10 +91,10 @@ class HeadlessCoreRunner:
         data, _ = self.invoke({"action": "validate", "document": document})
         return data
 
-    def dispatch_commands(self, document: dict, commands: list[dict], provenance: str = "ai_candidate") -> tuple[dict, float]:
+    def dispatch_commands(self, document: dict, commands: list[dict], provenance: str = "ai_candidate", seed: str | None = None) -> tuple[dict, float]:
         return self.invoke({
             "action": "dispatch",
             "document": document,
             "commands": commands,
-            "provenance": provenance,
+            "provenance": provenance, "seed": seed,
         })

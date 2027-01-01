@@ -24,7 +24,17 @@ import type {
 import type { BooleanOp, CommandResult, ZOrderDirection } from './types'
 
 let seq = 1
+let replay: { seed: string; index: number } | undefined
+
+/** Command execution is synchronous. Never leak the preview sequence to manual edits. */
+export function withReplayIds<T>(seed: string, run: () => T): T {
+  const previous = replay
+  replay = { seed, index: 1 }
+  try { return run() } finally { replay = previous }
+}
+
 export function nextUid(prefix: string): string {
+  if (replay) return `${prefix}_${replay.seed}_${replay.index++}`
   return `${prefix}_${Date.now().toString(36).slice(-4)}_${seq++}`
 }
 

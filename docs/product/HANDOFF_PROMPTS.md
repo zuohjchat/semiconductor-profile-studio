@@ -28,7 +28,7 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 ### Antigravity
 
-接續 feat/studio-ai-wave1 最新提交，在同分支完成工程師從選取、下指令、看懂差異到採用及繼續畫圖的整段體驗。依 docs/product/UIUX.md 第九節與 acceptance.md 第六節直接施工。精修浮動列、實際幾何疊圖、依賴勾選、來源卡與異常恢復。沿用真實狀態與候選契約，不在 UI 重算工程值或另造資料。保留停駐、HUD、主題及既有操作。實際操作瀏覽器並修完範圍內問題，執行 python run.py check，更新文件、推送並附前後畫面、SHA、測試和未測項。
+接續 `feat/studio-ai-wave1` 最新提交，在同分支完成工程師從選取、下指令、看懂差異到採用及繼續畫圖的整段體驗。依 `docs/product/UIUX.md` 第九節與 `acceptance.md` 第六節直接施工。精修浮動列、實際幾何疊圖、依賴勾選、來源卡與異常恢復。沿用真實狀態與候選契約（入口元件 `frontend/src/features/profile/panels/StudioAi.vue`、候選列 `GhostCandidateBar.vue`、疊圖 `GhostOverlay.vue`、重播 `state/aiReplay.ts`、編譯與安全驗證 `commands/ai.ts` / `commands/aiSafety.ts`、知識搜尋 `HubKnowledgeTab.vue`），不在 UI 重算工程值或另造資料。本機重現成功、補值、相依部分採用、502 失敗、504 逾時、409 衝突與 503 未配置之步驟見 `docs/product/operations.md`。保留停駐、HUD、主題及既有操作。實際操作瀏覽器並修完範圍內問題，執行 `python run.py check`，更新文件、推送並附前後畫面、SHA、測試和未測項。
 
 ## Phase 3 Wave 2｜SEM 與外部 Flow 試驗
 

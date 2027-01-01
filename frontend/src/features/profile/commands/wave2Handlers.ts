@@ -8,6 +8,7 @@ import type {
   SpecUnit,
 } from '../document/types'
 import { cloneSubgraph } from './cloneHelper'
+import { isNodeProtected } from './provenanceGuard'
 import { deepClone, getActiveArtboard, getNodeBounds, nextUid, shiftNode } from './operations'
 import type { CommandResult, SemanticCommand } from './types'
 
@@ -336,8 +337,12 @@ export function applyWave2Command(
     const dy = cmd.y !== undefined ? cmd.y - minY : 0
     const instanceId = nextUid('minst')
     const created: string[] = []
+    if (Object.values(doc.nodes).some(n => n.moduleRef?.instanceId === instanceId) ||
+        cloned.bindings.some(b => doc.bindings.some(old => old.id === b.id))) {
+      return { ok: false, code: 'DUPLICATE_ID', reason: '模組或依附識別碼重複' }
+    }
     cloned.nodes.forEach((copy, idx) => {
-      if (dx || dy) shiftNode(copy, dx, dy)
+      if (dx || dy) copy = shiftNode(copy, dx, dy)
       if (cmd.mode === 'pinned') {
         copy.moduleRef = {
           moduleId: cmd.moduleId,
@@ -350,7 +355,11 @@ export function applyWave2Command(
       } else {
         delete copy.moduleRef
       }
-      copy.provenance = { source: provenance, updatedAt: new Date().toISOString() }
+      // Reuse never downgrades a protected source. A pinned template is still
+      // a template when manually placed, not a manually authored geometry.
+      if (!isNodeProtected(copy) && !(cmd.mode === 'pinned' && provenance === 'user_specified' && copy.provenance)) {
+        copy.provenance = { source: provenance, updatedAt: new Date().toISOString() }
+      }
       doc.nodes[copy.id] = copy
       ab.nodeIds.push(copy.id)
       created.push(copy.id)

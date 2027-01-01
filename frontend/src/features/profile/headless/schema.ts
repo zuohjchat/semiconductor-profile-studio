@@ -10,14 +10,14 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'doc.rename',
     description: '重新命名剖面文件',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['name'],
     properties: { name: { type: 'string', description: '新文件名稱' } },
   },
   {
     type: 'doc.set_scale_mode',
     description: '切換畫板比例模式 (schematic | calibrated | engineering_schematic)',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['scaleMode'],
     properties: {
       artboardId: { type: 'string', description: '目標畫板 ID（省略則為目前畫板）' },
@@ -27,7 +27,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'doc.create_artboard',
     description: '建立或複製畫板（完整重建內部引用與 bindings）',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['name'],
     properties: {
       name: { type: 'string', description: '畫板名稱' },
@@ -38,7 +38,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'doc.rename_artboard',
     description: '重新命名畫板或副標',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['artboardId', 'name'],
     properties: {
       artboardId: { type: 'string', description: '畫板 ID' },
@@ -49,27 +49,27 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'doc.delete_artboard',
     description: '刪除畫板（保護最後畫板與受保護來源節點）',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['artboardId'],
     properties: { artboardId: { type: 'string', description: '畫板 ID' } },
   },
   {
     type: 'doc.auto_tidy',
     description: '整理圖面標註避讓與座標對齊（不改工程尺寸）',
-    aiAllowed: true,
+    aiAllowed: false,
     required: [],
     properties: { artboardId: { type: 'string', description: '目標畫板 ID（選填）' } },
   },
   {
     type: 'style.set_publication',
     description: '切換出版風格 (corporate | ieee | cad | monochrome)',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['preset'],
     properties: { preset: { type: 'string', description: '出版風格名稱' } },
   },
   {
     type: 'node.add',
-    description: '新增參數化或自由路徑節點（拒收重複 ID 與偽造來源）',
+    description: '目前畫板新增 layer、implant、trench、dimension 或 callout。工程規格以 spec.set 另加',
     aiAllowed: true,
     required: ['node'],
     properties: {
@@ -84,20 +84,20 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
     required: ['id', 'patch'],
     properties: {
       id: { type: 'string', description: '節點 ID' },
-      patch: { type: 'object', description: '要更新的欄位' },
+      patch: { type: 'object', description: '僅可變更選取物件的數值、材料、標註和局部開關，禁止來源、鎖、識別、規格、依附與模組欄位' },
     },
   },
   {
     type: 'node.delete',
     description: '刪除指定節點並清理關聯 bindings',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['ids'],
     properties: { ids: { type: 'array', description: '節點 ID 陣列' } },
   },
   {
     type: 'node.duplicate',
     description: '複製節點與群組子圖並完整重建內部引用',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['ids'],
     properties: {
       ids: { type: 'array', description: '來源節點 ID 陣列' },
@@ -108,7 +108,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'node.array_horizontal',
     description: '水平等距陣列複製結構',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['ids', 'count', 'pitch'],
     properties: {
       ids: { type: 'array', description: '節點 ID 陣列' },
@@ -119,7 +119,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'node.mirror_horizontal',
     description: '沿軸線水平鏡射結構',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['ids'],
     properties: {
       ids: { type: 'array', description: '節點 ID 陣列' },
@@ -129,7 +129,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'node.group',
     description: '將多個節點組成群組',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['ids'],
     properties: {
       ids: { type: 'array', description: '至少 2 個節點 ID' },
@@ -139,14 +139,14 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'node.ungroup',
     description: '解散指定群組',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['groupId'],
     properties: { groupId: { type: 'string', description: '群組 ID' } },
   },
   {
     type: 'node.boolean',
     description: 'Clipper2 布林運算 (union | subtract | intersect | exclude)',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['ids', 'op'],
     properties: {
       ids: { type: 'array', description: '至少 2 個封閉形狀節點 ID' },
@@ -156,14 +156,14 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'node.convert_to_path',
     description: '將參數元件轉為自由路徑（保留還原快照）',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['id'],
     properties: { id: { type: 'string', description: '節點 ID' } },
   },
   {
     type: 'trench.remove_film_region',
     description: '溝槽底部去膜或恢復底膜',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['id', 'region'],
     properties: {
       id: { type: 'string', description: '溝槽節點 ID' },
@@ -173,7 +173,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'node.align',
     description: '對齊與等距排列多個節點',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['ids', 'mode'],
     properties: {
       ids: { type: 'array', description: '節點 ID 陣列' },
@@ -193,7 +193,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'component.insert',
     description: '插入個人元件（自動配發獨立 ID 與內部引用）',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['componentId'],
     properties: {
       componentId: { type: 'string', description: '元件 ID' },
@@ -203,19 +203,19 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'spec.set',
-    description: '設定或更新節點的工程規格真值（與視覺尺寸分離，驗證 Min/Nominal/Max 與單位）',
+    description: 'AI 只允許為未綁定的欄位新增長度規格（與畫面尺寸分離）',
     aiAllowed: true,
     required: ['nodeId', 'paramKey', 'spec'],
     properties: {
       nodeId: { type: 'string', description: '目標節點 ID' },
       paramKey: { type: 'string', description: '參數鍵（如 oxideThick, depth, thickness）' },
-      spec: { type: 'object', description: '{ nominal?, min?, max?, unit: nm|um|deg|ratio }' },
+      spec: { type: 'object', description: '{ nominal?, min?, max?, unit: nm|um }' },
     },
   },
   {
     type: 'spec.create_shared',
     description: '建立文件內共用規格變數並可同時綁定多個節點參數',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['name', 'unit'],
     properties: {
       name: { type: 'string', description: '共用規格名稱（如 t_ox）' },
@@ -229,7 +229,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'spec.update_shared',
     description: '原子更新共用規格變數與所有已綁定節點（任一受限則保留原值）',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['varId'],
     properties: {
       varId: { type: 'string', description: '共用變數 ID' },
@@ -241,7 +241,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   {
     type: 'spec.unbind_shared',
     description: '解除指定節點參數與共用規格的關聯並保留當下有效值',
-    aiAllowed: true,
+    aiAllowed: false,
     required: ['nodeId', 'paramKey'],
     properties: {
       nodeId: { type: 'string', description: '節點 ID' },
@@ -250,7 +250,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'artboard.sync_style',
-    description: '同步多畫板出版風格、字體與可靠對應標註位置（不更動工程數值）',
+    description: 'AI 僅限來源和目標同為目前畫板，透過 styleOverrides 設定 fontSize、strokeWidth 或 showLegend',
     aiAllowed: true,
     required: ['sourceArtboardId', 'targetArtboardIds'],
     properties: {
@@ -261,7 +261,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'module.insert',
-    description: '插入共用 Process Module（支援固定版引用 pinned 或獨立複製 clone）',
+    description: 'AI 僅允許授權的固定版本 pinned',
     aiAllowed: true,
     required: ['moduleId', 'moduleName', 'versionNum', 'mode', 'nodes'],
     properties: {

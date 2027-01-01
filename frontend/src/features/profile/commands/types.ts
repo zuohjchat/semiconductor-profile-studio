@@ -98,6 +98,7 @@ export type SemanticCommand =
     }
 
 export interface DispatchOptions {
+  seed?: string
   provenance?: ProvenanceSource
   label?: string
   skipHistory?: boolean

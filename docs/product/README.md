@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 2（V1.1）Wave 2 已完成**（已收斂 Wave 1 跨圖遲到回覆／歷史預覽隔離／版本快照凍結語意與 `requestId` 雜湊驗證，並交付我的範本、站台公版白名單預覽與 Clone、共用 Process Module 固定版引用／局部覆寫／升版衝突預覽、Inspector 工程真值與視覺分離＋文件共用規格變數、多畫板樣式同步、薄型 MCP Server 外部 AI Agent 接入＋畫布 Ghost 候選整批採用／單次復原、以及原生可編輯 DrawingML `.pptx` 匯出）；下一步依 [施工提示詞](HANDOFF_PROMPTS.md) 進入 **Phase 3（V2.0）Wave 1（企業 Gateway 網站內建局部精修與 Semantic Card）**。
+- **目前階段**：**Phase 3（V2.0）Wave 1 核心實作與整合（分支 `feat/studio-ai-wave1`）已完成**，已交付企業 AI Gateway 隔離接頭與本機契約替身、自然語言局部編輯與安全驗證（`compileAi` / `aiSafety` / 確定性 seeded 重播）、候選依賴分組與部分採用（空白／未存本地套用保留 dirty、已同步雲端原子採用與縮圖失效／回應遺失核對）、授權工程知識搜尋與同版 Semantic Card；下一步由 **Antigravity** 於同一分支 `feat/studio-ai-wave1` 接手專業 UI/UX、Ghost 幾何視覺與互動體驗精修（見 [HANDOFF_PROMPTS.md](HANDOFF_PROMPTS.md) 與 [operations.md](operations.md)）。企業 Gateway 實際協定、企業登入與真實模型 token 品質尚待企業環境驗證。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準

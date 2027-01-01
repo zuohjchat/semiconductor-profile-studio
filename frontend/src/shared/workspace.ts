@@ -46,12 +46,12 @@ export function resetWorkspace(user?: User) {
   offline.value = false
 }
 
-export function requestScope(write = false) {
+export function requestScope(write = false, aiSignal?: AbortSignal) {
   const user = identity.value
   if (!user || (write && offline.value)) throw Error('請先重新確認登入狀態')
   const signal = controller.signal
   return {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    signal: AbortSignal.any(aiSignal ? [signal, aiSignal, AbortSignal.timeout(60000)] : [signal, AbortSignal.timeout(15000)]),
     headers: {'X-Foundry-Context': user.context},
     checkAccess(response: Response) {
       signal.throwIfAborted()

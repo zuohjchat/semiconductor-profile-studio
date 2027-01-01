@@ -5,6 +5,7 @@ import { TOOL_META, createNodeFromPreset, type StudioStore, type StudioTool } fr
 
 const props = defineProps<{ store: StudioStore }>()
 const emit = defineEmits<{
+  (e: 'studio-ai'): void
   (e: 'export-svg'): void
   (e: 'export-png'): void
   (e: 'zoom-fit'): void
@@ -25,6 +26,8 @@ const inputEl = ref<HTMLInputElement>()
 const allItems = computed<PaletteItem[]>(() => {
   const items: PaletteItem[] = []
   const ab = props.store.activeArtboard.value
+
+  items.push({ id:'studio-ai', group:'工程', label:'Studio AI · 建單站初稿或修改選取', run: () => emit('studio-ai') })
 
   // Tools
   for (const [key, meta] of Object.entries(TOOL_META)) {

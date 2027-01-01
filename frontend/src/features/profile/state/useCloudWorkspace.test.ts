@@ -277,6 +277,18 @@ describe('useCloudWorkspace Wave 1 data correctness regressions', () => {
     expect(cloud.state.previewRev?.drawingId).toBe('drw_B')
   })
 
+  it('keeps the current canvas when the search result was edited within the same revision', async () => {
+    const store = createStudioStore()
+    const cloud = createCloudWorkspace(store, () => '')
+    const original = store.doc.value
+    const changed = makeDrawing('drw_A', 'Other', 'changed-etag')
+    vi.spyOn(api, 'getDrawing').mockResolvedValue(changed)
+    expect(await cloud.openDrawingById(changed.id, 'old-etag')).toBe(false)
+    expect(store.doc.value).toBe(original)
+    expect(await cloud.openDrawingById(changed.id, 'changed-etag')).toBe(true)
+    expect(store.doc.value.id).toBe(changed.document.id)
+  })
+
   it('ignores out-of-order openDrawingById and refreshHub responses', async () => {
     const store = createStudioStore()
     const cloud = createCloudWorkspace(store, () => '<svg/>')
@@ -343,5 +355,27 @@ describe('useCloudWorkspace Wave 1 data correctness regressions', () => {
     expect(ok).toBe(false)
     expect(confirmMock).toHaveBeenCalledTimes(1)
     expect(restoreSpy).not.toHaveBeenCalled()
+  })
+
+  it('reconciles server state safely when adoptCandidate response is lost', async () => {
+    const store = createStudioStore()
+    const cloud = createCloudWorkspace(store, () => '<svg/>')
+    const initial = makeDrawing('drw_A', 'Drawing_A', 'etag_1')
+    const updated = makeDrawing('drw_A', 'Drawing_A', 'etag_2')
+    const getSpy = vi.spyOn(api, 'getDrawing')
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(updated)
+    const applySpy = vi.spyOn(api, 'applyCandidateOnServer').mockRejectedValue(new Error('網路中斷'))
+
+    await cloud.openDrawingById('drw_A')
+    const ok = await cloud.adoptCandidate({
+      id: 'cand_1', drawingId: 'drw_A', baseEtag: 'etag_1', status: 'pending',
+      createdAt: '2027-01-01', summary: { commandCount: 1, createdIds: [], affectedIds: [] },
+    })
+    expect(ok).toBe(false)
+    expect(applySpy).toHaveBeenCalledTimes(1)
+    expect(getSpy).toHaveBeenCalledTimes(2)
+    expect(cloud.state.conflict.open).toBe(true)
+    expect(cloud.state.conflict.serverDrawing?.workingEtag).toBe('etag_2')
   })
 })

@@ -49,12 +49,13 @@
 
 Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與出版回歸，企業 MCP 和原生 PowerPoint 實測分列。
 
-### V2.0 · Wave 1｜先改對選取範圍
+### V2.0 · Wave 1｜先改對選取範圍（🚧 核心實作與整合已完成，待 Antigravity 於 `feat/studio-ai-wave1` 接手 UI/UX 精修）
 
-- 企業 Gateway、伺服器指定文字模型、最小上下文、單站初稿、位置圓角與尺寸調整、排版協助。畫布情境列搭配 Ghost 和逐項審查，受保護值與幾何衝突遵守 [AI 架構](ai-control-architecture.md)。
-- 接通 Semantic Card、規格範圍搜尋與授權索引，以相同任務實測模型品質和 Token 成本。
-
-- 同一波完成空白／未存畫布、材料與局部結構、標註及出版微調、依賴分組採用、拒絕與復原。Codex 先穩定共用契約與整合，Antigravity 接同一分支完成真實情境互動與瀏覽器驗證。企業協定與模型實測缺口單列。
+- 已完成企業 AI Gateway 隔離接頭（`studio-v1`）與本機契約替身（`stub`，企業登入模式拒絕啟用）、`POST /api/profile/ai-draft` 與 `/check`、輸入最小化、API Key 遮罩、1–45 秒逾時與斷線取消、並保留一般 API 15 秒逾時與工作區撤銷隔離。
+- 已完成自然語言局部編輯與安全驗證（`compileAi`、`aiSafety.ts`、`aiReplay.ts`、`profile-core-cli.mjs` 確定性 seeded ID），涵蓋位置、尺寸、圓角、材料、薄膜、標註、單畫板出版呈現與單站初稿／固定版模組插入，保護人工值、鎖定物件、共用規格與幾何上限。
+- 已整合既有 `StudioPage`、`GhostCandidateBar`、`GhostOverlay`、`useCloudWorkspace` 與伺服器原子採用：支援依賴分組與原基準重播部分採用、空白與未存稿本地套用（保留 dirty 與單次 Undo/Redo）、已同步雲端圖原子採用並清空舊縮圖、回應遺失安全唯讀核對，以及外部候選並存隔離。
+- 已完成授權索引、規格區間搜尋（含單位正規化）與同版 Semantic Card（`semantic_cards.py`、`HubKnowledgeTab.vue`、`StudioAi.vue`），並以合成案例驗證索引／卡片／原文命中與延遲。
+- **待辦與未測項**：Antigravity 於同分支接手 UI/UX 精修（依 `UIUX.md` 第九節）；企業實際 Gateway 協定、企業登入、真實文字模型品質與實際 token 成本尚待企業環境驗證。
 
 ### V2.0 · Wave 2｜SEM 與外部 Flow POC
 

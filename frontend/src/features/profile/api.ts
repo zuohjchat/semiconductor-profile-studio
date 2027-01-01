@@ -53,8 +53,8 @@ export class VersionConflictError extends Error {
   }
 }
 
-async function callJson<T>(url: string, options: { method?: string; body?: unknown; write?: boolean } = {}): Promise<T> {
-  const scope = requestScope(Boolean(options.write))
+export async function callJson<T>(url: string, options: { method?: string; body?: unknown; write?: boolean; aiSignal?: AbortSignal } = {}): Promise<T> {
+  const scope = requestScope(Boolean(options.write), options.aiSignal)
   const headers: Record<string, string> = { ...scope.headers }
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
   const res = await fetch(url, {

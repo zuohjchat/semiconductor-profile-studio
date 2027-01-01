@@ -4,6 +4,8 @@ import * as apiW2 from '../apiWave2'
 import type { StudioStore } from '../state/studioStore'
 import type { CloudWorkspace } from '../state/useCloudWorkspace'
 
+import StudioAi from './StudioAi.vue'
+const ai = ref<InstanceType<typeof StudioAi>>()
 const props = defineProps<{
   store: StudioStore
   cloud: CloudWorkspace
@@ -22,7 +24,7 @@ const jsonDraft = ref('')
 
 const isStale = computed(() => {
   if (!props.candidate) return false
-  return props.candidate.drawingId !== props.cloud.state.drawingId ||
+  return props.store.isDirty.value || props.candidate.drawingId !== props.cloud.state.drawingId ||
     props.candidate.baseEtag !== props.cloud.state.workingEtag ||
     props.candidate.status !== 'pending'
 })
@@ -71,7 +73,7 @@ async function onImportJsonCandidate() {
       return
     }
     const candidate = await props.cloud.submitCandidate(commands)
-    if (!candidate) return
+    if (!candidate || props.candidate) return
     emit('loaded', candidate)
     emit('update:showGhost', true)
     jsonModalOpen.value = false
@@ -82,11 +84,19 @@ async function onImportJsonCandidate() {
   }
 }
 
-defineExpose({ openJsonModal: () => { jsonModalOpen.value = true } })
+defineExpose({
+  openAi: () => ai.value?.launch(),
+  openJsonModal: () => {
+    if (props.candidate) return props.store.showToast('請先處理目前候選', 'warn')
+    jsonModalOpen.value = true
+  },
+})
 </script>
 
 <template>
-  <div v-if="candidate" class="ghost-bar" role="region" aria-label="AI 候選審查列">
+  <StudioAi ref="ai" :store="store" :cloud="cloud" :candidate="candidate"
+    @loaded="emit('loaded', $event)" @preview="emit('update:showGhost', $event)" />
+  <div v-if="candidate && !candidate.id.startsWith('studio-')" class="ghost-bar" title="外部候選缺少可驗證的依賴群組，須一起採用"  role="region" aria-label="AI 候選審查列">
     <span class="gb-badge">✦ AI 候選</span>
     <span class="gb-stat">+{{ diffStats.added }} 新增 · ~{{ diffStats.modified }} 修改</span>
     <span v-if="isStale" class="gb-stale" title="目前圖面已有更新，禁止直接覆蓋">⚠ 基準已過期</span>

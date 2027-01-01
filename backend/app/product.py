@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 
+from .profile.ai_router import build_ai_router
 from .profile.knowledge_service import KnowledgeService
 from .profile.router import build_router
 from .profile.service import ProfileService
@@ -24,5 +25,6 @@ def mount(app, path):
     service = ProfileService(db_path)
     knowledge = KnowledgeService(db_path, service)
     app.include_router(build_router(service))
+    app.include_router(build_ai_router(service, knowledge))
     app.include_router(build_wave2_router(knowledge))
     return service.health_check

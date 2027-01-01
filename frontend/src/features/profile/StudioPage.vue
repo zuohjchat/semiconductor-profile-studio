@@ -366,7 +366,7 @@ onUnmounted(() => {
       <LibraryDrawer :store="store" />
       <StudioCanvas ref="canvasRef" :store="store">
         <template #ghost>
-          <GhostOverlay
+          <GhostOverlay :store="store"
             :current-doc="store.doc.value"
             :candidate-doc="activeCandidate?.document ?? null"
             :active-artboard-id="store.activeArtboard.value.id"
@@ -395,6 +395,7 @@ onUnmounted(() => {
 
     <ContextMenu :store="store" />
     <CommandPalette
+      @studio-ai="ghostBarRef?.openAi()"
       :store="store"
       @export-svg="onExportSvg"
       @export-png="onExportPng(2, false)"

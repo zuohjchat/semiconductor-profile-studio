@@ -21,6 +21,7 @@ const targetAb = computed(() => props.artboard ?? props.store.activeArtboard.val
 const pubStyle = computed(() => props.store.doc.value.pubStyle)
 const usedMaterials = computed(() => collectUsedMaterials(props.nodes))
 const strokeW = computed(() => {
+  if (targetAb.value.styleOverrides?.strokeWidth !== undefined) return targetAb.value.styleOverrides.strokeWidth
   const s = pubStyle.value
   return s === 'cad' ? 1.35 : s === 'monochrome' ? 1.25 : s === 'ieee' ? 1.15 : 0.9
 })
@@ -55,7 +56,7 @@ const structuralNodes = computed(() =>
             :y="(store.ui.xray && n.thin ? n.y - (Math.max(n.h, 14) - n.h) / 2 : n.y) + (store.ui.xray && n.thin ? Math.max(n.h, 14) : n.h) / 2 + 4"
             text-anchor="middle"
             :fill="getMaterialTextColor(n.mat, pubStyle)"
-            :font-size="n.h < 22 ? 10 : 12"
+            :font-size="targetAb.styleOverrides?.fontSize ?? (n.h < 22 ? 10 : 12)"
             font-weight="600"
             pointer-events="none"
           >{{ n.label }}</text>
@@ -79,7 +80,7 @@ const structuralNodes = computed(() =>
             :y="n.y + n.h / 2 + 4"
             text-anchor="middle"
             :fill="pubStyle === 'monochrome' ? '#111827' : '#ffffff'"
-            font-size="10.5"
+            :font-size="targetAb.styleOverrides?.fontSize ?? 10.5"
             font-weight="600"
             pointer-events="none"
           >{{ n.label }}</text>
@@ -99,12 +100,12 @@ const structuralNodes = computed(() =>
               <path :d="tr.lowerFillPath" :fill="getMaterialFill(n.lowerFillMat, pubStyle)" :stroke="borderColor" :stroke-width="strokeW" />
               <rect :x="tr.sepRect.x" :y="tr.sepRect.y" :width="tr.sepRect.w" :height="tr.sepRect.h" :fill="getMaterialFill(n.oxideMat, pubStyle)" :stroke="borderColor" :stroke-width="strokeW * 0.8" />
               <rect :x="tr.upperRect.x" :y="tr.upperRect.y" :width="tr.upperRect.w" :height="tr.upperRect.h" rx="2" :fill="getMaterialFill(n.fillMat, pubStyle)" :stroke="borderColor" :stroke-width="strokeW" />
-              <text v-if="tr.innerBox.w >= 40" :x="tr.upperRect.x + tr.upperRect.w / 2" :y="tr.upperRect.y + tr.upperRect.h / 2 + 4" text-anchor="middle" :fill="pubStyle === 'monochrome' ? '#111827' : '#fff'" font-size="10.5" font-weight="700" pointer-events="none">Gate</text>
-              <text v-if="tr.innerBox.w >= 40" :x="tr.innerBox.x + tr.innerBox.w / 2" :y="tr.sepRect.y + tr.sepRect.h + 26" text-anchor="middle" :fill="pubStyle === 'monochrome' ? '#111827' : '#fff'" font-size="10" font-weight="700" pointer-events="none">P⁺ / FP</text>
+              <text v-if="tr.innerBox.w >= 40" :x="tr.upperRect.x + tr.upperRect.w / 2" :y="tr.upperRect.y + tr.upperRect.h / 2 + 4" text-anchor="middle" :fill="pubStyle === 'monochrome' ? '#111827' : '#fff'" :font-size="targetAb.styleOverrides?.fontSize ?? 10.5" font-weight="700" pointer-events="none">Gate</text>
+              <text v-if="tr.innerBox.w >= 40" :x="tr.innerBox.x + tr.innerBox.w / 2" :y="tr.sepRect.y + tr.sepRect.h + 26" text-anchor="middle" :fill="pubStyle === 'monochrome' ? '#111827' : '#fff'" :font-size="targetAb.styleOverrides?.fontSize ?? 10" font-weight="700" pointer-events="none">P⁺ / FP</text>
             </template>
             <template v-else-if="tr.fillPath">
               <path :d="tr.fillPath" :fill="getMaterialFill(n.fillMat, pubStyle)" :stroke="borderColor" :stroke-width="strokeW" />
-              <text v-if="tr.innerBox.w >= 34 && tr.innerBox.h >= 28" :x="tr.innerBox.x + tr.innerBox.w / 2" :y="tr.innerBox.y + tr.innerBox.h / 2 + 4" text-anchor="middle" :fill="getMaterialTextColor(n.fillMat, pubStyle)" font-size="10.5" font-weight="700" pointer-events="none">
+              <text v-if="tr.innerBox.w >= 34 && tr.innerBox.h >= 28" :x="tr.innerBox.x + tr.innerBox.w / 2" :y="tr.innerBox.y + tr.innerBox.h / 2 + 4" text-anchor="middle" :fill="getMaterialTextColor(n.fillMat, pubStyle)" :font-size="targetAb.styleOverrides?.fontSize ?? 10.5" font-weight="700" pointer-events="none">
                 {{ MATERIALS[n.fillMat]?.short || 'Fill' }}
               </text>
             </template>
@@ -138,7 +139,7 @@ const structuralNodes = computed(() =>
             stroke-width="1.8"
             marker-end="url(#arrowHead)"
           />
-          <text v-if="n.label" :x="n.x + n.w / 2" :y="n.y + 8" text-anchor="middle" fill="#1f2937" font-size="10.5" font-weight="700">{{ n.label }}</text>
+          <text v-if="n.label" :x="n.x + n.w / 2" :y="n.y + 8" text-anchor="middle" fill="#1f2937" :font-size="targetAb.styleOverrides?.fontSize ?? 10.5" font-weight="700">{{ n.label }}</text>
           <rect :x="n.x - 8" :y="n.y - 6" :width="n.w + 16" :height="n.h + 12" fill="transparent" />
         </g>
 
@@ -146,13 +147,13 @@ const structuralNodes = computed(() =>
           <circle :cx="n.x" :cy="n.y" r="3.5" :fill="pubStyle === 'monochrome' ? '#111827' : '#ea580c'" />
           <polyline :points="`${n.x},${n.y} ${n.tx - 12},${n.ty} ${n.tx},${n.ty}`" fill="none" :stroke="borderColor" stroke-width="1.2" />
           <rect :x="n.tx" :y="n.ty - 11" :width="Math.max(82, n.text.length * 6.8 + 14)" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
-          <text :x="n.tx + 7" :y="n.ty + 4" fill="#0f172a" font-size="11" font-weight="600">{{ n.text }}</text>
+          <text :x="n.tx + 7" :y="n.ty + 4" fill="#0f172a" :font-size="targetAb.styleOverrides?.fontSize ?? 11" font-weight="600">{{ n.text }}</text>
         </g>
 
         <g v-else-if="n.type === 'dimension'">
           <line :x1="n.x1" :y1="n.y1" :x2="n.x2" :y2="n.y2" :stroke="borderColor" stroke-width="1.2" marker-start="url(#dimArrow)" marker-end="url(#dimArrow)" />
           <rect :x="(n.x1 + n.x2) / 2 - Math.max(76, n.label.length * 6.6 + 14) / 2" :y="(n.y1 + n.y2) / 2 - 10" :width="Math.max(76, n.label.length * 6.6 + 14)" height="19" rx="3" fill="#ffffff" />
-          <text :x="(n.x1 + n.x2) / 2" :y="(n.y1 + n.y2) / 2 + 3.5" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="600">{{ n.label }}</text>
+          <text :x="(n.x1 + n.x2) / 2" :y="(n.y1 + n.y2) / 2 + 3.5" text-anchor="middle" fill="#0f172a" :font-size="targetAb.styleOverrides?.fontSize ?? 11" font-weight="600">{{ n.label }}</text>
         </g>
 
         <!-- Engineering Break Line (斷裂省略線) -->
@@ -176,8 +177,8 @@ const structuralNodes = computed(() =>
             <line :x1="n.x1" :y1="n.y1 - 8" :x2="n.x1" :y2="n.y1 + 8" stroke="#0f172a" stroke-width="2.2" />
             <line :x1="n.x2" :y1="n.y2 - 8" :x2="n.x2" :y2="n.y2 + 8" stroke="#0f172a" stroke-width="2.2" />
           </template>
-          <text :x="n.x1 - 6" :y="n.y1 + 4" text-anchor="end" fill="#0f172a" font-size="11" font-weight="700">{{ n.label.split('–')[0] || 'B' }}</text>
-          <text :x="n.x2 + 6" :y="n.y2 + 4" text-anchor="start" fill="#0f172a" font-size="11" font-weight="700">{{ n.label.split('–')[1] || "B'" }}</text>
+          <text :x="n.x1 - 6" :y="n.y1 + 4" text-anchor="end" fill="#0f172a" :font-size="targetAb.styleOverrides?.fontSize ?? 11" font-weight="700">{{ n.label.split('–')[0] || 'B' }}</text>
+          <text :x="n.x2 + 6" :y="n.y2 + 4" text-anchor="start" fill="#0f172a" :font-size="targetAb.styleOverrides?.fontSize ?? 11" font-weight="700">{{ n.label.split('–')[1] || "B'" }}</text>
           <rect :x="Math.min(n.x1, n.x2)" :y="Math.min(n.y1, n.y2) - 8" :width="Math.max(12, Math.abs(n.x2 - n.x1))" :height="Math.max(16, Math.abs(n.y2 - n.y1) + 16)" fill="transparent" />
         </g>
 
@@ -225,7 +226,7 @@ const structuralNodes = computed(() =>
     </g>
 
     <!-- Auto Material Legend -->
-    <g v-if="store.ui.showLegend && usedMaterials.length" pointer-events="none">
+    <g v-if="(targetAb.styleOverrides?.showLegend ?? store.ui.showLegend) && usedMaterials.length" pointer-events="none">
       <rect
         :x="targetAb.width - 118"
         :y="targetAb.height - (22 + usedMaterials.length * 18) - 14"
@@ -258,7 +259,7 @@ const structuralNodes = computed(() =>
           :x="targetAb.width - 93"
           :y="targetAb.height - (22 + usedMaterials.length * 18) + 16.5 + idx * 18"
           fill="#1e293b"
-          font-size="10"
+          :font-size="targetAb.styleOverrides?.fontSize ?? 10"
           font-weight="500"
         >{{ MATERIALS[mk]?.short || mk }}</text>
       </g>

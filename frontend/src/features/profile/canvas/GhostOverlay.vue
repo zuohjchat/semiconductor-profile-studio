@@ -2,7 +2,10 @@
 import { computed } from 'vue'
 import type { ProfileDocument, ProfileNode } from '../document/types'
 
+import CanvasNodes from './CanvasNodes.vue'
+import type { StudioStore } from '../state/studioStore'
 const props = defineProps<{
+  store: StudioStore
   currentDoc: ProfileDocument
   candidateDoc: ProfileDocument | null
   activeArtboardId: string
@@ -59,6 +62,10 @@ const ghosts = computed<GhostBox[]>(() => {
 
 <template>
   <g v-if="ghosts.length" data-export-exclude="true" pointer-events="none">
+    <g v-if="candidateDoc" opacity=".77">
+      <CanvasNodes :store="store" :artboard="candidateDoc.artboards.find(a => a.id === activeArtboardId)"
+        :nodes="ghosts.map(g => candidateDoc!.nodes[g.id])" />
+    </g>
     <g v-for="g in ghosts" :key="g.id">
       <rect
         :x="g.x"

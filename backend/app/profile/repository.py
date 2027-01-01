@@ -1,7 +1,10 @@
 """SQLite storage repository for Profile Studio projects, drawings, revisions, and AI candidates."""
 from contextlib import contextmanager
+import json
 from pathlib import Path
 import sqlite3
+
+from .module_visibility import verify_modules
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS profile_projects (
@@ -341,8 +344,14 @@ class ProfileRepository:
             ).fetchone()
             return dict(row) if row else None
 
+    def verify_candidate_modules(self, owner: str, commands: list[dict]) -> None:
+        if any(cmd.get("type") == "module.insert" for cmd in commands):
+            with self._connect() as conn:
+                verify_modules(conn, owner, commands)
+
     def insert_candidate(self, cand: dict) -> dict:
         with self._connect(write=True) as conn:
+            verify_modules(conn, cand["owner"], json.loads(cand["commands_json"]))
             conn.execute(
                 """INSERT INTO profile_candidates
                    (id, drawing_id, owner, base_etag, request_id, request_hash, commands_json, candidate_json, summary_json, status, created_at)
@@ -382,6 +391,7 @@ class ProfileRepository:
                 return "not_found", None
             if cand["status"] != "pending":
                 return "not_pending", None
+            verify_modules(conn, owner, json.loads(cand["commands_json"]))
             existing = conn.execute(
                 """SELECT d.*, p.name AS project_name, p.tech_tag FROM profile_drawings d
                    JOIN profile_projects p ON p.id = d.project_id WHERE d.id = ? AND d.owner = ?""",

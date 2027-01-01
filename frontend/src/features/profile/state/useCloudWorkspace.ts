@@ -101,13 +101,14 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
     await refreshHub()
   }
 
-  async function openDrawingById(drawingId: string): Promise<boolean> {
+  async function openDrawingById(drawingId: string, expectedEtag?: string): Promise<boolean> {
     if (store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要切換並放棄未存修改？')) return false
     const ctx = contextEpoch
     const reqEpoch = ++docEpoch
     try {
       const rec = await api.getDrawing(drawingId)
       if (ctx !== contextEpoch || reqEpoch !== docEpoch) return false
+      if (expectedEtag && rec.workingEtag !== expectedEtag) throw new Error('來源已變更，請重新搜尋')
       revListSeq++
       previewSeq++
       state.revisions = []
@@ -414,7 +415,20 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
     } catch (err) {
       if (isCurrent()) {
         const detail = err instanceof Error ? err.message : '採用候選失敗'
-        store.showToast(detail + '。目前畫布已保留，請重新開啟圖面確認伺服器結果。', 'error')
+        try {
+          const latest = await api.getDrawing(drawingId)
+          if (isCurrent() && latest.workingEtag !== workingEtag) {
+            const msg = '採用回應中斷，但伺服器版本已更新。請載入最新版本或另存目前圖面。'
+            state.conflict = { open: true, detail: msg, serverDrawing: latest }
+            store.showToast(msg, 'warn')
+            return false
+          }
+        } catch {
+          // Offline or still unreachable; fall through to safe local retention.
+        }
+        if (isCurrent()) {
+          store.showToast(detail + '。目前畫布已保留，請重新開啟圖面確認伺服器結果。', 'error')
+        }
       }
       return false
     } finally {
