@@ -7,7 +7,7 @@
 
 ## 2027-01-01 交付基準
 
-先看 [HD-17～21](decisions.md) 與[當波範圍](roadmap-and-workplan.md)。Phase 2 Wave 1 先交付存檔、找回版本和安全的繪圖命令入口。網站微調與外部 Agent 共用命令，實作時點不同。各波驗收見 [acceptance.md](acceptance.md)。
+先看 [HD-17～22](decisions.md) 與[當波範圍](roadmap-and-workplan.md)。目前施工以 3.1 為準，2.1、2.2 交接只供回歸查考。網站微調與外部 Agent 共用命令，實作時點不同。各波驗收見 [acceptance.md](acceptance.md)。
 
 [反重力第三輪報告](research-archive/2027-01-01-round3/round3-independent-review.md) · [離線 Demo HTML](research-archive/2027-01-01-round3/profile-studio-next-prototype.html) · [採納結果與模擬限制](research-archive/2027-01-01-round3/README.md)。下載 HTML 後直接以瀏覽器開啟。歷史建議有不同時，以正式決策與當波規劃為準。
 

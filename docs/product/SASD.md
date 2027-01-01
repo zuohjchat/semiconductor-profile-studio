@@ -69,3 +69,10 @@ Vue 3 工作區與面板 (panels / tools)
 - **2.2 可編輯簡報。** 投影片使用原生 DrawingML。已校正的畫板若包含局部非等比例呈現，頁首和側欄都標為非等比例示意。材料圖例列出最多 17 項，超出時顯示省略數量，圖面幾何仍完整輸出。
 - **2.2 外部工具。** stdio MCP 橋接僅供本機示範，使用 loopback HTTP 與同一 FastAPI 的授權和繪圖核心。企業站內仍可在使用者登入後使用 JSON 候選。企業 MCP 的代理身分、工具範圍與部署驗收待核准。瀏覽器 Cookie、共用管理帳號或 Gateway Key 不可充當代理身分。
 - **3.1 網站模型。** 先完成一個企業 Gateway 接頭，後端設定端點、指定模型、憑證來源與逾時。第一版可只設定文字模型，不預建供應商管理頁。模型不接觸資料庫。具體上下文與失敗處理見 [AI 架構](ai-control-architecture.md)。
+
+
+## 3.1 實作邊界（設計）
+
+StudioPage 沿用 activeCandidate、GhostCandidateBar、GhostOverlay 與 useCloudWorkspace。由同一候選狀態管理請求、待補、預覽、重算、過期、採用與錯誤，元件不自行改文件。既有外部 pending 與網站新請求不得互相覆蓋或代為捨棄。對接契約見 [AI 架構第八節](ai-control-architecture.md)。
+
+FastAPI 在現有產品路由逐項驗權。沿用 requestScope 的身分撤銷及取消；AI 逾時預算涵蓋 Gateway、重試與核心驗證，處理現有 15 秒前端限制，勿全域放寬。限制輸入大小、命令數和並行量。僅記去識別請求編號、結果碼、耗時及用量。不得將未存圖寫入瀏覽器 recovery、日誌或過期可查的候選。

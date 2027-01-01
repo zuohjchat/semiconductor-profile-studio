@@ -1,6 +1,6 @@
-# 反重力施工交接
+# Profile Studio 施工交接
 
-2027-01-01 第三輪審查已結束。從 Phase 2 Wave 1 開始，一次完成指定的一波。每段可獨立交辦。正式依據為 docs/product/README.md、decisions.md、當波 roadmap-and-workplan.md 與 acceptance.md。研究歸檔供參考。
+2027-01-01 第三輪審查已結束。目前從 Phase 3 Wave 1 開始，Phase 2 僅供歷史查考，一次完成指定的一波。每段可獨立交辦。正式依據為 docs/product/README.md、decisions.md、當波 roadmap-and-workplan.md 與 acceptance.md。研究歸檔供參考。
 
 ## Phase 2 Wave 1｜讓 RD 每天能存圖、找圖、還原
 
@@ -20,7 +20,15 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 ## Phase 3 Wave 1｜網站局部精修
 
-依 docs/product/ai-control-architecture.md 與 UIUX.md 接企業 Gateway，先用一個後端指定的文字模型。用選取情境、Ghost、逐項審查完成局部微調及單站初稿，沿用既有候選契約。補上 Semantic Card 和授權檢索。依 acceptance.md 3.1 驗證方案隔離、衝突、自修邊界、失敗後可手動工作及成本。跑 python run.py check，區分實際模型與替身結果。
+同一波、同一分支，依序交接。第二段從第一段已推送的 SHA 接續。
+
+### Codex
+
+在 zuohjchat/semiconductor-profile-studio 最新 main 開 feat/studio-ai-wave1，先讀 docs/product/README.md、HD-16～22 與 3.1 正式文件。直接實作網站局部編輯與知識重用。依 ai-control-architecture.md 第八節把 Gateway、授權檢索、Semantic Card、選取與未存基準、依賴重播、部分採用、儲存及復原接通既有 Command Bus、Node、FastAPI 和 Ghost。提供可由現有編輯器實走的入口及共用狀態，交代元件綁定與各狀態範例，讓下一位直接完成互動。不要另建聊天頁、假業務邏輯或多站引擎。企業協定未知時隔離接頭與測試替身，不假設供應商。依 acceptance.md 第六節實跑核心、整合與瀏覽器旅程及 python run.py check，同範圍問題直接修完。更新文件並推送分支，回報 SHA、實測、限制與接手方式。
+
+### Antigravity
+
+接續 feat/studio-ai-wave1 最新提交，在同分支完成工程師從選取、下指令、看懂差異到採用及繼續畫圖的整段體驗。依 docs/product/UIUX.md 第九節與 acceptance.md 第六節直接施工。精修浮動列、實際幾何疊圖、依賴勾選、來源卡與異常恢復。沿用真實狀態與候選契約，不在 UI 重算工程值或另造資料。保留停駐、HUD、主題及既有操作。實際操作瀏覽器並修完範圍內問題，執行 python run.py check，更新文件、推送並附前後畫面、SHA、測試和未測項。
 
 ## Phase 3 Wave 2｜SEM 與外部 Flow 試驗
 
