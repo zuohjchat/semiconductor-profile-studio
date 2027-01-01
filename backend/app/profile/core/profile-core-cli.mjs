@@ -1,4 +1,44 @@
-// frontend/node_modules/clipper2-ts/dist/Core.js
+// src/features/profile/document/sem.ts
+var distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+var positive = (n) => n !== void 0 && Number.isFinite(n) && n > 0;
+var inside = (r, p) => p.x >= 0 && p.y >= 0 && p.x < Number(r.pixelWidth) && p.y < Number(r.pixelHeight);
+function transform(r) {
+  const w = Number(r.pixelWidth), h = Number(r.pixelHeight);
+  const scale = Math.min(r.w / w, r.h / h);
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  const c = Math.cos(r.rotation * Math.PI / 180), s = Math.sin(r.rotation * Math.PI / 180);
+  return {
+    scale,
+    reliable: !r.distorted && positive(scale) && Math.abs(r.w / w - r.h / h) < scale * 1e-6 && [cx, cy, c, s].every(Number.isFinite),
+    board(p) {
+      const x = (p.x - w / 2) * scale, y = (p.y - h / 2) * scale;
+      return { x: cx + c * x - s * y, y: cy + s * x + c * y };
+    },
+    source(p) {
+      const x = p.x - cx, y = p.y - cy;
+      return { x: w / 2 + (c * x + s * y) / scale, y: h / 2 + (c * y - s * x) / scale };
+    }
+  };
+}
+function calibrate(r, points, length, unit, revision) {
+  const t = transform(r);
+  if (!t.reliable || !r.imageId || !points.every((p) => inside(r, p)) || !positive(length)) return;
+  const sourcePxPerUm = distance(...points) / (unit === "nm" ? length / 1e3 : length);
+  const pxPerUm = sourcePxPerUm * t.scale;
+  if (positive(sourcePxPerUm) && positive(pxPerUm)) {
+    return { points, length, unit, revision, imageId: r.imageId, sourcePxPerUm, pxPerUm };
+  }
+}
+function reading(ab, line) {
+  const r = ab.referenceImage, c = ab.calibration;
+  if (ab.scaleMode !== "calibrated" || !r?.imageId || line.imageId !== r.imageId || !c?.revision || c.revision !== line.revision || c.imageId !== r.imageId || !c.points || !c.length || !inside(r, line.a) || !inside(r, line.b)) return;
+  const current = calibrate(r, c.points, c.length, c.unit, c.revision);
+  if (!current || current.sourcePxPerUm !== c.sourcePxPerUm) return;
+  const nm = distance(line.a, line.b) * 1e3 / current.sourcePxPerUm;
+  if (positive(nm)) return nm;
+}
+
+// node_modules/clipper2-ts/dist/Core.js
 var ClipType;
 (function(ClipType2) {
   ClipType2[ClipType2["NoClip"] = 0] = "NoClip";
@@ -839,7 +879,7 @@ var RectDUtils = {
 var InvalidRect64 = Object.freeze(Rect64Utils.createInvalid());
 var InvalidRectD = Object.freeze(RectDUtils.createInvalid());
 
-// frontend/node_modules/clipper2-ts/dist/Engine.js
+// node_modules/clipper2-ts/dist/Engine.js
 var B02 = BigInt(0);
 var B1 = BigInt(1);
 var B42 = BigInt(4);
@@ -1080,7 +1120,7 @@ var StripeIndex = class {
     const stripe = this.stripes[this.yToStripe(pt.y)];
     const edgeA = this.edgeA, edgeB = this.edgeB;
     const px = pt.x, py = pt.y;
-    let inside = false;
+    let inside2 = false;
     for (let k = 0, len = stripe.length; k < len; k++) {
       const a = edgeA[stripe[k]];
       const b = edgeB[stripe[k]];
@@ -1093,10 +1133,10 @@ var StripeIndex = class {
       }
       if (aAbove !== bAbove) {
         if (bAbove ? cross > 0 : cross < 0)
-          inside = !inside;
+          inside2 = !inside2;
       }
     }
-    return inside ? PointInPolygonResult.IsInside : PointInPolygonResult.IsOutside;
+    return inside2 ? PointInPolygonResult.IsInside : PointInPolygonResult.IsOutside;
   }
 };
 var OutRec = class {
@@ -3889,10 +3929,10 @@ var ClipperBase = class _ClipperBase {
     const atRoot = sweepOwner.polypath === null && sweepOwner.owner === null && this.checkBounds(sweepOwner);
     if (!atRoot && (sweepOwner.polypath === null || !sweepOwner.nestsAsSweep))
       return;
-    const inside = sweepOwner.isSweepOuter !== outrec.isSweepOuter;
-    const expected = inside ? sweepOwner : sweepOwner.owner;
+    const inside2 = sweepOwner.isSweepOuter !== outrec.isSweepOuter;
+    const expected = inside2 ? sweepOwner : sweepOwner.owner;
     if (outrec.owner !== expected) {
-      if (!inside && outrec.owner !== sweepOwner || !this.isInputSmall(outrec) || this.hasVertexClearlyOn(outrec.pts, sweepOwner.pts, inside ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside))
+      if (!inside2 && outrec.owner !== sweepOwner || !this.isInputSmall(outrec) || this.hasVertexClearlyOn(outrec.pts, sweepOwner.pts, inside2 ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside))
         return;
       outrec.owner = expected;
       if (expected !== null && expected.polypath === null) {
@@ -4705,7 +4745,7 @@ var Clipper = {
   }
 };
 
-// frontend/node_modules/clipper2-ts/dist/Offset.js
+// node_modules/clipper2-ts/dist/Offset.js
 var JoinType;
 (function(JoinType2) {
   JoinType2[JoinType2["Miter"] = 0] = "Miter";
@@ -5773,7 +5813,7 @@ var ClipperOffset = class _ClipperOffset {
   }
 };
 
-// frontend/node_modules/clipper2-ts/dist/Clipper.js
+// node_modules/clipper2-ts/dist/Clipper.js
 var B22 = BigInt(2);
 function intersectD(subject, clip, fillRule, precision = 2) {
   return booleanOpD(ClipType.Intersection, subject, clip, fillRule, precision);
@@ -5868,7 +5908,7 @@ function getBoundsPathsD(paths) {
   return Math.abs(result.left - Number.MAX_VALUE) < InternalClipper.floatingPointTolerance ? { left: 0, top: 0, right: 0, bottom: 0 } : result;
 }
 
-// frontend/src/features/profile/geometry/engine.ts
+// src/features/profile/geometry/engine.ts
 var PRECISION = 4;
 function isFinitePoint(p) {
   return Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -6034,7 +6074,7 @@ function buildConformalFilm(cavity, thickness, options = {}) {
   };
 }
 
-// frontend/src/features/profile/geometry/primitives.ts
+// src/features/profile/geometry/primitives.ts
 function rectPolygon(x, y, w, h) {
   return [
     { x, y },
@@ -6249,7 +6289,7 @@ function discretizeBezierPath(anchors, closed, steps = 10) {
   return pts;
 }
 
-// frontend/src/features/profile/commands/operations.ts
+// src/features/profile/commands/operations.ts
 var seq = 1;
 var replay;
 function withReplayIds(seed, run) {
@@ -6599,7 +6639,78 @@ function isDescendantOf(doc, candidateId, ancestorId) {
   return false;
 }
 
-// frontend/src/features/profile/commands/cloneHelper.ts
+// src/features/profile/commands/reference.ts
+function cloneLines(src, ids) {
+  return src.semLines?.map((line) => {
+    const copy = deepClone(line);
+    copy.id = nextUid("sem");
+    if (copy.spec) {
+      const node = ids.get(copy.spec.node);
+      if (node) copy.spec.node = node;
+      else delete copy.spec;
+    }
+    return copy;
+  });
+}
+var invalid = (reason) => ({ ok: false, code: "INVALID_NUMERIC", reason });
+function rescale(ab, cmd) {
+  const old = ab.calibration, r = ab.referenceImage;
+  if (cmd.points && r) {
+    const c = calibrate(r, deepClone(cmd.points), Number(cmd.length), cmd.unit, crypto.randomUUID());
+    if (!c) return invalid("\u8ACB\u6838\u5C0D\u5F71\u50CF\u7B49\u6BD4\u3001\u5169\u500B\u5716\u5167\u7AEF\u9EDE\u8207\u6B63\u6578\u9577\u5EA6");
+    ab.calibration = c;
+    ab.scaleMode = cmd.scaleMode;
+    for (const line of ab.semLines ?? []) {
+      if (line.imageId !== r.imageId) continue;
+      if (old) (line.history ??= []).push({ calibration: deepClone(old), value: line.value });
+      line.revision = c.revision;
+      line.value = reading(ab, line);
+    }
+  } else {
+    if (r?.imageId || !Number.isFinite(cmd.pxPerUm) || cmd.pxPerUm <= 0) return invalid("\u8ACB\u4F7F\u7528\u5169\u9EDE\u6BD4\u4F8B\u6821\u6B63");
+    ab.calibration = { pxPerUm: cmd.pxPerUm, unit: cmd.unit };
+    ab.scaleMode = cmd.scaleMode;
+  }
+}
+function applyReference(doc, cmd) {
+  const ab = getActiveArtboard(doc, "artboardId" in cmd ? cmd.artboardId : void 0);
+  const r = ab.referenceImage;
+  if (cmd.type === "artboard.set_reference") {
+    ab.referenceImage = cmd.reference ? deepClone(cmd.reference) : null;
+    if (ab.referenceImage?.pixelWidth && ab.referenceImage.pixelHeight) ab.referenceImage.imageId = crypto.randomUUID();
+    delete ab.calibration;
+    if (ab.scaleMode === "calibrated") ab.scaleMode = "schematic";
+  } else if (cmd.type === "artboard.update_reference") {
+    if (!r || Object.keys(cmd.patch).some((k) => !["x", "y", "w", "h", "rotation", "visible", "locked", "opacity", "distorted"].includes(k))) {
+      return invalid("\u8ACB\u91CD\u65B0\u8F09\u5165\u5E95\u5716");
+    }
+    const updated = { ...r, ...cmd.patch };
+    if (![updated.x, updated.y, updated.w, updated.h, updated.rotation].every(Number.isFinite) || updated.w <= 0 || updated.h <= 0) return invalid("\u7121\u6548\u5E95\u5716\u4F4D\u7F6E\u6216\u5C3A\u5BF8");
+    ab.referenceImage = updated;
+    if (ab.calibration?.sourcePxPerUm) {
+      const t = transform(updated);
+      ab.calibration.pxPerUm = ab.calibration.sourcePxPerUm * t.scale;
+      if (!t.reliable) ab.scaleMode = "schematic";
+    }
+  } else if (cmd.type === "artboard.calibrate_scale") {
+    const err = rescale(ab, cmd);
+    if (err) return err;
+  } else if (cmd.type === "sem.accept") {
+    if (!r?.imageId || !cmd.lines.length) return invalid("\u627E\u4E0D\u5230\u91CF\u6E2C\u4F86\u6E90");
+    for (const l of cmd.lines) {
+      if (l.imageId !== r.imageId || l.revision !== ab.calibration?.revision || !inside(r, l.a) || !inside(r, l.b) || !distance(l.a, l.b) || !l.label.trim() || ab.semLines?.some((p) => p.id === l.id)) return invalid("\u7AEF\u9EDE\u3001\u5F71\u50CF\u6216\u6821\u6B63\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u78BA\u8A8D");
+      const line = deepClone(l);
+      line.value = reading(ab, line);
+      (ab.semLines ??= []).push(line);
+    }
+  } else if (cmd.type === "sem.benchmark") {
+    if (!cmd.benchmark.name.trim() || !cmd.benchmark.items.length) return invalid("\u8ACB\u547D\u540D\u4E26\u5148\u63A1\u7528\u91CF\u6E2C\u7DDA");
+    ab.benchmark = deepClone(cmd.benchmark);
+  } else return;
+  return { ok: true, affectedIds: [ab.id] };
+}
+
+// src/features/profile/commands/cloneHelper.ts
 function expandWithGroupDescendants(doc, ids) {
   const seen = /* @__PURE__ */ new Set();
   const result = [];
@@ -6616,14 +6727,14 @@ function expandWithGroupDescendants(doc, ids) {
   for (const id of ids) visit(id);
   return result;
 }
-function cloneSubgraph(sourceNodes, sourceBindings, transform = (n) => deepClone(n), overrideProvenance) {
+function cloneSubgraph(sourceNodes, sourceBindings, transform2 = (n) => deepClone(n), overrideProvenance) {
   const idMap = /* @__PURE__ */ new Map();
   for (const orig of sourceNodes) {
     idMap.set(orig.id, nextUid(orig.type.slice(0, 2)));
   }
   const nodes = [];
   for (const orig of sourceNodes) {
-    const copy = transform(orig);
+    const copy = transform2(orig);
     copy.id = idMap.get(orig.id);
     copy.parentId = orig.parentId && idMap.has(orig.parentId) ? idMap.get(orig.parentId) : null;
     if (copy.type === "group") {
@@ -6662,7 +6773,7 @@ function extractInternalBindings(bindings, nodeIds) {
   return bindings.filter((b) => nodeIds.has(b.sourceId) && nodeIds.has(b.targetId)).map((b) => deepClone(b));
 }
 
-// frontend/src/features/profile/commands/provenanceGuard.ts
+// src/features/profile/commands/provenanceGuard.ts
 var PROTECTED_SOURCES = /* @__PURE__ */ new Set([
   "user_specified",
   "manual_trace",
@@ -6764,10 +6875,10 @@ function checkAiCommandGuard(doc, cmd, provenance) {
   return null;
 }
 
-// frontend/src/features/profile/document/types.ts
+// src/features/profile/document/types.ts
 var SPROFILE_SCHEMA_VERSION = "1.0.0";
 
-// frontend/src/features/profile/document/validator.ts
+// src/features/profile/document/validator.ts
 function isObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -6908,7 +7019,7 @@ function convertLegacyDemoV1(raw) {
   };
 }
 
-// frontend/src/features/profile/materials/catalog.ts
+// src/features/profile/materials/catalog.ts
 var MATERIALS = {
   n_sub: { id: "n_sub", name: "N\u207A Substrate", short: "N\u207A Sub", category: "semiconductor", corp: "#E2A44D", ieee: "#D99B38", cad: "#E8C589", mono: "#D1D5DB", hatch: "none", stroke: "#7A541C" },
   n_drift: { id: "n_drift", name: "N-Drift / Epi", short: "N-Drift", category: "semiconductor", corp: "#F6E7B4", ieee: "#F9F0C8", cad: "#FAF4DC", mono: "#F9FAFB", hatch: "none", stroke: "#9B8746" },
@@ -6930,7 +7041,7 @@ var MATERIALS = {
 };
 var MATERIAL_LIST = Object.values(MATERIALS);
 
-// frontend/src/features/profile/commands/aiSafety.ts
+// src/features/profile/commands/aiSafety.ts
 var lengths = /* @__PURE__ */ new Set(["x", "y", "w", "h", "tx", "ty", "x1", "y1", "x2", "y2", "radius", "oxideThick", "taper", "length", "originX", "originY", "entryW", "tipW"]);
 var materials = /* @__PURE__ */ new Set(["mat", "oxideMat", "fillMat", "lowerFillMat"]);
 var textFields = /* @__PURE__ */ new Set(["text", "label"]);
@@ -7036,7 +7147,7 @@ function validateAiResult(doc) {
   }
 }
 
-// frontend/src/features/profile/commands/wave2Handlers.ts
+// src/features/profile/commands/wave2Handlers.ts
 var LENGTH_UNITS = ["nm", "um"];
 function areUnitsCompatible(a, b) {
   if (a === b) return true;
@@ -7403,7 +7514,7 @@ function applyWave2Command(doc, cmd, provenance) {
   return null;
 }
 
-// frontend/src/features/profile/commands/bus.ts
+// src/features/profile/commands/bus.ts
 function applySingleCommand(doc, cmd, provenance) {
   const guardErr = checkAiCommandGuard(doc, cmd, provenance);
   if (guardErr) return guardErr;
@@ -7429,9 +7540,11 @@ function applySingleCommand(doc, cmd, provenance) {
     if (cmd.copyFromId && !src) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u8981\u8907\u88FD\u7684\u4F86\u6E90\u756B\u677F" };
     const newAbId = nextUid("ab");
     const newIds = [];
+    let semLines;
     if (src) {
       const srcNodes = src.nodeIds.map((nid) => doc.nodes[nid]).filter((n) => Boolean(n));
       const cloned = cloneSubgraph(srcNodes, doc.bindings);
+      semLines = cloneLines(src, cloned.idMap);
       for (const copy of cloned.nodes) {
         doc.nodes[copy.id] = copy;
         newIds.push(copy.id);
@@ -7447,7 +7560,9 @@ function applySingleCommand(doc, cmd, provenance) {
       scaleMode: cmd.scaleMode ?? src?.scaleMode ?? "schematic",
       calibration: src?.calibration ? deepClone(src.calibration) : void 0,
       referenceImage: src?.referenceImage ? deepClone(src.referenceImage) : void 0,
-      nodeIds: newIds
+      nodeIds: newIds,
+      semLines,
+      benchmark: src?.benchmark && deepClone(src.benchmark)
     });
     doc.activeArtboardId = newAbId;
     return { ok: true, createdIds: [newAbId] };
@@ -7472,26 +7587,8 @@ function applySingleCommand(doc, cmd, provenance) {
     return { ok: true, affectedIds: [removed.id] };
   }
   if (cmd.type === "doc.auto_tidy") return applyAutoTidy(doc, cmd.artboardId);
-  if (cmd.type === "artboard.set_reference") {
-    const target = getActiveArtboard(doc, cmd.artboardId);
-    target.referenceImage = cmd.reference ? deepClone(cmd.reference) : null;
-    return { ok: true, affectedIds: [target.id] };
-  }
-  if (cmd.type === "artboard.update_reference") {
-    const target = getActiveArtboard(doc, cmd.artboardId);
-    if (!target.referenceImage) return { ok: false, code: "NOT_FOUND", reason: "\u76EE\u524D\u756B\u677F\u6C92\u6709\u53C3\u8003\u5E95\u5716" };
-    target.referenceImage = { ...target.referenceImage, ...cmd.patch };
-    return { ok: true, affectedIds: [target.id] };
-  }
-  if (cmd.type === "artboard.calibrate_scale") {
-    const target = getActiveArtboard(doc, cmd.artboardId);
-    if (!Number.isFinite(cmd.pxPerUm) || cmd.pxPerUm <= 0) {
-      return { ok: false, code: "INVALID_NUMERIC", reason: "\u6821\u6B63\u6BD4\u4F8B\u5FC5\u9808\u70BA\u6B63\u6709\u9650\u6578\u503C" };
-    }
-    target.calibration = { pxPerUm: Number(cmd.pxPerUm.toFixed(4)), unit: cmd.unit };
-    target.scaleMode = cmd.scaleMode;
-    return { ok: true, affectedIds: [target.id] };
-  }
+  const refResult = applyReference(doc, cmd);
+  if (refResult) return refResult;
   if (cmd.type === "node.add") {
     if (cmd.artboardId && !doc.artboards.some((a) => a.id === cmd.artboardId)) {
       return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u6307\u5B9A\u756B\u677F ${cmd.artboardId}`, targetId: cmd.artboardId };
@@ -7869,7 +7966,7 @@ var ProfileCommandBus = class {
   }
 };
 
-// frontend/src/features/profile/commands/ai.ts
+// src/features/profile/commands/ai.ts
 function requireInput(ok, message) {
   if (!ok) throw new Error(message);
 }
@@ -8012,7 +8109,7 @@ function compileAi(doc, artboardId, selection, operations, module, onBlocked) {
   }
 }
 
-// frontend/src/features/profile/headless/schema.ts
+// src/features/profile/headless/schema.ts
 var COMMAND_SCHEMAS = [
   {
     type: "doc.rename",
@@ -8280,7 +8377,7 @@ var COMMAND_SCHEMAS = [
   }
 ];
 
-// frontend/src/features/profile/headless/cli.ts
+// src/features/profile/headless/cli.ts
 function readStdin() {
   return new Promise((resolve, reject) => {
     let data = "";

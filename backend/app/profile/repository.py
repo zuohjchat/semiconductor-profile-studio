@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from .module_visibility import verify_modules
+from .module_visibility import MODULE_VERSIONS, verify_modules
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS profile_projects (
@@ -343,6 +343,16 @@ class ProfileRepository:
                 (owner, drawing_id, request_id),
             ).fetchone()
             return dict(row) if row else None
+
+    def flow_reference(self, owner: str, module_id: str, version: int) -> dict:
+        with self._connect() as conn:
+            row = conn.execute(MODULE_VERSIONS + " AND m.id = :id",
+                               {"owner": owner, "version": version, "id": module_id}).fetchone()
+            if not row:
+                raise LookupError("module version unavailable")
+            return {"type": "module.insert", "mode": "pinned", "moduleId": module_id,
+                    "moduleName": row["name"], "versionNum": version, "x": 635, "y": 145,
+                    "nodes": json.loads(row["nodes_json"]), "bindings": json.loads(row["bindings_json"])}
 
     def verify_candidate_modules(self, owner: str, commands: list[dict]) -> None:
         if any(cmd.get("type") == "module.insert" for cmd in commands):

@@ -93,6 +93,8 @@ def run_check():
         commands = [
             ("治理回歸", ".", [sys.executable, "-m", "unittest", "discover", "-s", "scripts"],
              "檢查 scripts/test_guard.py 失敗案例與分析器依賴", None),
+            ("Headless", "frontend", ["node", "scripts/build-headless.mjs", "--check"],
+             "執行 node frontend/scripts/build-headless.mjs 並審查差異", None),
             ("TypeScript", "frontend", [npm, "run", "typecheck"], "依上方檔名行號核對型別與 API 契約", None),
             ("Vite", "frontend", [npm, "run", "bundle"], "依上方訊息核對元件、匯入和打包設定", None),
             ("API", "backend", ["uv", "run", "--locked", "python", "-m", "pytest", "-q", "--basetemp", basetemp],

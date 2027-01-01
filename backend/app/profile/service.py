@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from .core_runner import HeadlessCoreRunner
+from .flow import Flow, compile_flow
 from .repository import ProfileRepository
 from .rule import (
     ConflictError,
@@ -233,12 +234,23 @@ class ProfileService:
             _fingerprint_action="restore_revision", _fingerprint_extra={"revNum": rev_num},
         )
 
-    def submit_commands(self, owner: str, drawing_id: str, base_etag: str, commands: list[dict], request_id: str | None = None) -> dict:
+    def submit_flow(self, owner: str, drawing_id: str, base_etag: str, flow: Flow, request_id: str | None) -> dict:
+        commands = compile_flow(flow)
+        if "reference" in flow.groups and flow.pin:
+            commands.append(self.repo.flow_reference(owner, flow.pin.id, flow.pin.version))
+        return self.submit_commands(owner, drawing_id, base_etag, commands, request_id,
+                                    flow=flow.model_dump(exclude_none=True))
+
+    def submit_commands(self, owner: str, drawing_id: str, base_etag: str, commands: list[dict],
+                        request_id: str | None = None, *, flow: dict | None = None) -> dict:
         existing = self.repo.get_drawing(owner, drawing_id)
         if not existing:
             raise LookupError("drawing not found")
         self.repo.verify_candidate_modules(owner, commands)
-        req_hash = request_fingerprint("submit_commands", {"baseEtag": base_etag, "commands": commands}) if request_id else ""
+        payload = {"baseEtag": base_etag, "commands": commands}
+        if flow:
+            payload["flow"] = flow
+        req_hash = request_fingerprint("submit_commands", payload) if request_id else ""
         if request_id:
             dup = self.repo.find_candidate_by_request(owner, drawing_id, request_id)
             if dup:
@@ -261,6 +273,8 @@ class ProfileService:
                 payload=err,
                 status_code=422,
             )
+        if flow:
+            core_res["summary"]["flow"] = flow
         cand = {
             "id": new_id("cand"), "drawing_id": drawing_id, "owner": owner, "base_etag": base_etag,
             "request_id": clean_note(request_id, 80) or None, "request_hash": req_hash,
@@ -279,7 +293,8 @@ class ProfileService:
         return [
             {
                 "id": r["id"], "drawingId": r["drawing_id"], "baseEtag": r["base_etag"],
-                "summary": json.loads(r["summary_json"]), "status": r["status"], "createdAt": r["created_at"],
+                "summary": {k: v for k, v in json.loads(r["summary_json"]).items() if k != "flow"},
+                "status": r["status"], "createdAt": r["created_at"],
             }
             for r in rows
         ]

@@ -48,6 +48,46 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 
 從 `backend` 執行 `uv run --locked python -m pytest -q tests/test_ai_gateway.py`。測試以本機替身與 HTTP 模擬傳輸檢查輸入最小化、認證、斷線、逾時、範圍及來源下架，不需企業憑證。
 
+## Phase 3 Wave 2：SEM 成果授權、外部 Flow POC 與 Bundle 同步檢查
+
+### 受控 SEM 成果輸出（預設關閉）
+
+一般 SVG / PNG / PPTX 匯出及站台公版發布永遠排除參考底圖、SEM 量測線、Benchmark 與私有欄位。獨立 SEM 成果輸出（`POST /api/profile/export/sem/access` 與 `POST /api/profile/export/sem`，支援 PNG 與原生可編輯 DrawingML PPTX）預設關閉，僅當後端環境變數 `PROFILE_SEM_EXPORT_GRANTS` 明確以 JSON 對應 `owner -> [image_sha256, ...]` 且使用者具 `profile:read` 與 `profile:write` 權限時開放：
+
+```powershell
+# 範例：僅授權 local:editor 匯出合成切片 examples/sem/a.png（未列入之圖片預設拒絕）
+$env:FOUNDRY_AUTH = 'local'
+$env:FOUNDRY_DEMO = 'editor'
+$env:PROFILE_AI_MODE = 'stub'
+$env:PROFILE_DB_PATH = Join-Path $env:TEMP ("studio-wave2-" + [guid]::NewGuid() + ".db")
+$env:PROFILE_SEM_EXPORT_GRANTS = '{"local:editor":["5c2fec37716df834c95bd1c1d8d37de7924e82a5b7d3a5348b8ae85ccb2086f7"]}'
+python run.py start --port 8010
+```
+
+輸出端會以原始像素重建乾淨 RGB 影像（移除 EXIF／文字區塊／隱藏 Alpha），僅包含該張原圖底層與已確認正式量測線、箭頭與文字（不含設計向量、未採用候選與控制點）。若未設 `PROFILE_SEM_EXPORT_GRANTS`、影像雜湊不符、尺寸或校正不符，回傳 403 / 409。
+
+### 合成 SEM 基準與本機測試
+
+- 重新產生雙圖合成 SEM 切片與真值：`python examples/sem/generate.py`（操作步驟與合成誤差紀錄見 [examples/sem/readme_合成切片.md](../../examples/sem/readme_合成切片.md)）。
+- 前端演算法、多點規格對照與大圖文字 AI 投影測試：`Set-Location frontend; npm test -- --run`（涵蓋 `semEdges.test.ts`、`sem.test.ts`、`aiProjection.test.ts`）。
+- 後端大圖 AI、受控出版與外部 Flow 測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_sem_ai.py tests/test_sem_export.py tests/test_flow.py`。
+
+### 外部 Excel Flow 本機解析與候選備援
+
+- 本機顯式解析器（不對 API / MCP 開放任意路徑）：`uv run --directory backend python -m app.profile.flow_import docs/product/examples/sic-flow.xlsx`（或 `.csv`）。同時支援列向與轉置表格，拒絕公式、NaN、非正數與超過 16×16 的試驗表。
+- 無 MCP 環境時，可將 [sic-flow.json](examples/sic-flow.json) 貼入頂列「匯出 ▾ → 匯入外部 AI 候選 JSON…」，於 Ghost 列點選「Flow 來源與補值」核對六站來源儲存格、補齊槽寬／開口位置／回蝕終點後重建並採用。
+
+### Headless Core Bundle 同步檢查
+
+`python run.py check` 的 `Headless` 階段會執行 `node frontend/scripts/build-headless.mjs --check`，直接於記憶體重新打包並比對 `backend/app/profile/core/profile-core-cli.mjs`（不覆寫原檔）。若 TypeScript 核心更新但未重新建置，檢查會以非零碼失敗；請執行 `node frontend/scripts/build-headless.mjs` 後再重跑 `python run.py check`。
+
+### 仍待企業環境驗證事項
+
+- 真實企業 SEM 切片（低對比、多雜訊、非理想邊界、既有儀器標線干擾）的邊界偵測與人工修正成本。
+- 企業實務異質 Excel Process Flow、真實 Copilot CLI / 企業 MCP 代理身分與跨部門權限。
+- 企業實際 AI Gateway 協定、反向代理請求容量上限（413 邊界）與企業 OIDC 登入撤權。
+- Microsoft PowerPoint 實機開啟 SEM 可編輯 PPTX 之字型、箭頭與版面核對。
+
 ## 框架來源基準
 - **框架來源**：`zuohjchat/app-starter@db3ee89546ab5ea666efef5e7a03894418978742`
 - **初始化參數**：`--name "Profile Studio" --pages 剖面工作台 --layout top --theme slate --auth local`（不含清冊範例）

@@ -1,3 +1,4 @@
+import { semState } from './sem'
 import { computed, reactive, ref } from 'vue'
 import { ProfileCommandBus, deepClone, getActiveArtboard, nextUid } from '../commands/bus'
 import type { CommandResult, DispatchOptions, SemanticCommand } from '../commands/types'
@@ -215,6 +216,7 @@ export function createStudioStore() {
     traceCompareMode: 'overlay' as TraceCompareMode,
     splitRatio: 0.5,
     flashShowRef: false,
+    sem: semState(),
     calibratePoints: [] as Point2D[],
     commandPaletteOpen: false,
     contextMenu: { open: false, x: 0, y: 0, nodeId: null as string | null },
@@ -360,6 +362,10 @@ export function createStudioStore() {
   }
 
   function setTool(tool: StudioTool) {
+    if (tool !== 'calibrate') {
+      ui.calibratePoints = []
+      ui.sem = semState()
+    }
     ui.tool = tool
     if (TOOL_META[tool].create) {
       ui.libraryOpen = false

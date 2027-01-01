@@ -14,13 +14,13 @@ class HealthTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(health, "ROOT", Path(folder)), \
                 patch.object(health, "scan", side_effect=FileNotFoundError), \
                 patch.object(health, "review", return_value=(None, [])), \
-                patch.object(health, "execute", side_effect=[0, 2, 0, 0]), \
+                patch.object(health, "execute", side_effect=[0, 0, 2, 0, 0]), \
                 contextlib.redirect_stdout(io.StringIO()) as terminal:
             self.assertEqual(health.run_check(), 1)
             report = json.loads((Path(folder) / "health.json").read_text(encoding="utf8"))
             self.assertEqual(report["status"], "failed")
             self.assertEqual([s["status"] for s in report["stages"]],
-                             ["failed", "skipped", "passed", "failed", "passed", "passed"])
+                             ["failed", "skipped", "passed", "passed", "failed", "passed", "passed"])
             self.assertIn("TypeScript 失敗", terminal.getvalue())
             self.assertIn("API 通過", terminal.getvalue())
 

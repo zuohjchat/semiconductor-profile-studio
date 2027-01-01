@@ -265,6 +265,10 @@ export interface StructuralBinding {
 }
 
 export interface ReferenceImage {
+  imageId?: string
+  pixelWidth?: number
+  pixelHeight?: number
+  distorted?: boolean
   dataUrl: string
   name?: string
   x: number
@@ -284,7 +288,9 @@ export interface Artboard {
   width: number
   height: number
   scaleMode: ScaleMode
-  calibration?: { pxPerUm: number; unit: 'um' | 'nm' }
+  calibration?: import('./sem').Calibration
+  semLines?: import('./sem').Line[]
+  benchmark?: import('./sem').Benchmark
   referenceImage?: ReferenceImage | null
   styleOverrides?: ArtboardStyleOverrides
   nodeIds: string[]

@@ -361,12 +361,14 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
     }
   }
 
-  async function submitCandidate(commands: SemanticCommand[]): Promise<api.CandidateDetail | null> {
+  async function submitCandidate(commands: SemanticCommand[] | api.FlowDraft): Promise<api.CandidateDetail | null> {
     const { drawingId, workingEtag } = state
     if (!drawingId || !workingEtag) throw Error('請先將圖面歸檔至專案再匯入候選 JSON')
     const epoch = docEpoch
     const revision = workspaceRevision.value
-    const candidate = await api.submitCandidateCommands(drawingId, { baseEtag: workingEtag, commands })
+    const candidate = Array.isArray(commands)
+      ? await api.submitCandidateCommands(drawingId, { baseEtag: workingEtag, commands })
+      : await api.submitFlow(drawingId, workingEtag, commands)
     if (epoch !== docEpoch || revision !== workspaceRevision.value ||
         state.drawingId !== drawingId || candidate.drawingId !== drawingId) return null
     return candidate

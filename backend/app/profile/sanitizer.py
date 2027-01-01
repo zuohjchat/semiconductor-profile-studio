@@ -1,7 +1,6 @@
 """Whitelist-based sanitizer for publishing Profile Studio drawings to Site Public Gallery."""
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import re
@@ -15,7 +14,7 @@ SENSITIVE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 ALLOWED_ARTBOARD_KEYS = {
-    "id", "name", "subtitle", "width", "height", "scaleMode", "calibration", "styleOverrides", "nodeIds",
+    "id", "name", "subtitle", "width", "height", "scaleMode", "styleOverrides", "nodeIds",
 }
 ALLOWED_NODE_BASE_KEYS = {
     "id", "type", "name", "parentId", "visible", "locked", "roleTag", "specs",
@@ -39,6 +38,32 @@ ALLOWED_NODE_TYPE_KEYS: dict[str, set[str]] = {
 }
 
 
+def public_text(value: str) -> str:
+    if re.search(r"data\s*:|base64,|<image\b|<svg\b|[A-Za-z]:[\\/]|\\\\|/(home|Users)/", value, re.I):
+        return "[已移除來源]"
+    return value
+
+
+def _scalars(obj, keys):
+    return {k: obj[k] for k in keys if k in obj and isinstance(obj[k], (str, bool, int, float))}
+
+
+def _anchor(a):
+    clean = _scalars(a, ("x", "y", "smooth"))
+    for key in ("inHandle", "outHandle"):
+        if isinstance(a.get(key), dict):
+            clean[key] = _scalars(a[key], ("x", "y"))
+    return clean
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        return {public_text(k): _redact(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return public_text(value) if isinstance(value, str) else value
+
+
 def _scan_text_warnings(value: Any, location: str, warnings: list[dict[str, str]]) -> None:
     if isinstance(value, str):
         for label, pat in SENSITIVE_PATTERNS:
@@ -59,7 +84,7 @@ def _clean_specs(raw_specs: Any) -> dict[str, Any] | None:
     for k, sp in raw_specs.items():
         if not isinstance(sp, dict):
             continue
-        cleaned = {fld: sp[fld] for fld in ("nominal", "min", "max", "unit", "sharedVarId") if fld in sp and sp[fld] is not None}
+        cleaned = _scalars(sp, ("nominal", "min", "max", "unit", "sharedVarId"))
         if "unit" in cleaned:
             cleaned["provenance"] = {"source": "synthetic_template"}
             out[k] = cleaned
@@ -90,7 +115,13 @@ def _clean_artboards(
                 continue
             ab_node_ids.append(nid)
             kept_node_ids.add(nid)
-        clean_ab = {k: copy.deepcopy(ab[k]) for k in ALLOWED_ARTBOARD_KEYS if k in ab}
+        clean_ab = _scalars(ab, ALLOWED_ARTBOARD_KEYS)
+        if clean_ab.get("scaleMode") == "calibrated":
+            clean_ab["scaleMode"] = "schematic"
+        if isinstance(ab.get("styleOverrides"), dict):
+            clean_ab["styleOverrides"] = _scalars(ab["styleOverrides"], (
+                "fontFamily", "fontSize", "strokeWidth", "showLegend", "nonUniformHint",
+            ))
         clean_ab["nodeIds"] = ab_node_ids
         clean_artboards.append(clean_ab)
     return clean_artboards, kept_node_ids
@@ -105,18 +136,18 @@ def _clean_nodes(
         ntype = orig.get("type", "")
         if orig.get("moduleRef"):
             removed_items.append(f"私有模組引用連結：{orig.get('name', nid)}（已轉為獨立結構）")
-        if orig.get("provenance", {}).get("note"):
+        if isinstance(orig.get("provenance"), dict) and orig["provenance"].get("note"):
             removed_items.append(f"私人來源備註：{orig.get('name', nid)}")
         allowed_keys = ALLOWED_NODE_BASE_KEYS | ALLOWED_NODE_TYPE_KEYS.get(ntype, set())
-        cleaned = {k: copy.deepcopy(orig[k]) for k in allowed_keys if k in orig}
-        if "specs" in cleaned:
-            cs = _clean_specs(cleaned["specs"])
-            if cs:
-                cleaned["specs"] = cs
-            else:
-                cleaned.pop("specs", None)
+        cleaned = _scalars(orig, allowed_keys)
+        if cs := _clean_specs(orig.get("specs")):
+            cleaned["specs"] = cs
+        if ntype == "path":
+            cleaned["anchors"] = [_anchor(a) for a in orig.get("anchors", []) if isinstance(a, dict)]
+        if ntype == "trench" and isinstance(orig.get("removedFilmRegions"), list):
+            cleaned["removedFilmRegions"] = [r for r in orig["removedFilmRegions"] if r in ("left", "right", "bottom")]
         if ntype == "group":
-            cleaned["childIds"] = [c for c in cleaned.get("childIds", []) if c in kept_node_ids]
+            cleaned["childIds"] = [c for c in orig.get("childIds", []) if c in kept_node_ids]
         if ntype in ("callout", "dimension") and cleaned.get("targetNodeId") not in kept_node_ids:
             cleaned.pop("targetNodeId", None)
         if ntype == "branch" and cleaned.get("attachTrenchId") not in kept_node_ids:
@@ -153,7 +184,7 @@ def sanitize_for_public_publish(
         removed_items.append(f"個人未用元件庫（共 {len(raw_comps)} 個）")
     raw_bindings = doc.get("bindings") if isinstance(doc.get("bindings"), list) else []
     clean_bindings = [
-        copy.deepcopy(b) for b in raw_bindings
+        _scalars(b, ("id", "sourceId", "targetId", "edgeSegmentId", "offset", "constraint", "detached")) for b in raw_bindings
         if isinstance(b, dict) and b.get("sourceId") in kept_node_ids and b.get("targetId") in kept_node_ids
     ]
     sanitized: dict[str, Any] = {
@@ -170,8 +201,12 @@ def sanitize_for_public_publish(
         "provenance": {"source": "synthetic_template"},
     }
     if isinstance(doc.get("sharedSpecs"), dict) and doc["sharedSpecs"]:
-        sanitized["sharedSpecs"] = copy.deepcopy(doc["sharedSpecs"])
+        sanitized["sharedSpecs"] = {
+            k: _scalars(v, ("id", "name", "unit", "nominal", "min", "max"))
+            for k, v in doc["sharedSpecs"].items() if isinstance(v, dict)
+        }
     _scan_text_warnings(sanitized["name"], "文件名稱", review_warnings)
+    sanitized = _redact(sanitized)
     canonical = json.dumps(sanitized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return {
         "sanitizedDocument": sanitized,
@@ -185,3 +220,21 @@ def sanitize_for_public_publish(
             "warningCount": len(review_warnings),
         },
     }
+
+
+def public_module(version: dict) -> dict:
+    """Apply the same node and binding rules before persisting or indexing site modules."""
+    nodes = {n["id"]: n for n in version["nodes"] if isinstance(n.get("id"), str)}
+    doc = sanitize_for_public_publish({
+        "artboards": [{"id": "module", "nodeIds": list(nodes)}],
+        "nodes": nodes, "bindings": version["bindings"],
+    })["sanitizedDocument"]
+    schema = {
+        k: _scalars(v, ("name", "type", "min", "max", "unit", "default", "step", "label", "nominal"))
+        for k, v in version["paramsSchema"].items() if isinstance(v, dict)
+    }
+    return _redact({
+        **version, "nodes": [doc["nodes"][k] for k in doc["artboards"][0]["nodeIds"]],
+        "bindings": doc["bindings"], "thumbnailSvg": "", "paramsSchema": schema,
+        "defaults": _scalars(version["defaults"], version["defaults"]),
+    })

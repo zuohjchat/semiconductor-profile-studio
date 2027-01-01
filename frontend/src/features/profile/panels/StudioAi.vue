@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { revision } from '../../../shared/workspace'
 import * as api from '../api'
 import { compileAi } from '../commands/ai'
+import { aiProjection } from '../state/aiProjection'
 import { deepClone, getNodeBounds } from '../commands/bus'
 import { contentKey, replay, resolveEnabled, type ReviewGroup } from '../state/aiReplay'
 import type { StudioStore } from '../state/studioStore'
@@ -10,7 +11,7 @@ import type { CloudWorkspace } from '../state/useCloudWorkspace'
 import StudioAiReview from './StudioAiReview.vue'
 import StudioAiSearch, { type SemanticCardItem as Card } from './StudioAiSearch.vue'
 
-interface Answer { requestId: string; operations: unknown; clarification?: string }
+interface Answer { requestId: string; operations: unknown; clarification?: string; images: unknown }
 
 const props = defineProps<{
   store: StudioStore
@@ -138,7 +139,8 @@ const anchorStyle = computed(() => {
 function snapshot() {
   return {
     requestId: 'studio-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join(''),
-    document: deepClone(store.doc.value),
+    original: deepClone(store.doc.value),
+    saved: !local.value,
     boardId: store.activeArtboard.value.id,
     selectedIds: [...store.ui.selectedIds],
     prompt: prompt.value.trim(),
@@ -266,7 +268,7 @@ function rebuild(ids: string[]) {
   phase.value = 'review'
   if (!enabled.length) { message.value = '請選擇可採用的項目'; return }
   try {
-    const next = replay(base.document, groups.value, enabled, base.requestId)
+    const next = replay(base.original, groups.value, enabled, base.requestId)
     checked.value = next.enabled
     preview.value = next
     emit('loaded', {
@@ -285,16 +287,19 @@ async function generate() {
   const body = base = snapshot()
   phase.value = 'waiting'
   try {
-    const data = await api.callJson<Answer>('/api/profile/ai-draft', { method: 'POST', write: true, body, aiSignal: request.signal })
+    const { original, ...scope } = body
+    const wire = { ...scope, ...await aiProjection(original) }
     if (base !== body) return
-    if (data.requestId !== body.requestId) throw Error('回應識別不符')
+    const data = await api.callJson<Answer>('/api/profile/ai-draft', { method: 'POST', write: true, body: wire, aiSignal: request.signal })
+    if (base !== body) return
+    if (data.requestId !== body.requestId || contentKey(data.images) !== contentKey(wire.images)) throw Error('回應識別或底圖來源不符')
     if (data.clarification) { message.value = data.clarification; phase.value = 'clarify'; nextTick(() => input.value?.focus()); return }
     const card = source.value
     const version = card && (await api.callJson<{ source: api.ModuleVersionItem }>(sourceUrl(card))).source
     if (base !== body) return
     let blockedMsg = ''
     groups.value = compileAi(
-      body.document, body.boardId, body.selectedIds, data.operations,
+      body.original, body.boardId, body.selectedIds, data.operations,
       card && version ? { type: 'module.insert', moduleId: card.id, moduleName: card.name, versionNum: card.version, mode: 'pinned', nodes: version.nodes, bindings: version.bindings, x: 160, y: 120 } : undefined,
       (reason) => { blockedMsg = reason },
     )
@@ -308,14 +313,18 @@ async function apply() {
   const seen = preview.value
   if (!body || !seen || busy.value || external.value || state.saveStatus === 'saving' || state.candidateApplying) return
   phase.value = 'applying'
-  const saved = !local.value
   try {
-    const ack = await api.callJson<Answer>('/api/profile/ai-draft/check', { method: 'POST', write: true, body })
+    const { original, ...scope } = body
+    const wire = { ...scope, ...await aiProjection(original) }
+    if (base !== body) return
+    const ack = await api.callJson<Answer>('/api/profile/ai-draft/check', { method: 'POST', write: true, body: wire })
     if (base !== body) return
     if (ack.requestId !== body.requestId || (state.saveStatus as string) === 'saving') throw Error('請重新確認基準')
-    const next = replay(body.document, groups.value, checked.value, body.requestId)
+    if (contentKey(ack.images) !== contentKey(wire.images) || body.saved !== !local.value ||
+      contentKey(original) !== contentKey(store.doc.value)) throw Error('底圖或圖稿已更新，請重新產生')
+    const next = replay(original, groups.value, checked.value, body.requestId)
     if (contentKey(next.document) !== contentKey(seen.document)) throw Error('結果與預覽不符')
-    if (saved && body.drawingId && body.baseEtag) {
+    if (body.saved && body.drawingId && body.baseEtag) {
       const candidate = await api.submitCandidateCommands(body.drawingId, { requestId: body.requestId, baseEtag: body.baseEtag, commands: next.commands })
       if (base !== body || contentKey(candidate.document) !== contentKey(seen.document)) {
         if (candidate.status === 'pending' && !candidate.id.startsWith('studio-')) await api.discardCandidateOnServer(candidate.drawingId, candidate.id)

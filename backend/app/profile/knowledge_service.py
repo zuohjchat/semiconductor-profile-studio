@@ -18,11 +18,21 @@ from .rule import (
     summarize_document,
     utc_now,
 )
-from .sanitizer import sanitize_for_public_publish
+from .sanitizer import public_module, public_text, sanitize_for_public_publish
 from .service import ProfileService
 
 
+def _public_metadata(row):
+    if row["scope"] == "site":
+        for key in ("name", "description", "tech_tag", "category"):
+            if key in row:
+                row[key] = public_text(row[key])
+        row["thumbnail_svg"] = ""
+    return row
+
+
 def _format_template(row: dict[str, Any], include_doc: bool = False) -> dict[str, Any]:
+    row = _public_metadata(row.copy())
     out = {
         "id": row["id"],
         "scope": row["scope"],
@@ -38,10 +48,13 @@ def _format_template(row: dict[str, Any], include_doc: bool = False) -> dict[str
     }
     if include_doc and "snapshot_json" in row:
         out["document"] = json.loads(row["snapshot_json"])
+        if row["scope"] == "site":
+            out["document"] = sanitize_for_public_publish(out["document"])["sanitizedDocument"]
     return out
 
 
 def _format_module(row: dict[str, Any], versions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    row = _public_metadata(row.copy())
     out = {
         "id": row["id"],
         "scope": row["scope"],
@@ -68,7 +81,23 @@ def _format_module(row: dict[str, Any], versions: list[dict[str, Any]] | None = 
             }
             for v in versions
         ]
+        if row["scope"] == "site":
+            out["versions"] = [public_module(v) for v in out["versions"]]
     return out
+
+
+def _site_version(ver):
+    clean = public_module({
+        "nodes": json.loads(ver["nodes_json"]), "bindings": json.loads(ver["bindings_json"]),
+        "paramsSchema": json.loads(ver["params_schema_json"]), "defaults": json.loads(ver["defaults_json"]),
+    })
+    if not clean["nodes"]:
+        raise CoreExecutionError("站台模組至少需包含一個可見且有 ID 的物件", status_code=422)
+    return {**ver, "nodes_json": safe_json_dumps(clean["nodes"]),
+            "bindings_json": safe_json_dumps(clean["bindings"]),
+            "params_schema_json": safe_json_dumps(clean["paramsSchema"]),
+            "defaults_json": safe_json_dumps(clean["defaults"]),
+            "thumbnail_svg": "", "note": public_text(ver["note"])}
 
 
 class KnowledgeService:
@@ -147,22 +176,23 @@ class KnowledgeService:
             "tech_tag": clean_note(tech_tag, 60),
             "category": clean_note(category, 40) or "general",
             "snapshot_json": safe_json_dumps(final_doc),
-            "thumbnail_svg": clean_thumbnail(thumbnail_svg),
-            "source_drawing_id": drawing_id if scope == "personal" else drawing_id,
+            "thumbnail_svg": clean_thumbnail(thumbnail_svg) if scope == "personal" else "",
+            "source_drawing_id": drawing_id if scope == "personal" else None,
             "source_rev_num": source_rev_num,
             "node_count": node_count,
             "artboard_count": ab_count,
             "created_at": now,
             "updated_at": now,
         }
-        self.repo.insert_template(row)
+        self.repo.insert_template(_public_metadata(row))
         return _format_template(row, include_doc=True)
 
     def clone_template(self, owner: str, template_id: str, project_id: str | None = None, name: str | None = None) -> dict:
         row = self.repo.get_template(owner, template_id)
         if not row:
             raise LookupError("template not found")
-        cloned_doc = json.loads(row["snapshot_json"])
+        row = _public_metadata(row)
+        cloned_doc = _format_template(row, include_doc=True)["document"]
         cloned_doc["id"] = new_id("doc")
         cloned_doc["name"] = clean_name(name or f"{row['name']}_Copy", row["name"])
         cloned_doc["updatedAt"] = utc_now()
@@ -211,9 +241,9 @@ class KnowledgeService:
             "defaults_json": safe_json_dumps(defaults or {}),
             "nodes_json": safe_json_dumps(nodes),
             "bindings_json": safe_json_dumps(bindings or []),
-            "thumbnail_svg": clean_thumbnail(thumbnail_svg), "created_at": now,
+            "thumbnail_svg": clean_thumbnail(thumbnail_svg) if scope != "site" else "", "created_at": now,
         }
-        self.repo.create_module(mod, ver)
+        self.repo.create_module(_public_metadata(mod), _site_version(ver) if scope == "site" else ver)
         return self.get_module(owner, mod_id)
 
     def add_module_version(
@@ -222,6 +252,10 @@ class KnowledgeService:
     ) -> dict:
         if not nodes:
             raise CoreExecutionError("模組新版本至少需包含 1 個物件", code="EMPTY_MODULE", status_code=422)
+        mod = self.repo.get_module(owner, module_id)
+        if not mod or mod["owner"] != owner:
+            raise LookupError("module not found")
+        site = mod["scope"] == "site"
         now = utc_now()
         ver = {
             "id": new_id("mver"), "module_id": module_id, "owner": owner, "ver_num": 0,
@@ -230,9 +264,9 @@ class KnowledgeService:
             "defaults_json": safe_json_dumps(defaults or {}),
             "nodes_json": safe_json_dumps(nodes),
             "bindings_json": safe_json_dumps(bindings or []),
-            "thumbnail_svg": clean_thumbnail(thumbnail_svg), "created_at": now,
+            "thumbnail_svg": "" if site else clean_thumbnail(thumbnail_svg), "created_at": now,
         }
-        added = self.repo.add_module_version(owner, module_id, ver, now)
+        added = self.repo.add_module_version(owner, module_id, _site_version(ver) if site else ver, now)
         if not added:
             raise LookupError("module not found")
         return self.get_module(owner, module_id)

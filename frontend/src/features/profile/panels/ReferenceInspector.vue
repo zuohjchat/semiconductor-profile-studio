@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import SemPanel from './SemPanel.vue'
+import SemExport from './SemExport.vue'
+import { loadReference } from '../state/sem'
+import { transform, type Pair } from '../document/sem'
 import { computed, ref } from 'vue'
 import type { ScaleMode } from '../document/types'
 import type { StudioStore } from '../state/studioStore'
@@ -29,28 +33,7 @@ function onAutoTidy() {
 function onUploadReference(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
-  const reader = new FileReader()
-  reader.onload = () => {
-    if (typeof reader.result !== 'string') return
-    const ab = props.store.activeArtboard.value
-    props.store.dispatch({
-      type: 'artboard.set_reference',
-      reference: {
-        dataUrl: reader.result,
-        name: file.name,
-        x: 40,
-        y: 40,
-        w: ab.width - 80,
-        h: ab.height - 80,
-        opacity: 0.45,
-        rotation: 0,
-        locked: false,
-        visible: true,
-      },
-    })
-    props.store.showToast(`已載入參考底圖：${file.name}（匯出時將自動剝離）`)
-  }
-  reader.readAsDataURL(file)
+  loadReference(props.store,file)
   ;(e.target as HTMLInputElement).value = ''
 }
 
@@ -65,6 +48,7 @@ function removeReference() {
 
 function startTwoPointCalibrate() {
   props.store.ui.calibratePoints = []
+  props.store.setTool('select')
   props.store.setTool('calibrate')
   props.store.showToast('請在畫布上依序點擊兩個已知距離端點進行比例校正')
 }
@@ -77,6 +61,8 @@ function applyCalibration() {
   const pxPerUm = pxDist / um
   const res = props.store.dispatch({
     type: 'artboard.calibrate_scale',
+    points: refImg.value?.imageId ? pts.map(transform(refImg.value).source) as Pair : undefined,
+    length: calibDist.value,
     pxPerUm,
     unit: calibUnit.value,
     scaleMode: calibTargetMode.value,
@@ -101,7 +87,7 @@ function applyCalibration() {
       </select>
     </div>
     <div v-if="store.activeArtboard.value.calibration" class="calib-badge">
-      已校正：{{ store.activeArtboard.value.calibration.pxPerUm.toFixed(1) }} px / μm
+      畫板比例：{{ store.activeArtboard.value.calibration.pxPerUm.toFixed(1) }} px / μm
     </div>
     <button type="button" class="soft-btn accent-soft" @click="onAutoTidy">✨ 一鍵整理圖面 (Auto-Tidy)</button>
     <label class="chk-row"><input v-model="store.ui.xray" type="checkbox" /> 薄層透視強化 (X)</label>
@@ -148,7 +134,7 @@ function applyCalibration() {
       </div>
     </template>
 
-    <div v-if="store.ui.calibratePoints.length === 2" class="calib-box">
+    <div v-if="store.ui.sem.mode === 'calibrate' && store.ui.calibratePoints.length === 2" class="calib-box">
       <div class="sec-title">輸入兩點實際距離</div>
       <div class="num-grid">
         <label class="num-box"><span>距離</span><input v-model.number="calibDist" type="number" step="0.1" min="0.01" /></label>
@@ -161,8 +147,14 @@ function applyCalibration() {
         <option value="calibrated">切換為 calibrated (等比例)</option>
         <option value="engineering_schematic">切換為 engineering_schematic</option>
       </select>
+      <p v-if="refImg?.imageId" class="muted-note">按下後將依新比例重算本圖 {{ store.activeArtboard.value.semLines?.filter(l=>l.imageId===refImg?.imageId).length ?? 0 }} 筆，原值留存。</p>
       <button type="button" class="soft-btn accent-soft" @click="applyCalibration">套用比例校正</button>
     </div>
+    <template v-if="refImg?.imageId">
+      <SemPanel :store="store" />
+      <SemExport :store="store" />
+    </template>
+    <p v-else-if="refImg" class="muted-note">舊底圖缺來源尺寸，請重新載入後校正。</p>
   </section>
 
   <section class="sec">

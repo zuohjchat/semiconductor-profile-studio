@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadReference } from './state/sem'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { protect } from '../../shared/workspace'
 import * as apiW2 from './apiWave2'
@@ -221,28 +222,7 @@ function onGlobalPaste(e: ClipboardEvent) {
     if (item.type.startsWith('image/')) {
       const file = item.getAsFile()
       if (!file) continue
-      const reader = new FileReader()
-      reader.onload = () => {
-        if (typeof reader.result !== 'string') return
-        const ab = store.activeArtboard.value
-        store.dispatch({
-          type: 'artboard.set_reference',
-          reference: {
-            dataUrl: reader.result,
-            name: 'Clipboard_Screenshot.png',
-            x: 40,
-            y: 40,
-            w: ab.width - 80,
-            h: ab.height - 80,
-            opacity: 0.45,
-            rotation: 0,
-            locked: false,
-            visible: true,
-          },
-        })
-        store.showToast('已貼上剪貼簿截圖作為參考底圖（可切換捲簾或按 \\ 鍵閃切比對）')
-      }
-      reader.readAsDataURL(file)
+      loadReference(store,file)
       e.preventDefault()
       break
     }

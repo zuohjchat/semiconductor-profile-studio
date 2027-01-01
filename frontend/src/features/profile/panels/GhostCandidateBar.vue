@@ -5,6 +5,7 @@ import type { StudioStore } from '../state/studioStore'
 import type { CloudWorkspace } from '../state/useCloudWorkspace'
 
 import StudioAi from './StudioAi.vue'
+import FlowReview from './FlowReview.vue'
 const ai = ref<InstanceType<typeof StudioAi>>()
 const props = defineProps<{
   store: StudioStore
@@ -22,6 +23,30 @@ const emit = defineEmits<{
 const busy = ref(false)
 const jsonModalOpen = ref(false)
 const jsonDraft = ref('')
+const reviewing = ref('')
+const flow = computed(() => props.candidate?.summary?.flow)
+
+async function reviseFlow(next: apiW2.FlowDraft) {
+  const prior = props.candidate
+  if (!prior || isStale.value || busy.value) return
+  busy.value = true
+  try {
+    const candidate = await props.cloud.submitCandidate(next)
+    if (!candidate || props.candidate?.id !== prior.id || isStale.value) return
+    reviewing.value = ''
+    emit('loaded', candidate)
+    emit('update:showGhost', true)
+    try {
+      await apiW2.discardCandidateOnServer(prior.drawingId, prior.id)
+    } catch {
+      props.store.showToast('新候選已建立，舊候選清除狀態待核對', 'warn')
+    }
+  } catch (err) {
+    props.store.showToast(err instanceof Error ? err.message : '請核對補值與模組授權', 'error')
+  } finally {
+    busy.value = false
+  }
+}
 
 const isStale = computed(() => {
   if (!props.candidate) return false
@@ -66,14 +91,17 @@ async function onDiscard() {
 }
 
 async function onImportJsonCandidate() {
+  if (busy.value || props.candidate) return
+  busy.value = true
   try {
     const parsed = JSON.parse(jsonDraft.value)
     const commands = Array.isArray(parsed) ? parsed : parsed.commands
-    if (!Array.isArray(commands) || !commands.length) {
+    if (parsed.flow && commands) throw Error('請分別提交 Flow 與一般命令')
+    if (!parsed.flow && (!Array.isArray(commands) || !commands.length)) {
       props.store.showToast('JSON 需包含非空 commands 陣列', 'error')
       return
     }
-    const candidate = await props.cloud.submitCandidate(commands)
+    const candidate = await props.cloud.submitCandidate(parsed.flow ? { ...parsed.flow, suppliedBy: 'agent' } : commands)
     if (!candidate || props.candidate) return
     emit('loaded', candidate)
     emit('update:showGhost', true)
@@ -82,6 +110,8 @@ async function onImportJsonCandidate() {
     props.store.showToast('已驗證並載入 JSON 候選 Ghost 預覽')
   } catch (err) {
     props.store.showToast(err instanceof Error ? err.message : 'JSON 候選驗證失敗', 'error')
+  } finally {
+    busy.value = false
   }
 }
 
@@ -97,8 +127,9 @@ defineExpose({
 <template>
   <StudioAi ref="ai" :store="store" :cloud="cloud" :candidate="candidate" :show-ghost="showGhost"
     @loaded="emit('loaded', $event)" @preview="emit('update:showGhost', $event)" @focus-node="emit('focusNode', $event)" />
-  <div v-if="candidate && !candidate.id.startsWith('studio-')" class="ghost-bar" title="外部候選缺少可驗證的依賴群組，須一起採用"  role="region" aria-label="AI 候選審查列">
+  <div v-if="candidate && !candidate.id.startsWith('studio-')" class="ghost-bar" :title="flow ? '先重建所選群組再採用' : '外部候選缺少可驗證的依賴群組，須一起採用'" role="region" aria-label="AI 候選審查列">
     <span class="gb-badge">✦ AI 候選</span>
+    <button v-if="flow" class="gb-btn" type="button" @click="reviewing = candidate.id">Flow 來源與補值</button>
     <span class="gb-stat">+{{ diffStats.added }} 新增 · ~{{ diffStats.modified }} 修改</span>
     <span v-if="isStale" class="gb-stale" title="目前圖面已有更新，禁止直接覆蓋">⚠ 基準已過期</span>
     <button
@@ -117,13 +148,15 @@ defineExpose({
   </div>
 
   <Teleport to="body">
+    <FlowReview v-if="flow && reviewing === candidate?.id" :flow="flow" :busy="busy" :stale="isStale"
+      @close="reviewing = ''" @preview="reviseFlow" @locate="reviewing = ''; emit('focusNode', $event)" />
     <div v-if="jsonModalOpen" class="jm-backdrop" @click="jsonModalOpen = false">
       <div class="jm-card" role="dialog" aria-label="匯入候選 JSON" @click.stop>
         <div class="jm-hdr">
           <strong>匯入外部 AI 候選 JSON（無 MCP 環境備援）</strong>
           <button type="button" class="gb-btn" @click="jsonModalOpen = false">✕</button>
         </div>
-        <p class="jm-hint">貼上符合 SemanticCommand[] Schema 的 JSON，系統將經由共用核心驗證並以 Ghost 預覽，絕不直接覆寫原圖。</p>
+        <p class="jm-hint">貼上 commands 或 SiC Flow JSON。先歸檔圖面，再以 Ghost 核對來源、補值與選擇群組。</p>
         <textarea v-model="jsonDraft" rows="8" placeholder='{"commands": [{"type": "node.add", "node": {...}}]}' />
         <div class="jm-act">
           <button type="button" class="gb-btn" @click="jsonModalOpen = false">取消</button>

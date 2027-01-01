@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import identity
+from .flow import Flow
 from .rule import ConflictError, CoreExecutionError
 from .service import ProfileService
 
@@ -49,6 +50,12 @@ class SubmitCommandsPayload(BaseModel):
     requestId: str | None = Field(default=None, max_length=80)
 
 
+class SubmitFlowPayload(BaseModel):
+    baseEtag: str = Field(min_length=1, max_length=64)
+    flow: Flow
+    requestId: str | None = Field(default=None, max_length=80)
+
+
 class ApplyCandidatePayload(BaseModel):
     expectedEtag: str = Field(min_length=1, max_length=64)
 
@@ -69,11 +76,7 @@ def _wrap_errors(fn):
         return JSONResponse({"detail": exc.detail, "code": exc.code, "error": exc.payload}, status_code=exc.status_code)
 
 
-def build_router(service: ProfileService) -> APIRouter:
-    router = APIRouter(prefix="/api/profile", tags=["profile"])
-    read_guard = [Depends(identity.require("profile:read"))]
-    write_guard = [Depends(identity.require("profile:write"))]
-
+def _register_project_routes(router: APIRouter, service: ProfileService, read_guard: list, write_guard: list) -> None:
     @router.get("/schema/commands", dependencies=read_guard)
     def get_schema():
         return _wrap_errors(service.get_command_schema)
@@ -94,6 +97,49 @@ def build_router(service: ProfileService) -> APIRouter:
     def delete_project(request: Request, project_id: str):
         service.delete_project(_owner(request), project_id)
         return {"ok": True}
+
+
+def _register_candidate_routes(router: APIRouter, service: ProfileService, read_guard: list, write_guard: list) -> None:
+    @router.post("/drawings/{drawing_id}/commands", dependencies=write_guard, status_code=201)
+    def submit_commands(request: Request, drawing_id: str, body: SubmitCommandsPayload):
+        return _wrap_errors(lambda: service.submit_commands(
+            _owner(request), drawing_id, body.baseEtag, body.commands, body.requestId,
+        ))
+
+    @router.post("/drawings/{drawing_id}/flow", dependencies=read_guard + write_guard, status_code=201)
+    def submit_flow(request: Request, drawing_id: str, body: SubmitFlowPayload):
+        return _wrap_errors(lambda: service.submit_flow(
+            _owner(request), drawing_id, body.baseEtag, body.flow, body.requestId,
+        ))
+
+    @router.get("/drawings/{drawing_id}/candidates", dependencies=read_guard)
+    def list_candidates(request: Request, drawing_id: str):
+        return {"items": service.list_candidates(_owner(request), drawing_id)}
+
+    @router.get("/drawings/{drawing_id}/candidates/{candidate_id}", dependencies=read_guard)
+    def get_candidate(request: Request, drawing_id: str, candidate_id: str):
+        return service.get_candidate(_owner(request), drawing_id, candidate_id)
+
+    @router.post("/drawings/{drawing_id}/candidates/{candidate_id}/apply", dependencies=write_guard)
+    def apply_candidate(request: Request, drawing_id: str, candidate_id: str, body: ApplyCandidatePayload):
+        return _wrap_errors(lambda: service.apply_candidate(
+            _owner(request), drawing_id, candidate_id, body.expectedEtag,
+        ))
+
+    @router.delete("/drawings/{drawing_id}/candidates/{candidate_id}", dependencies=write_guard)
+    def discard_candidate(request: Request, drawing_id: str, candidate_id: str):
+        def discard():
+            service.discard_candidate(_owner(request), drawing_id, candidate_id)
+            return {"ok": True}
+
+        return _wrap_errors(discard)
+
+
+def build_router(service: ProfileService) -> APIRouter:
+    router = APIRouter(prefix="/api/profile", tags=["profile"])
+    read_guard = [Depends(identity.require("profile:read"))]
+    write_guard = [Depends(identity.require("profile:write"))]
+    _register_project_routes(router, service, read_guard, write_guard)
 
     @router.get("/drawings", dependencies=read_guard)
     def list_drawings(request: Request, project_id: str | None = Query(default=None), q: str = Query(default="")):
@@ -140,32 +186,5 @@ def build_router(service: ProfileService) -> APIRouter:
             _owner(request), drawing_id, rev_num, body.expectedEtag, body.note, body.requestId,
         ))
 
-    @router.post("/drawings/{drawing_id}/commands", dependencies=write_guard, status_code=201)
-    def submit_commands(request: Request, drawing_id: str, body: SubmitCommandsPayload):
-        return _wrap_errors(lambda: service.submit_commands(
-            _owner(request), drawing_id, body.baseEtag, body.commands, body.requestId,
-        ))
-
-    @router.get("/drawings/{drawing_id}/candidates", dependencies=read_guard)
-    def list_candidates(request: Request, drawing_id: str):
-        return {"items": service.list_candidates(_owner(request), drawing_id)}
-
-    @router.get("/drawings/{drawing_id}/candidates/{candidate_id}", dependencies=read_guard)
-    def get_candidate(request: Request, drawing_id: str, candidate_id: str):
-        return service.get_candidate(_owner(request), drawing_id, candidate_id)
-
-    @router.post("/drawings/{drawing_id}/candidates/{candidate_id}/apply", dependencies=write_guard)
-    def apply_candidate(request: Request, drawing_id: str, candidate_id: str, body: ApplyCandidatePayload):
-        return _wrap_errors(lambda: service.apply_candidate(
-            _owner(request), drawing_id, candidate_id, body.expectedEtag,
-        ))
-
-    @router.delete("/drawings/{drawing_id}/candidates/{candidate_id}", dependencies=write_guard)
-    def discard_candidate(request: Request, drawing_id: str, candidate_id: str):
-        def discard():
-            service.discard_candidate(_owner(request), drawing_id, candidate_id)
-            return {"ok": True}
-
-        return _wrap_errors(discard)
-
+    _register_candidate_routes(router, service, read_guard, write_guard)
     return router

@@ -1,0 +1,61 @@
+{
+  "flow": {
+    "rows": [
+      {
+        "station": "010",
+        "operation": "EPI",
+        "text": "EPI 10 μm",
+        "sheet": "SiC",
+        "cells": "B1:B5",
+        "value": 10.0,
+        "unit": "μm"
+      },
+      {
+        "station": "020",
+        "operation": "Active Photo",
+        "text": "Active Photo Mask A",
+        "sheet": "SiC",
+        "cells": "C1:C5"
+      },
+      {
+        "station": "030",
+        "operation": "Gate Trench ET",
+        "text": "Gate Trench ET depth 1.5 μm",
+        "sheet": "SiC",
+        "cells": "D1:D5",
+        "value": 1.5,
+        "unit": "μm"
+      },
+      {
+        "station": "040",
+        "operation": "GOX",
+        "text": "GOX 50 nm",
+        "sheet": "SiC",
+        "cells": "E1:E5",
+        "value": 50.0,
+        "unit": "nm"
+      },
+      {
+        "station": "050",
+        "operation": "Poly Dep",
+        "text": "Poly Dep 0.8 μm",
+        "sheet": "SiC",
+        "cells": "F1:F5",
+        "value": 0.8,
+        "unit": "μm"
+      },
+      {
+        "station": "060",
+        "operation": "Etch Back",
+        "text": "Etch Back",
+        "sheet": "SiC",
+        "cells": "G1:G5"
+      }
+    ],
+    "groups": [
+      "epi",
+      "poly"
+    ],
+    "suppliedBy": "agent"
+  }
+}

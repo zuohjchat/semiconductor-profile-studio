@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import * as apiW2 from '../apiWave2'
 import { formatSpecLabel } from '../commands/wave2Handlers'
+import { specMeasurements } from '../document/sem'
 import type { EngineeringSpec, ProfileNode, SpecUnit } from '../document/types'
 import type { StudioStore } from '../state/studioStore'
 
@@ -29,6 +30,11 @@ const currentSpec = computed<EngineeringSpec | null>(() => {
   if (!primaryParamKey.value) return null
   return props.node.specs?.[primaryParamKey.value] ?? null
 })
+const linkedMeasurements = computed(() =>
+  primaryParamKey.value && currentSpec.value
+    ? specMeasurements(props.store.activeArtboard.value, props.node.id, primaryParamKey.value, currentSpec.value)
+    : [],
+)
 
 const nomDraft = ref('')
 const minDraft = ref('')
@@ -244,6 +250,25 @@ function applyUpgrade() {
       <input v-model="newSharedName" placeholder="共用變數名稱（如 t_ox）" @keydown.enter="createSharedFromCurrent" />
       <button type="button" class="s-btn primary" @click="createSharedFromCurrent">建立</button>
     </div>
+
+    <details v-if="linkedMeasurements.length" class="meas-box" open>
+      <summary>實測對照（{{ linkedMeasurements.length }} 處 · 不覆寫設計值）</summary>
+      <div
+        v-for="m in linkedMeasurements"
+        :key="m.id"
+        class="meas-row"
+        :class="{ focus: store.ui.sem.focus === m.id }"
+        @click="m.source === 'sem' && (store.ui.sem.focus = m.id)"
+      >
+        <span>{{ m.label }}{{ m.source === 'legacy' ? ' (舊檔)' : '' }} · {{ m.rawText }}</span>
+        <span v-if="m.diff" class="meas-diff">
+          <template v-if="m.diff.delta !== undefined">Δ {{ m.diff.delta > 0 ? '+' : '' }}{{ m.diff.delta.toFixed(2) }} nm</template>
+          <template v-if="m.diff.above"> · 超上限 {{ m.diff.above.toFixed(2) }}</template>
+          <template v-if="m.diff.below"> · 低於下限 {{ m.diff.below.toFixed(2) }}</template>
+        </span>
+        <span v-else class="meas-warn">{{ m.stale ? '舊校正/換圖待核對' : !m.matched ? '位置待核對' : '僅定性' }}</span>
+      </div>
+    </details>
   </section>
 
   <section v-if="node.moduleRef" class="spec-sec mod-sec">
@@ -300,4 +325,10 @@ function applyUpgrade() {
 .up-title { font-weight: 700; }
 .up-err { color: #dc2626; }
 .up-ch { color: var(--muted); }
+.meas-box { font-size: 10.5px; padding: 5px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg); }
+.meas-box summary { cursor: pointer; font-weight: 600; color: var(--fg); }
+.meas-row { display: flex; flex-direction: column; gap: 1px; padding: 3px 4px; border-radius: 4px; margin-top: 3px; cursor: pointer; }
+.meas-row.focus { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.meas-diff { font-family: var(--font-mono); color: var(--accent); }
+.meas-warn { color: var(--muted); }
 </style>

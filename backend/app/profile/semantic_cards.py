@@ -38,8 +38,8 @@ def _assets(conn, owner, kind, asset_id=None, version=None):
             source = json.loads(row["working_json"])
             number = row["current_rev_num"]
         else:
-            info = _format_template(row)
-            source = json.loads(row["snapshot_json"])
+            info = _format_template(row, include_doc=True)
+            source = info.pop("document")
             number = row["source_rev_num"] or 1
         yield info, source, number
 

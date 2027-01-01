@@ -15,6 +15,8 @@ export type BooleanOp = 'union' | 'subtract' | 'intersect' | 'exclude'
 export type ZOrderDirection = 'up' | 'down' | 'top' | 'bottom'
 
 export type SemanticCommand =
+  | { type: 'sem.accept'; lines: import('../document/sem').Line[] }
+  | { type: 'sem.benchmark'; benchmark: import('../document/sem').Benchmark }
   | { type: 'doc.rename'; name: string }
   | { type: 'doc.set_scale_mode'; artboardId?: string; scaleMode: ScaleMode }
   | { type: 'doc.create_artboard'; name: string; copyFromId?: string; scaleMode?: ScaleMode }
@@ -23,7 +25,7 @@ export type SemanticCommand =
   | { type: 'doc.auto_tidy'; artboardId?: string }
   | { type: 'artboard.set_reference'; artboardId?: string; reference: ReferenceImage | null }
   | { type: 'artboard.update_reference'; artboardId?: string; patch: Partial<ReferenceImage> }
-  | { type: 'artboard.calibrate_scale'; artboardId?: string; pxPerUm: number; unit: 'um' | 'nm'; scaleMode: 'calibrated' | 'engineering_schematic' }
+  | { type: 'artboard.calibrate_scale'; points?: import('../document/sem').Pair; length?: number; artboardId?: string; pxPerUm: number; unit: 'um' | 'nm'; scaleMode: 'calibrated' | 'engineering_schematic' }
   | { type: 'style.set_publication'; preset: PublicationStyle }
   | { type: 'node.add'; node: ProfileNode; artboardId?: string }
   | { type: 'node.update'; id: string; patch: Partial<ProfileNode> }

@@ -46,6 +46,10 @@
 
 | MCP 工具名稱 | 對應 API | 用途 |
 |---|---|---|
+| `profile_search_cards` | `GET /api/profile/knowledge/search?cardsOnly=true` | 依關鍵字、平台、材料、結構、站別、耐壓搜尋授權 Semantic Card |
+| `profile_search_specs` | `GET /api/profile/knowledge/search?cardsOnly=true` | 依規格欄位鍵與數值區間（自動正規化 nm / μm）搜尋授權卡片 |
+| `profile_get_module_version` | `GET /api/profile/knowledge/source/module/{id}/{v}` | 讀取指定模組之固定在架版本（下架或越權自動拒絕） |
+| `profile_submit_flow` | `POST /api/profile/drawings/{id}/flow` | 提交 SiC Double Trench 關鍵站結構化 Flow，產生隔離候選（缺槽寬／開口時僅先產出獨立群組） |
 | `profile_list_capabilities` | `GET /api/profile/schema/commands` | 探索可用繪圖命令與 JSON Schema |
 | `profile_list_drawings` | `GET /api/profile/projects`, `/drawings` | 查詢本人有權讀取的專案與圖面 |
 | `profile_get_drawing` | `GET /api/profile/drawings/{id}` | 讀取指定圖面結構、工程規格與 `workingEtag` |

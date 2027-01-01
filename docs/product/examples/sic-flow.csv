@@ -1,0 +1,7 @@
+Station,Operation,Text,Value,Unit
+010,EPI,EPI 10 μm,10,μm
+020,Active Photo,Active Photo Mask A,,
+030,Gate Trench ET,Gate Trench ET depth 1.5 μm,1.5,μm
+040,GOX,GOX 50 nm,50,nm
+050,Poly Dep,Poly Dep 0.8 μm,0.8,μm
+060,Etch Back,Etch Back,,

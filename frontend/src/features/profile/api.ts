@@ -1,4 +1,5 @@
 import { requestScope } from '../../shared/workspace'
+import { publicationDigest, type publication } from './semPublication'
 import type { SemanticCommand } from './commands/types'
 import type { ProfileDocument, ProfileNode, StructuralBinding } from './document/types'
 
@@ -69,6 +70,7 @@ export async function callJson<T>(url: string, options: { method?: string; body?
     throw new VersionConflictError(data.detail || '偵測到版本衝突', data.current as DrawingRecord)
   }
   if (!res.ok) {
+    if (res.status === 413) throw new Error(data?.detail || '請求超過伺服器容量，請保留本機 .sprofile 並確認部署上限')
     throw new Error(data?.detail || `伺服器請求失敗 (${res.status})`)
   }
   return data as T
@@ -229,12 +231,22 @@ export interface UpgradePreviewResult {
   impacts: UpgradeImpactItem[]
 }
 
+export interface FlowDraft {
+  rows: Array<{ station: string; operation: string; text: string; sheet: string; cells: string; value?: number; unit?: string }>
+  groups: Array<'epi' | 'poly' | 'gate' | 'reference'>
+  widthUm?: number
+  openingX?: number
+  etchStop?: string
+  pin?: { id: string; version: number }
+  suppliedBy?: 'operator' | 'agent'
+}
+
 export interface CandidateSummary {
   id: string
   drawingId: string
   baseEtag: string
   status: 'pending' | 'applied' | 'discarded'
-  summary: { commandCount: number; createdIds: string[]; affectedIds: string[] }
+  summary: { commandCount: number; createdIds: string[]; affectedIds: string[]; flow?: FlowDraft }
   createdAt: string
 }
 
@@ -324,6 +336,12 @@ export async function getCandidate(drawingId: string, candidateId: string): Prom
   return callJson(`/api/profile/drawings/${encodeURIComponent(drawingId)}/candidates/${encodeURIComponent(candidateId)}`)
 }
 
+export function submitFlow(drawingId: string, baseEtag: string, flow: FlowDraft) {
+  return callJson<CandidateDetail>(`/api/profile/drawings/${encodeURIComponent(drawingId)}/flow`, {
+    method: 'POST', write: true, body: { baseEtag, flow },
+  })
+}
+
 export async function submitCandidateCommands(
   drawingId: string,
   payload: { baseEtag: string; commands: SemanticCommand[]; requestId?: string },
@@ -360,7 +378,8 @@ export async function exportPptxBlob(
   const res = await fetch('/api/profile/export/pptx', {
     method: 'POST',
     headers: { ...scope.headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ document, artboardIds }),
+    body: JSON.stringify({ document, artboardIds }, (key, value) =>
+      ['referenceImage', 'semLines', 'benchmark'].includes(key) ? undefined : value),
     signal: scope.signal,
   })
   scope.checkAccess(res)
@@ -370,5 +389,33 @@ export async function exportPptxBlob(
   }
   const rawMeta = res.headers.get('X-Profile-Export-Meta')
   const meta = rawMeta ? JSON.parse(rawMeta) : { slideCount: 1, shapeCount: 0, limitations: [] }
-  return { blob: await res.blob(), meta }
+  const blob = await res.blob()
+  scope.signal.throwIfAborted()
+  return { blob, meta }
+}
+
+export async function verifyPublication(dataUrl: string, signal: AbortSignal) {
+  const scope = requestScope(true, signal)
+  const digest = await publicationDigest(dataUrl)
+  const response = await fetch('/api/profile/export/sem/access', {
+    method: 'POST', headers: { ...scope.headers, 'X-SEM-Digest': digest }, signal: scope.signal,
+  })
+  scope.checkAccess(response)
+  if (!response.ok || !(await response.json()).allowed) throw Error('此原圖未獲 SEM 成果輸出授權，請聯絡管理員')
+  scope.signal.throwIfAborted()
+}
+
+export async function exportPublication(
+  sheet: NonNullable<ReturnType<typeof publication>>, format: 'png' | 'pptx', signal: AbortSignal,
+) {
+  const scope = requestScope(true, signal)
+  const response = await fetch('/api/profile/export/sem', {
+    method: 'POST', headers: { ...scope.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...sheet, format }), signal: scope.signal,
+  })
+  scope.checkAccess(response)
+  if (!response.ok) throw Error((await response.json().catch(() => ({}))).detail || 'SEM 成果匯出失敗')
+  const blob = await response.blob()
+  scope.signal.throwIfAborted()
+  return blob
 }

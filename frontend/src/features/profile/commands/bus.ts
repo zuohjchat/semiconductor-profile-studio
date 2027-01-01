@@ -1,3 +1,4 @@
+import { applyReference, cloneLines } from './reference'
 import type {
   BranchNode,
   GroupNode,
@@ -59,9 +60,11 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     if (cmd.copyFromId && !src) return { ok: false, code: 'NOT_FOUND', reason: '找不到要複製的來源畫板' }
     const newAbId = nextUid('ab')
     const newIds: string[] = []
+    let semLines
     if (src) {
       const srcNodes = src.nodeIds.map((nid) => doc.nodes[nid]).filter((n): n is ProfileNode => Boolean(n))
       const cloned = cloneSubgraph(srcNodes, doc.bindings)
+      semLines = cloneLines(src, cloned.idMap)
       for (const copy of cloned.nodes) {
         doc.nodes[copy.id] = copy
         newIds.push(copy.id)
@@ -77,7 +80,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
       scaleMode: cmd.scaleMode ?? src?.scaleMode ?? 'schematic',
       calibration: src?.calibration ? deepClone(src.calibration) : undefined,
       referenceImage: src?.referenceImage ? deepClone(src.referenceImage) : undefined,
-      nodeIds: newIds,
+      nodeIds: newIds, semLines, benchmark: src?.benchmark && deepClone(src.benchmark),
     })
     doc.activeArtboardId = newAbId
     return { ok: true, createdIds: [newAbId] }
@@ -102,26 +105,8 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     return { ok: true, affectedIds: [removed.id] }
   }
   if (cmd.type === 'doc.auto_tidy') return applyAutoTidy(doc, cmd.artboardId)
-  if (cmd.type === 'artboard.set_reference') {
-    const target = getActiveArtboard(doc, cmd.artboardId)
-    target.referenceImage = cmd.reference ? deepClone(cmd.reference) : null
-    return { ok: true, affectedIds: [target.id] }
-  }
-  if (cmd.type === 'artboard.update_reference') {
-    const target = getActiveArtboard(doc, cmd.artboardId)
-    if (!target.referenceImage) return { ok: false, code: 'NOT_FOUND', reason: '目前畫板沒有參考底圖' }
-    target.referenceImage = { ...target.referenceImage, ...cmd.patch }
-    return { ok: true, affectedIds: [target.id] }
-  }
-  if (cmd.type === 'artboard.calibrate_scale') {
-    const target = getActiveArtboard(doc, cmd.artboardId)
-    if (!Number.isFinite(cmd.pxPerUm) || cmd.pxPerUm <= 0) {
-      return { ok: false, code: 'INVALID_NUMERIC', reason: '校正比例必須為正有限數值' }
-    }
-    target.calibration = { pxPerUm: Number(cmd.pxPerUm.toFixed(4)), unit: cmd.unit }
-    target.scaleMode = cmd.scaleMode
-    return { ok: true, affectedIds: [target.id] }
-  }
+  const refResult = applyReference(doc,cmd)
+  if (refResult) return refResult
   if (cmd.type === 'node.add') {
     if (cmd.artboardId && !doc.artboards.some((a) => a.id === cmd.artboardId)) {
       return { ok: false, code: 'NOT_FOUND', reason: `找不到指定畫板 ${cmd.artboardId}`, targetId: cmd.artboardId }
