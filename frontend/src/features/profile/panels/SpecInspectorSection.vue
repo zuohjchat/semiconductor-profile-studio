@@ -216,6 +216,7 @@ function applyUpgrade() {
         <select v-model="unitDraft">
           <option value="nm">nm</option>
           <option value="um">μm</option>
+          <option value="A">Å</option>
           <option value="deg">°</option>
         </select>
       </label>

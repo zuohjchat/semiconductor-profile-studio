@@ -135,4 +135,56 @@ describe('Studio AI 3.1', () => {
     doc.nodes[id].locked = true
     expect(() => compileAi(doc,board,[id],[op])).toThrow('鎖定')
   })
+
+  it('AI 可安全建立自由路徑、對 ai_candidate 做布林挖洞、建立新畫板、去底膜與設 Å 規格，並持續阻擋受保護物件', () => {
+    const bus = new ProfileCommandBus(createTemplateDocument('blank'))
+    // 1. Add LOCOS bird's beak free path + conformal path + Angstrom spec
+    const locos = {
+      id: 'ai_locos', type: 'path' as const, name: 'LOCOS FOX', closed: true, mat: 'oxide',
+      visible: true, locked: false, label: 'FOX 6000Å',
+      anchors: [{ x: 80, y: 200 }, { x: 220, y: 190 }, { x: 260, y: 210 }, { x: 220, y: 230 }, { x: 80, y: 230 }],
+    }
+    expect(bus.dispatchBatch([
+      { type: 'node.add', node: locos },
+      { type: 'spec.set', nodeId: 'ai_locos', paramKey: 'thickness', spec: { nominal: 6000, unit: 'A' } },
+    ], ai).ok).toBe(true)
+    expect(bus.getDocument().nodes.ai_locos.specs?.thickness).toMatchObject({ nominal: 6000, unit: 'A' })
+
+    // Invalid path rejected (NaN / >256 anchors / bad material)
+    expect(bus.dispatch({
+      type: 'node.add',
+      node: { ...locos, id: 'bad_p', mat: 'no_such_mat' },
+    }, ai).ok).toBe(false)
+    expect(bus.dispatch({
+      type: 'node.add',
+      node: { ...locos, id: 'bad_p2', anchors: Array.from({ length: 260 }, (_, i) => ({ x: i, y: 0 })) },
+    }, ai).ok).toBe(false)
+
+    // 2. Contact etch via node.boolean (subtract) on ai_candidate layers -> allowed!
+    expect(bus.dispatchBatch([
+      { type: 'node.add', node: { id: 'ai_ild', type: 'layer', name: 'ILD', x: 80, y: 120, w: 400, h: 60, mat: 'oxide', label: 'ILD', thin: false, visible: true, locked: false } },
+      { type: 'node.add', node: { id: 'ai_c3', type: 'layer', name: 'C3 Cut', x: 240, y: 115, w: 40, h: 70, mat: 'metal', label: 'C3', thin: false, visible: true, locked: false } },
+      { type: 'node.boolean', ids: ['ai_ild', 'ai_c3'], op: 'subtract' },
+    ], ai).ok).toBe(true)
+
+    // 3. Boolean touching user_specified node MUST be rejected!
+    expect(bus.dispatch({
+      type: 'node.add',
+      node: { id: 'user_base', type: 'layer', name: 'User Base', x: 80, y: 300, w: 400, h: 40, mat: 'si_sub', label: 'Sub', thin: false, visible: true, locked: false, provenance: { source: 'user_specified' } },
+    }, { provenance: 'user_specified' }).ok).toBe(true)
+    expect(bus.dispatch({
+      type: 'node.add',
+      node: { id: 'ai_cut2', type: 'layer', name: 'Cut', x: 120, y: 295, w: 40, h: 50, mat: 'metal', label: 'Cut', thin: false, visible: true, locked: false },
+    }, ai).ok).toBe(true)
+    expect(bus.dispatch({ type: 'node.boolean', ids: ['user_base', 'ai_cut2'], op: 'subtract' }, ai).ok).toBe(false)
+
+    // 4. Create new key-station artboard & trench.remove_film_region on ai_candidate trench
+    expect(bus.dispatch({ type: 'doc.create_artboard', name: 'Step 2 · Contact Etch' }, ai).ok).toBe(true)
+    expect(bus.getDocument().artboards).toHaveLength(2)
+    expect(bus.dispatchBatch([
+      { type: 'node.add', node: { id: 'ai_tr_f', type: 'trench', name: 'AI Trench', x: 200, y: 120, w: 90, h: 120, taper: 4, radius: 8, oxideThick: 8, bottomEtch: false, splitPoly: false, oxideMat: 'oxide', fillMat: 'poly_n', lowerFillMat: 'poly_p', fillHeightRatio: 0.9, visible: true, locked: false } },
+      { type: 'trench.remove_film_region', id: 'ai_tr_f', region: 'bottom' },
+    ], ai).ok).toBe(true)
+    expect((bus.getDocument().nodes.ai_tr_f as { bottomEtch?: boolean }).bottomEtch).toBe(true)
+  })
 })

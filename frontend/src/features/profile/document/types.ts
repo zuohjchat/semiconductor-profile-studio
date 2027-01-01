@@ -21,7 +21,7 @@ export interface ProvenanceRecord {
   lockedByUser?: boolean
 }
 
-export type SpecUnit = 'nm' | 'um' | 'deg' | 'ratio'
+export type SpecUnit = 'nm' | 'um' | 'A' | 'deg' | 'ratio'
 
 export interface MeasurementObservation {
   value: number

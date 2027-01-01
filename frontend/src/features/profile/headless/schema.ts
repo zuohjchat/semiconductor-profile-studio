@@ -26,8 +26,8 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'doc.create_artboard',
-    description: '建立或複製畫板（完整重建內部引用與 bindings）',
-    aiAllowed: false,
+    description: '建立或複製畫板（完整重建內部引用與 bindings；AI 可用來建立多站關鍵剖面畫板，上限 20 張）',
+    aiAllowed: true,
     required: ['name'],
     properties: {
       name: { type: 'string', description: '畫板名稱' },
@@ -69,7 +69,7 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'node.add',
-    description: '目前畫板新增 layer、implant、trench、dimension 或 callout。工程規格以 spec.set 另加',
+    description: '目前畫板新增 layer、implant、trench、path（自由多邊形／Bézier 曲線，2–256 錨點，適合 LOCOS 鳥嘴與共形 ONO/TEOS 包覆層）、dimension 或 callout。工程規格以 spec.set 另加',
     aiAllowed: true,
     required: ['node'],
     properties: {
@@ -145,8 +145,8 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'node.boolean',
-    description: 'Clipper2 布林運算 (union | subtract | intersect | exclude)',
-    aiAllowed: false,
+    description: 'Clipper2 布林運算 (union | subtract | intersect | exclude)；AI 僅限操作目前畫板中未鎖定之 ai_candidate 物件（用於 Contact/Via 蝕刻挖洞 subtract 或合併 union）',
+    aiAllowed: true,
     required: ['ids', 'op'],
     properties: {
       ids: { type: 'array', description: '至少 2 個封閉形狀節點 ID' },
@@ -162,8 +162,8 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'trench.remove_film_region',
-    description: '溝槽底部去膜或恢復底膜',
-    aiAllowed: false,
+    description: '僅用於溝槽（trench）底部去膜或恢復底膜（AI 限 ai_candidate 溝槽）；一般絕緣層蝕刻挖洞請改用 node.boolean (subtract)',
+    aiAllowed: true,
     required: ['id', 'region'],
     properties: {
       id: { type: 'string', description: '溝槽節點 ID' },
@@ -203,13 +203,13 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
   },
   {
     type: 'spec.set',
-    description: 'AI 只允許為未綁定的欄位新增長度規格（與畫面尺寸分離）',
+    description: 'AI 只允許為未綁定的欄位新增長度規格（與畫面尺寸分離），單位支援 nm、um、A（埃，10 Å = 1 nm）',
     aiAllowed: true,
     required: ['nodeId', 'paramKey', 'spec'],
     properties: {
       nodeId: { type: 'string', description: '目標節點 ID' },
       paramKey: { type: 'string', description: '參數鍵（如 oxideThick, depth, thickness）' },
-      spec: { type: 'object', description: '{ nominal?, min?, max?, unit: nm|um }' },
+      spec: { type: 'object', description: '{ nominal?, min?, max?, unit: nm|um|A }' },
     },
   },
   {

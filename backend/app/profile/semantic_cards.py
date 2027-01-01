@@ -44,9 +44,10 @@ def _assets(conn, owner, kind, asset_id=None, version=None):
         yield info, source, number
 
 
-_UNITS = {"nm": ("length", 1), "um": ("length", 1000), "μm": ("length", 1000),
+_UNITS = {"a": ("length", Decimal("0.1")), "å": ("length", Decimal("0.1")), "nm": ("length", 1),
+          "um": ("length", 1000), "μm": ("length", 1000), "µm": ("length", 1000),
           "deg": ("angle", 1), "ratio": ("ratio", 1), "v": ("voltage", 1), "kv": ("voltage", 1000)}
-_SUFFIX = re.compile(r"(?<![\d.\-])(\d+(?:\.\d+)?)(?:\s*[-–~至]\s*(\d+(?:\.\d+)?))?\s*(nm|um|μm|µm|deg|ratio|kv|v)$", re.I)
+_SUFFIX = re.compile(r"(?<![\d.\-])(\d+(?:\.\d+)?)(?:\s*[-–~至]\s*(\d+(?:\.\d+)?))?\s*(nm|um|μm|µm|å|a|deg|ratio|kv|v)$", re.I)
 _VOLTAGE = re.compile(r"(?<![\d.\-])(\d+(?:\.\d+)?)\s*(kv|v)(?![a-z])", re.I)
 
 

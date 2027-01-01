@@ -48,8 +48,8 @@ export function calibrate(r: ReferenceImage, points: Pair, length: number, unit:
 }
 
 export function deviation(nm: number | undefined, spec: EngineeringSpec, matched: boolean) {
-  if (!matched || !positive(nm) || !['nm', 'um'].includes(spec.unit)) return
-  const k = spec.unit === 'um' ? 1000 : 1
+  if (!matched || !positive(nm) || !['nm', 'um', 'A'].includes(spec.unit)) return
+  const k = spec.unit === 'um' ? 1000 : spec.unit === 'A' ? 0.1 : 1
   const { nominal, min, max } = spec
   if ([nominal, min, max].some(v => v !== undefined && !Number.isFinite(v)) ||
       (min !== undefined && max !== undefined && min > max)) return
@@ -77,14 +77,14 @@ export function specMeasurements(
 ): SpecMeasurementItem[] {
   const legacy = spec.measurement
   if (!legacy) return []
-  const k = legacy.unit === 'um' ? 1000 : legacy.unit === 'nm' ? 1 : 0
+  const k = legacy.unit === 'um' ? 1000 : legacy.unit === 'nm' ? 1 : legacy.unit === 'A' ? 0.1 : 0
   const nm = legacy.calibrated && k && positive(legacy.value) ? legacy.value * k : undefined
   return [{
     id: `legacy_${nodeId}_${paramKey}`,
     label: legacy.location || legacy.source || '外部實測紀錄',
     source: 'legacy',
     nm,
-    rawText: `${legacy.value} ${legacy.unit === 'um' ? 'μm' : legacy.unit}`,
+    rawText: `${legacy.value} ${legacy.unit === 'um' ? 'μm' : legacy.unit === 'A' ? 'Å' : legacy.unit}`,
     matched: Boolean(legacy.calibrated),
     diff: deviation(nm, spec, Boolean(legacy.calibrated)),
   }]

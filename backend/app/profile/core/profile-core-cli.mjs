@@ -7025,6 +7025,43 @@ function validValue(k, v) {
   if (["radius", "oxideThick"].includes(k)) return v >= 0;
   return lengths.has(k);
 }
+function validPoint(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const rec = v;
+  return Object.keys(rec).every((k) => k === "x" || k === "y") && typeof rec.x === "number" && Number.isFinite(rec.x) && Math.abs(rec.x) <= 1e6 && typeof rec.y === "number" && Number.isFinite(rec.y) && Math.abs(rec.y) <= 1e6;
+}
+function validAnchor(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const rec = v;
+  const allowed = /* @__PURE__ */ new Set(["x", "y", "inHandle", "outHandle", "smooth"]);
+  if (!Object.keys(rec).every((k) => allowed.has(k))) return false;
+  if (typeof rec.x !== "number" || !Number.isFinite(rec.x) || Math.abs(rec.x) > 1e6) return false;
+  if (typeof rec.y !== "number" || !Number.isFinite(rec.y) || Math.abs(rec.y) > 1e6) return false;
+  if (rec.smooth !== void 0 && typeof rec.smooth !== "boolean") return false;
+  if (rec.inHandle !== void 0 && !validPoint(rec.inHandle)) return false;
+  if (rec.outHandle !== void 0 && !validPoint(rec.outHandle)) return false;
+  return true;
+}
+function checkAiPathAdd(n) {
+  if (n.type !== "path") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+  const allowed = /* @__PURE__ */ new Set(["id", "type", "name", "visible", "locked", "provenance", "anchors", "closed", "mat", "strokeOnly", "label", "roleTag"]);
+  if (Object.keys(n).some((k) => !allowed.has(k))) return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+  if (!Array.isArray(n.anchors) || n.anchors.length < 2 || n.anchors.length > 256 || !n.anchors.every(validAnchor)) return "\u81EA\u7531\u8DEF\u5F91\u9700\u5305\u542B 2\u2013256 \u500B\u6709\u6548\u9328\u9EDE";
+  if (typeof n.closed !== "boolean" || !validValue("mat", n.mat)) return "\u81EA\u7531\u8DEF\u5F91\u7F3A\u5C11\u9589\u5408\u8A2D\u5B9A\u6216\u6709\u6548\u6750\u6599";
+  if (n.strokeOnly !== void 0 && typeof n.strokeOnly !== "boolean") return "\u7121\u6548\u7684\u7DDA\u689D\u6A21\u5F0F\u8A2D\u5B9A";
+  if (n.label !== void 0 && (typeof n.label !== "string" || n.label.length > 512)) return "\u7121\u6548\u7684\u8DEF\u5F91\u6A19\u8A3B\u6587\u5B57";
+  if (n.roleTag !== void 0 && (typeof n.roleTag !== "string" || n.roleTag.length > 80)) return "\u7121\u6548\u7684\u89D2\u8272\u6A19\u7C64";
+}
+function checkAiBoolean(doc, ab, cmd) {
+  if (!["union", "subtract", "intersect", "exclude"].includes(cmd.op)) return "\u4E0D\u652F\u63F4\u7684\u5E03\u6797\u904B\u7B97\u985E\u578B";
+  if (!Array.isArray(cmd.ids) || cmd.ids.length < 2 || cmd.ids.length > 32 || new Set(cmd.ids).size !== cmd.ids.length) return "\u5E03\u6797\u904B\u7B97\u9700\u6307\u5B9A 2\u201332 \u500B\u4E0D\u91CD\u8907\u7BC0\u9EDE";
+  for (const id of cmd.ids) {
+    const n = doc.nodes[id];
+    if (!n || !ab.nodeIds.includes(id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(id))) return "\u5E03\u6797\u76EE\u6A19\u4E0D\u5728\u76EE\u524D\u756B\u677F\u6216\u8DE8\u756B\u677F\u5171\u7528";
+    if (n.locked || n.moduleRef || n.provenance?.lockedByUser || n.provenance?.source !== "ai_candidate") return "AI \u5E03\u6797\u904B\u7B97\u50C5\u9650\u64CD\u4F5C\u76EE\u524D\u756B\u677F\u4E2D\u672A\u9396\u5B9A\u7684 ai_candidate \u7269\u4EF6";
+    if (doc.bindings.some((b) => !b.detached && (b.sourceId === id || b.targetId === id))) return "\u8ACB\u5148\u78BA\u8A8D\u7D50\u69CB\u4F9D\u9644\u518D\u9032\u884C\u5E03\u6797\u904B\u7B97";
+  }
+}
 var required = {
   layer: "x y w h mat label",
   trench: "x y w h radius taper oxideThick bottomEtch splitPoly oxideMat fillMat lowerFillMat fillHeightRatio",
@@ -7072,15 +7109,31 @@ function aiRestriction(doc, cmd) {
   }
   if (cmd.type === "node.add") {
     const n = cmd.node;
-    if (!n || typeof n.id !== "string" || !n.id || n.id in Object.prototype || typeof n.name !== "string" || n.locked !== false || typeof n.visible !== "boolean" || !Object.hasOwn(required, n.type) || cmd.artboardId !== void 0 && cmd.artboardId !== ab.id) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
+    if (!n || typeof n.id !== "string" || !n.id || n.id in Object.prototype || typeof n.name !== "string" || n.locked !== false || typeof n.visible !== "boolean" || cmd.artboardId !== void 0 && cmd.artboardId !== ab.id) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
+    if (n.type === "path") return checkAiPathAdd(n);
+    if (!Object.hasOwn(required, n.type)) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
     const fields = required[n.type].split(" ");
-    if (fields.some((k) => !validValue(k, Reflect.get(n, k))) || Object.keys(n).some((k) => !fields.includes(k) && !["id", "type", "name", "visible", "locked", "thin", "provenance"].includes(k)) || n.type === "layer" && typeof n.thin !== "boolean") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+    if (fields.some((k) => !validValue(k, Reflect.get(n, k))) || Object.keys(n).some((k) => !fields.includes(k) && !["id", "type", "name", "visible", "locked", "thin", "provenance", "roleTag"].includes(k)) || n.type === "layer" && typeof n.thin !== "boolean") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+    return;
+  }
+  if (cmd.type === "node.boolean") return checkAiBoolean(doc, ab, cmd);
+  if (cmd.type === "trench.remove_film_region") {
+    const n = doc.nodes[cmd.id];
+    if (!n || n.type !== "trench" || !ab.nodeIds.includes(n.id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id))) return "\u76EE\u6A19\u6E9D\u69FD\u4E0D\u5728\u76EE\u524D\u756B\u677F";
+    if (n.locked || n.provenance?.lockedByUser || n.provenance?.source !== "ai_candidate") return "AI \u50C5\u53EF\u8ABF\u6574 ai_candidate \u6E9D\u69FD\u5E95\u819C";
+    if (!["bottom", "restore_bottom"].includes(cmd.region)) return "\u4E0D\u652F\u63F4\u7684\u53BB\u819C\u5340\u57DF";
+    return;
+  }
+  if (cmd.type === "doc.create_artboard") {
+    if (typeof cmd.name !== "string" || !cmd.name.trim() || cmd.name.length > 120 || doc.artboards.length >= 20) return "\u7121\u6548\u7684\u756B\u677F\u540D\u7A31\u6216\u8D85\u904E 20 \u5F35\u4E0A\u9650";
+    if (cmd.copyFromId !== void 0 && !doc.artboards.some((a) => a.id === cmd.copyFromId)) return "\u627E\u4E0D\u5230\u8981\u8907\u88FD\u7684\u4F86\u6E90\u756B\u677F";
+    if (cmd.scaleMode !== void 0 && !["schematic", "calibrated", "engineering_schematic"].includes(cmd.scaleMode)) return "\u7121\u6548\u7684\u6BD4\u4F8B\u6A21\u5F0F";
     return;
   }
   if (cmd.type === "spec.set") {
     const n = doc.nodes[cmd.nodeId];
     const s = cmd.spec;
-    if (!n || !ab.nodeIds.includes(n.id) || n.locked || n.parentId || n.specs?.[cmd.paramKey] || n.type === "layer" && n.physicalSpec && cmd.paramKey === "thickness" || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id)) || !["depth", "width", "height", "thickness", "oxideThick", "length", "radius"].includes(cmd.paramKey) || !s || !["nm", "um"].includes(s.unit) || Object.keys(s).some((k) => !["unit", "nominal", "min", "max"].includes(k)) || Object.values(doc.nodes).some((d) => d.type === "dimension" && d.targetNodeId === n.id && d.targetParam === cmd.paramKey)) return "\u53EA\u5141\u8A31\u65B0\u589E\u672A\u7D81\u5B9A\u7684\u9577\u5EA6\u898F\u683C";
+    if (!n || !ab.nodeIds.includes(n.id) || n.locked || n.parentId || n.specs?.[cmd.paramKey] || n.type === "layer" && n.physicalSpec && cmd.paramKey === "thickness" || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id)) || !["depth", "width", "height", "thickness", "oxideThick", "length", "radius"].includes(cmd.paramKey) || !s || !["nm", "um", "A"].includes(s.unit) || Object.keys(s).some((k) => !["unit", "nominal", "min", "max"].includes(k)) || Object.values(doc.nodes).some((d) => d.type === "dimension" && d.targetNodeId === n.id && d.targetParam === cmd.paramKey)) return "\u53EA\u5141\u8A31\u65B0\u589E\u672A\u7D81\u5B9A\u7684\u9577\u5EA6\u898F\u683C";
     return;
   }
   if (cmd.type === "module.insert") {
@@ -7111,19 +7164,20 @@ function validateAiResult(doc) {
 }
 
 // src/features/profile/commands/wave2Handlers.ts
-var LENGTH_UNITS = ["nm", "um"];
+var LENGTH_UNITS = ["nm", "um", "A"];
 function areUnitsCompatible(a, b) {
   if (a === b) return true;
   return LENGTH_UNITS.includes(a) && LENGTH_UNITS.includes(b);
 }
 function convertUnitValue(val, from, to) {
   if (from === to) return val;
-  if (from === "nm" && to === "um") return val / 1e3;
-  if (from === "um" && to === "nm") return val * 1e3;
+  const toNm = (v, u) => u === "um" ? v * 1e3 : u === "A" ? v * 0.1 : v;
+  const fromNm = (v, u) => u === "um" ? v / 1e3 : u === "A" ? v * 10 : v;
+  if (LENGTH_UNITS.includes(from) && LENGTH_UNITS.includes(to)) return fromNm(toNm(val, from), to);
   return val;
 }
 function formatSpecLabel(spec) {
-  const u = spec.unit === "um" ? "\u03BCm" : spec.unit === "deg" ? "\xB0" : spec.unit === "ratio" ? "" : spec.unit;
+  const u = spec.unit === "um" ? "\u03BCm" : spec.unit === "A" ? "\xC5" : spec.unit === "deg" ? "\xB0" : spec.unit === "ratio" ? "" : spec.unit;
   const fmt = (n) => Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
   if (spec.nominal !== void 0 && spec.min !== void 0 && spec.max !== void 0) {
     const plus = Number((spec.max - spec.nominal).toFixed(3));
@@ -8089,8 +8143,8 @@ var COMMAND_SCHEMAS = [
   },
   {
     type: "doc.create_artboard",
-    description: "\u5EFA\u7ACB\u6216\u8907\u88FD\u756B\u677F\uFF08\u5B8C\u6574\u91CD\u5EFA\u5167\u90E8\u5F15\u7528\u8207 bindings\uFF09",
-    aiAllowed: false,
+    description: "\u5EFA\u7ACB\u6216\u8907\u88FD\u756B\u677F\uFF08\u5B8C\u6574\u91CD\u5EFA\u5167\u90E8\u5F15\u7528\u8207 bindings\uFF1BAI \u53EF\u7528\u4F86\u5EFA\u7ACB\u591A\u7AD9\u95DC\u9375\u5256\u9762\u756B\u677F\uFF0C\u4E0A\u9650 20 \u5F35\uFF09",
+    aiAllowed: true,
     required: ["name"],
     properties: {
       name: { type: "string", description: "\u756B\u677F\u540D\u7A31" },
@@ -8132,7 +8186,7 @@ var COMMAND_SCHEMAS = [
   },
   {
     type: "node.add",
-    description: "\u76EE\u524D\u756B\u677F\u65B0\u589E layer\u3001implant\u3001trench\u3001dimension \u6216 callout\u3002\u5DE5\u7A0B\u898F\u683C\u4EE5 spec.set \u53E6\u52A0",
+    description: "\u76EE\u524D\u756B\u677F\u65B0\u589E layer\u3001implant\u3001trench\u3001path\uFF08\u81EA\u7531\u591A\u908A\u5F62\uFF0FB\xE9zier \u66F2\u7DDA\uFF0C2\u2013256 \u9328\u9EDE\uFF0C\u9069\u5408 LOCOS \u9CE5\u5634\u8207\u5171\u5F62 ONO/TEOS \u5305\u8986\u5C64\uFF09\u3001dimension \u6216 callout\u3002\u5DE5\u7A0B\u898F\u683C\u4EE5 spec.set \u53E6\u52A0",
     aiAllowed: true,
     required: ["node"],
     properties: {
@@ -8208,8 +8262,8 @@ var COMMAND_SCHEMAS = [
   },
   {
     type: "node.boolean",
-    description: "Clipper2 \u5E03\u6797\u904B\u7B97 (union | subtract | intersect | exclude)",
-    aiAllowed: false,
+    description: "Clipper2 \u5E03\u6797\u904B\u7B97 (union | subtract | intersect | exclude)\uFF1BAI \u50C5\u9650\u64CD\u4F5C\u76EE\u524D\u756B\u677F\u4E2D\u672A\u9396\u5B9A\u4E4B ai_candidate \u7269\u4EF6\uFF08\u7528\u65BC Contact/Via \u8755\u523B\u6316\u6D1E subtract \u6216\u5408\u4F75 union\uFF09",
+    aiAllowed: true,
     required: ["ids", "op"],
     properties: {
       ids: { type: "array", description: "\u81F3\u5C11 2 \u500B\u5C01\u9589\u5F62\u72C0\u7BC0\u9EDE ID" },
@@ -8225,8 +8279,8 @@ var COMMAND_SCHEMAS = [
   },
   {
     type: "trench.remove_film_region",
-    description: "\u6E9D\u69FD\u5E95\u90E8\u53BB\u819C\u6216\u6062\u5FA9\u5E95\u819C",
-    aiAllowed: false,
+    description: "\u50C5\u7528\u65BC\u6E9D\u69FD\uFF08trench\uFF09\u5E95\u90E8\u53BB\u819C\u6216\u6062\u5FA9\u5E95\u819C\uFF08AI \u9650 ai_candidate \u6E9D\u69FD\uFF09\uFF1B\u4E00\u822C\u7D55\u7DE3\u5C64\u8755\u523B\u6316\u6D1E\u8ACB\u6539\u7528 node.boolean (subtract)",
+    aiAllowed: true,
     required: ["id", "region"],
     properties: {
       id: { type: "string", description: "\u6E9D\u69FD\u7BC0\u9EDE ID" },
@@ -8266,13 +8320,13 @@ var COMMAND_SCHEMAS = [
   },
   {
     type: "spec.set",
-    description: "AI \u53EA\u5141\u8A31\u70BA\u672A\u7D81\u5B9A\u7684\u6B04\u4F4D\u65B0\u589E\u9577\u5EA6\u898F\u683C\uFF08\u8207\u756B\u9762\u5C3A\u5BF8\u5206\u96E2\uFF09",
+    description: "AI \u53EA\u5141\u8A31\u70BA\u672A\u7D81\u5B9A\u7684\u6B04\u4F4D\u65B0\u589E\u9577\u5EA6\u898F\u683C\uFF08\u8207\u756B\u9762\u5C3A\u5BF8\u5206\u96E2\uFF09\uFF0C\u55AE\u4F4D\u652F\u63F4 nm\u3001um\u3001A\uFF08\u57C3\uFF0C10 \xC5 = 1 nm\uFF09",
     aiAllowed: true,
     required: ["nodeId", "paramKey", "spec"],
     properties: {
       nodeId: { type: "string", description: "\u76EE\u6A19\u7BC0\u9EDE ID" },
       paramKey: { type: "string", description: "\u53C3\u6578\u9375\uFF08\u5982 oxideThick, depth, thickness\uFF09" },
-      spec: { type: "object", description: "{ nominal?, min?, max?, unit: nm|um }" }
+      spec: { type: "object", description: "{ nominal?, min?, max?, unit: nm|um|A }" }
     }
   },
   {

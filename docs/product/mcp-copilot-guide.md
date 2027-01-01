@@ -67,7 +67,18 @@
    - 畫布頂端自動浮現 **「✦ AI 候選」** 審查列，畫布以虛線半透明 Ghost 標出建議位置。
    - 可切換 **「👁 顯示 Ghost」** 對比原圖、按 **「✓ 整批採用」** 套用（按一次 `Ctrl+Z` 可完整復原），或按 **「✕ 捨棄」**。
 
-## 五、無 MCP 環境的 JSON 候選備援
+## 五、真實 Fab Process Flow 繪圖建議與命令邊界
+
+當外部 Agent 讀取真實企業 Excel（例如數百列的 Promis Flow）並透過 `profile_submit_candidate`（或直接呼叫 `POST /api/profile/drawings/{id}/commands`）繪製剖面初稿時，請遵循以下規則：
+
+- **一般形狀與複雜輪廓**：`node.add` 除支援 `layer`、`trench`、`implant`、`callout`、`dimension` 外，亦開放 **`path`（自由多邊形／Bézier 曲線，2–256 錨點）**，適合繪製 LOCOS FOX 鳥嘴斜坡、順著 Poly 側壁爬升的共形包覆層（Conformal ONO / TEOS / Spacer）與斜壁金屬。
+- **蝕刻挖洞 vs 溝槽去底膜**：
+  - 對一般絕緣層（如 FOX / ILD / PSG）進行 Contact / Via 蝕刻挖洞，請先以 `node.add` 建立目標膜層與挖洞形狀，再呼叫 **`node.boolean` (`op: "subtract"`)**（僅允許操作目前畫板中未鎖定之 `ai_candidate` 物件，絕不影響人類已確認物件）。
+  - `trench.remove_film_region` 僅用於移除或恢復 `trench` 內的底部貼壁氧化膜，不適用於一般膜層挖洞。
+- **工程規格單位（含 `Å` 埃）**：`spec.set` 支援 `nm`、`um` 與 `A`（顯示為 `Å`，自動以 `10 Å = 1 nm = 0.001 μm` 正規化參與區間比較與搜尋）。
+- **多站畫板與批次上限**：可呼叫 `doc.create_artboard` 建立多張關鍵站畫板（如關鍵製程站＋最終元件剖面，上限 20 張）；單次 `/commands` 批次上限為 **200 條指令**。若以本機腳本直接呼叫 HTTP 寫入 API，須附帶同源 `Origin` 標頭（如 `Origin: http://127.0.0.1:8000`），且所有提交均只產生隔離 Ghost 候選，須由工程師在網頁按「整批採用」才會寫入工作稿。
+
+## 六、無 MCP 環境的 JSON 候選備援
 
 若企業環境暫時限制 MCP 連線，可請外部 Agent 輸出標準 JSON：
 ```json

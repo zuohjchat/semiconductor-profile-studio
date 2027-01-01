@@ -109,8 +109,10 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "profile_submit_candidate",
         "description": (
-            "Submit SemanticCommand[] against baseEtag to produce an isolated AI Candidate. "
-            "Validates geometry & provenance protection via the shared TypeScript core; never modifies the working drawing directly."
+            "Submit SemanticCommand[] (max 200 per batch) against baseEtag to produce an isolated AI Candidate. "
+            "Supports node.add (layer/trench/implant/path/callout/dimension — use path for LOCOS bird's beak & conformal ONO/TEOS), "
+            "node.boolean (subtract/union on ai_candidate nodes for contact/via etching), trench.remove_film_region (trench bottom liner only), "
+            "doc.create_artboard (key stations), and spec.set (nm/um/A). Validates geometry & provenance protection via the shared TypeScript core; never modifies the working drawing directly."
         ),
         "inputSchema": {
             "type": "object",

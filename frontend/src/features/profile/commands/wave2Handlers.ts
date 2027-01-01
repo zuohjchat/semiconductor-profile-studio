@@ -12,7 +12,7 @@ import { isNodeProtected } from './provenanceGuard'
 import { deepClone, getActiveArtboard, getNodeBounds, nextUid, shiftNode } from './operations'
 import type { CommandResult, SemanticCommand } from './types'
 
-const LENGTH_UNITS: SpecUnit[] = ['nm', 'um']
+const LENGTH_UNITS: SpecUnit[] = ['nm', 'um', 'A']
 
 export function areUnitsCompatible(a: SpecUnit, b: SpecUnit): boolean {
   if (a === b) return true
@@ -21,13 +21,14 @@ export function areUnitsCompatible(a: SpecUnit, b: SpecUnit): boolean {
 
 export function convertUnitValue(val: number, from: SpecUnit, to: SpecUnit): number {
   if (from === to) return val
-  if (from === 'nm' && to === 'um') return val / 1000
-  if (from === 'um' && to === 'nm') return val * 1000
+  const toNm = (v: number, u: SpecUnit) => (u === 'um' ? v * 1000 : u === 'A' ? v * 0.1 : v)
+  const fromNm = (v: number, u: SpecUnit) => (u === 'um' ? v / 1000 : u === 'A' ? v * 10 : v)
+  if (LENGTH_UNITS.includes(from) && LENGTH_UNITS.includes(to)) return fromNm(toNm(val, from), to)
   return val
 }
 
 export function formatSpecLabel(spec: Pick<EngineeringSpec, 'nominal' | 'min' | 'max' | 'unit'>): string {
-  const u = spec.unit === 'um' ? 'μm' : spec.unit === 'deg' ? '°' : spec.unit === 'ratio' ? '' : spec.unit
+  const u = spec.unit === 'um' ? 'μm' : spec.unit === 'A' ? 'Å' : spec.unit === 'deg' ? '°' : spec.unit === 'ratio' ? '' : spec.unit
   const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3))))
   if (spec.nominal !== undefined && spec.min !== undefined && spec.max !== undefined) {
     const plus = Number((spec.max - spec.nominal).toFixed(3))

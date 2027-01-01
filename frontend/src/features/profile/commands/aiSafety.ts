@@ -24,6 +24,49 @@ function validValue(k: string, v: unknown): boolean {
   return lengths.has(k)
 }
 
+function validPoint(v: unknown): boolean {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+  const rec = v as Record<string, unknown>
+  return Object.keys(rec).every(k => k === 'x' || k === 'y') &&
+    typeof rec.x === 'number' && Number.isFinite(rec.x) && Math.abs(rec.x) <= 1e6 &&
+    typeof rec.y === 'number' && Number.isFinite(rec.y) && Math.abs(rec.y) <= 1e6
+}
+
+function validAnchor(v: unknown): boolean {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+  const rec = v as Record<string, unknown>
+  const allowed = new Set(['x', 'y', 'inHandle', 'outHandle', 'smooth'])
+  if (!Object.keys(rec).every(k => allowed.has(k))) return false
+  if (typeof rec.x !== 'number' || !Number.isFinite(rec.x) || Math.abs(rec.x) > 1e6) return false
+  if (typeof rec.y !== 'number' || !Number.isFinite(rec.y) || Math.abs(rec.y) > 1e6) return false
+  if (rec.smooth !== undefined && typeof rec.smooth !== 'boolean') return false
+  if (rec.inHandle !== undefined && !validPoint(rec.inHandle)) return false
+  if (rec.outHandle !== undefined && !validPoint(rec.outHandle)) return false
+  return true
+}
+
+function checkAiPathAdd(n: ProfileNode): string | undefined {
+  if (n.type !== 'path') return '新物件缺少參數或含未授權欄位'
+  const allowed = new Set(['id', 'type', 'name', 'visible', 'locked', 'provenance', 'anchors', 'closed', 'mat', 'strokeOnly', 'label', 'roleTag'])
+  if (Object.keys(n).some(k => !allowed.has(k))) return '新物件缺少參數或含未授權欄位'
+  if (!Array.isArray(n.anchors) || n.anchors.length < 2 || n.anchors.length > 256 || !n.anchors.every(validAnchor)) return '自由路徑需包含 2–256 個有效錨點'
+  if (typeof n.closed !== 'boolean' || !validValue('mat', n.mat)) return '自由路徑缺少閉合設定或有效材料'
+  if (n.strokeOnly !== undefined && typeof n.strokeOnly !== 'boolean') return '無效的線條模式設定'
+  if (n.label !== undefined && (typeof n.label !== 'string' || n.label.length > 512)) return '無效的路徑標註文字'
+  if (n.roleTag !== undefined && (typeof n.roleTag !== 'string' || n.roleTag.length > 80)) return '無效的角色標籤'
+}
+
+function checkAiBoolean(doc: ProfileDocument, ab: ProfileDocument['artboards'][number], cmd: Extract<SemanticCommand, { type: 'node.boolean' }>): string | undefined {
+  if (!['union', 'subtract', 'intersect', 'exclude'].includes(cmd.op)) return '不支援的布林運算類型'
+  if (!Array.isArray(cmd.ids) || cmd.ids.length < 2 || cmd.ids.length > 32 || new Set(cmd.ids).size !== cmd.ids.length) return '布林運算需指定 2–32 個不重複節點'
+  for (const id of cmd.ids) {
+    const n = doc.nodes[id]
+    if (!n || !ab.nodeIds.includes(id) || doc.artboards.some(a => a !== ab && a.nodeIds.includes(id))) return '布林目標不在目前畫板或跨畫板共用'
+    if (n.locked || n.moduleRef || n.provenance?.lockedByUser || n.provenance?.source !== 'ai_candidate') return 'AI 布林運算僅限操作目前畫板中未鎖定的 ai_candidate 物件'
+    if (doc.bindings.some(b => !b.detached && (b.sourceId === id || b.targetId === id))) return '請先確認結構依附再進行布林運算'
+  }
+}
+
 const required: Record<string, string> = {
   layer: 'x y w h mat label',
   trench: 'x y w h radius taper oxideThick bottomEtch splitPoly oxideMat fillMat lowerFillMat fillHeightRatio',
@@ -75,12 +118,28 @@ export function aiRestriction(doc: ProfileDocument, cmd: SemanticCommand): strin
   if (cmd.type === 'node.add') {
     const n = cmd.node
     if (!n || typeof n.id !== 'string' || !n.id || n.id in Object.prototype || typeof n.name !== 'string' ||
-      n.locked !== false || typeof n.visible !== 'boolean' || !Object.hasOwn(required, n.type) ||
+      n.locked !== false || typeof n.visible !== 'boolean' ||
       (cmd.artboardId !== undefined && cmd.artboardId !== ab.id)) return '只允許在目前畫板新增可編輯的結構或標註'
+    if (n.type === 'path') return checkAiPathAdd(n)
+    if (!Object.hasOwn(required, n.type)) return '只允許在目前畫板新增可編輯的結構或標註'
     const fields = required[n.type].split(' ')
     if (fields.some(k => !validValue(k, Reflect.get(n,k))) ||
-      Object.keys(n).some(k => !fields.includes(k) && !['id','type','name','visible','locked','thin','provenance'].includes(k)) ||
+      Object.keys(n).some(k => !fields.includes(k) && !['id','type','name','visible','locked','thin','provenance','roleTag'].includes(k)) ||
       (n.type === 'layer' && typeof n.thin !== 'boolean')) return '新物件缺少參數或含未授權欄位'
+    return
+  }
+  if (cmd.type === 'node.boolean') return checkAiBoolean(doc, ab, cmd)
+  if (cmd.type === 'trench.remove_film_region') {
+    const n = doc.nodes[cmd.id]
+    if (!n || n.type !== 'trench' || !ab.nodeIds.includes(n.id) || doc.artboards.some(a => a !== ab && a.nodeIds.includes(n.id))) return '目標溝槽不在目前畫板'
+    if (n.locked || n.provenance?.lockedByUser || n.provenance?.source !== 'ai_candidate') return 'AI 僅可調整 ai_candidate 溝槽底膜'
+    if (!['bottom', 'restore_bottom'].includes(cmd.region)) return '不支援的去膜區域'
+    return
+  }
+  if (cmd.type === 'doc.create_artboard') {
+    if (typeof cmd.name !== 'string' || !cmd.name.trim() || cmd.name.length > 120 || doc.artboards.length >= 20) return '無效的畫板名稱或超過 20 張上限'
+    if (cmd.copyFromId !== undefined && !doc.artboards.some(a => a.id === cmd.copyFromId)) return '找不到要複製的來源畫板'
+    if (cmd.scaleMode !== undefined && !['schematic', 'calibrated', 'engineering_schematic'].includes(cmd.scaleMode)) return '無效的比例模式'
     return
   }
   if (cmd.type === 'spec.set') {
@@ -90,7 +149,7 @@ export function aiRestriction(doc: ProfileDocument, cmd: SemanticCommand): strin
       (n.type === 'layer' && n.physicalSpec && cmd.paramKey === 'thickness') ||
       doc.artboards.some(a => a !== ab && a.nodeIds.includes(n.id)) ||
       !['depth','width','height','thickness','oxideThick','length','radius'].includes(cmd.paramKey) ||
-      !s || !['nm','um'].includes(s.unit) || Object.keys(s).some(k => !['unit','nominal','min','max'].includes(k)) ||
+      !s || !['nm','um','A'].includes(s.unit) || Object.keys(s).some(k => !['unit','nominal','min','max'].includes(k)) ||
       Object.values(doc.nodes).some(d => d.type === 'dimension' && d.targetNodeId === n.id && d.targetParam === cmd.paramKey)) return '只允許新增未綁定的長度規格'
     return
   }
