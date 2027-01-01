@@ -15,6 +15,7 @@ const props = defineProps<{
   store: StudioStore
   nodes: ProfileNode[]
   artboard?: Artboard
+  hideLegend?: boolean
 }>()
 
 const targetAb = computed(() => props.artboard ?? props.store.activeArtboard.value)
@@ -226,7 +227,7 @@ const structuralNodes = computed(() =>
     </g>
 
     <!-- Auto Material Legend -->
-    <g v-if="(targetAb.styleOverrides?.showLegend ?? store.ui.showLegend) && usedMaterials.length" pointer-events="none">
+    <g v-if="!hideLegend && (targetAb.styleOverrides?.showLegend ?? store.ui.showLegend) && usedMaterials.length" pointer-events="none">
       <rect
         :x="targetAb.width - 118"
         :y="targetAb.height - (22 + usedMaterials.length * 18) - 14"

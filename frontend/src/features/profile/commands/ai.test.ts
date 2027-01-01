@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createTemplateDocument } from '../document/templates'
 import type { TrenchNode } from '../document/types'
-import { replay } from '../state/aiReplay'
+import { replay, resolveEnabled } from '../state/aiReplay'
 import { compileAi } from './ai'
 import { ProfileCommandBus } from './bus'
 import type { SemanticCommand } from './types'
@@ -94,6 +94,8 @@ describe('Studio AI 3.1', () => {
     expect(part.document.nodes[id]).toMatchObject({ x:298, radius:10, fillMat:'metal', moduleRef:{ overrides:{fillMat:'metal'} } })
     expect(source).toMatchObject({ fillMat:'poly_n' })
     expect(replay(base,edit,['g1','g2','g3'],seed).document.nodes[id]).toMatchObject({x:310,radius:5})
+    expect(resolveEnabled(edit, ['g2'])).toEqual([])
+    expect(resolveEnabled(edit, ['g1'])).toEqual(['g1'])
   })
 
   it('未校正畫板的新稿保留規格，已有圖形要求換算需先校正', () => {

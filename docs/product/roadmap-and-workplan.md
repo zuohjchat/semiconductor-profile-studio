@@ -49,7 +49,7 @@
 
 Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與出版回歸，企業 MCP 和原生 PowerPoint 實測分列。
 
-### V2.0 · Wave 1｜先改對選取範圍（✅ 本機與契約替身驗收完成，位於 `feat/studio-ai-wave1`）
+### V2.0 · Wave 1｜先改對選取範圍（✅ 本機與契約替身驗收完成）
 
 - 已完成企業 AI Gateway 隔離接頭（`studio-v1`）與本機契約替身（`stub`，企業登入模式拒絕啟用）、`POST /api/profile/ai-draft` 與 `/check`、輸入最小化、API Key 遮罩、1–45 秒逾時與斷線取消、並保留一般 API 15 秒逾時與工作區撤銷隔離。
 - 已完成自然語言局部編輯與安全驗證（`compileAi`、`aiSafety.ts`、`aiReplay.ts`、`profile-core-cli.mjs` 確定性 seeded ID），涵蓋位置、尺寸、圓角、材料、薄膜、標註、單畫板出版呈現與單站初稿／固定版模組插入，保護人工值、鎖定物件、共用規格與幾何上限。

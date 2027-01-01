@@ -111,6 +111,9 @@ def test_stub_relative_and_dependencies(api, draft):
     assert relative == [{"id": "gate_tr", "field": "h", "value": 20, "mode": "percent"}]
     style = api.post(URL, json=draft | {"selectedIds": [], "prompt": "字級設為16"}).json()["operations"]
     assert style == [{"id": "@board", "field": "fontSize", "value": 16}]
+    for board_prompt in ("建立溝槽寬100px 深200px", "字級設為16", "隱藏圖例"):
+        res = api.post(URL, json=draft | {"prompt": board_prompt})
+        assert res.status_code == 200 and res.json()["clarification"]
 
 
 def test_fails_closed(api, draft, monkeypatch):

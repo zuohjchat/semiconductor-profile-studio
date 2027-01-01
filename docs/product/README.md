@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 3（V2.0）Wave 1 已完成（分支 `feat/studio-ai-wave1`）**，已交付企業 AI Gateway 隔離接頭與本機契約替身、自然語言局部編輯與安全驗證（`compileAi` / `aiSafety` / 確定性 seeded 重播）、畫布情境式浮動 AI 列（自動避讓、雙工作區與明暗主題、IME/快捷鍵隔離與完整狀態恢復）、真實幾何 Ghost 差異疊圖（原輪廓虛線＋候選實線＋雙向定位＋暫看原圖＋出版呈現預覽）、候選依賴分組與部分採用（空白／未存本地套用保留 dirty、已同步雲端原子採用與縮圖失效／回應遺失核對）、以及授權工程知識搜尋與同版 Semantic Card 卡片體驗；企業 Gateway 實際協定、企業登入與真實模型 token 品質尚待企業環境驗證（見 [operations.md](operations.md)）。下一步依 [HANDOFF_PROMPTS.md](HANDOFF_PROMPTS.md) 進入 **Phase 3 Wave 2（SEM 與外部 Flow 試驗）**。
+- **目前階段**：**Phase 3（V2.0）Wave 1 已完成並合併至 `main`**，已交付企業 AI Gateway 隔離接頭與本機契約替身、自然語言局部編輯與安全驗證（`compileAi` / `aiSafety` / 確定性 seeded 重播）、畫布情境式浮動 AI 列（自動避讓、雙工作區與明暗主題、IME/快捷鍵隔離與完整狀態恢復）、真實幾何 Ghost 差異疊圖（原輪廓虛線＋候選實線＋雙向定位＋暫看原圖＋出版呈現預覽）、候選依賴分組與部分採用（空白／未存本地套用保留 dirty、已同步雲端原子採用與縮圖失效／回應遺失核對）、以及授權工程知識搜尋與同版 Semantic Card 卡片體驗；企業 Gateway 實際協定、企業登入與真實模型 token 品質尚待企業環境驗證（見 [operations.md](operations.md)）。下一步依 [HANDOFF_PROMPTS.md](HANDOFF_PROMPTS.md) 進入 **Phase 3 Wave 2（SEM 與外部 Flow 試驗）**。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準

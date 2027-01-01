@@ -31,6 +31,12 @@ def test_pinned_module_and_ranges(tmp_path, monkeypatch):
     assert api.get(SEARCH, params={"q": "50 nm"}).json()["count"] == 0
     assert api.get(SEARCH).json()["cards"][0]["version"] == 2
     assert api.get(url).json()["source"]["nodes"][0]["specs"]["t"]["min"] == 45
+    schema_mid = api.post("/api/profile/modules", json={
+        "name": "schema_only", "nodes": [{"id": "g", "type": "trench"}],
+        "paramsSchema": {"tox": {"unit": "nm", "nominal": 50}},
+    }).json()["id"]
+    assert api.get(SEARCH, params={"q": "schema_only 50 nm"}).json()["count"] == 1
+    assert api.post(f"/api/profile/modules/{schema_mid}/delist").status_code == 200
     monkeypatch.setenv("FOUNDRY_DEMO", "reader")
     reader = TestClient(create_app(db))
     assert reader.get(SEARCH).json()["count"] == 0

@@ -162,7 +162,7 @@ function symbolFor(kind: GhostItem['kind']): string {
   <g v-if="ghosts.length || styleDiffLabel" data-export-exclude="true" pointer-events="none">
     <!-- Subtle veil over original modified/removed silhouettes -->
     <g v-if="renderOriginalNodes.length" opacity="0.26">
-      <CanvasNodes :store="store" :artboard="currentArtboard" :nodes="renderOriginalNodes" />
+      <CanvasNodes :store="store" :artboard="currentArtboard" :nodes="renderOriginalNodes" hide-legend />
     </g>
 
     <!-- Original dashed bounds for modified/removed nodes so RD sees exact shift/growth -->
@@ -184,7 +184,7 @@ function symbolFor(kind: GhostItem['kind']): string {
 
     <!-- Real geometry rendering of candidate nodes (true corners, oxide thickness, materials, labels) -->
     <g v-if="renderCandidateNodes.length" opacity="0.92">
-      <CanvasNodes :store="store" :artboard="candidateArtboard" :nodes="renderCandidateNodes" />
+      <CanvasNodes :store="store" :artboard="candidateArtboard" :nodes="renderCandidateNodes" hide-legend />
     </g>
 
     <!-- Semantic diff outlines, focus halos, and concise pills -->

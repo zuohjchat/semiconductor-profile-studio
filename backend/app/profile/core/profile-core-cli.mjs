@@ -1,4 +1,4 @@
-// node_modules/clipper2-ts/dist/Core.js
+// frontend/node_modules/clipper2-ts/dist/Core.js
 var ClipType;
 (function(ClipType2) {
   ClipType2[ClipType2["NoClip"] = 0] = "NoClip";
@@ -839,7 +839,7 @@ var RectDUtils = {
 var InvalidRect64 = Object.freeze(Rect64Utils.createInvalid());
 var InvalidRectD = Object.freeze(RectDUtils.createInvalid());
 
-// node_modules/clipper2-ts/dist/Engine.js
+// frontend/node_modules/clipper2-ts/dist/Engine.js
 var B02 = BigInt(0);
 var B1 = BigInt(1);
 var B42 = BigInt(4);
@@ -4705,7 +4705,7 @@ var Clipper = {
   }
 };
 
-// node_modules/clipper2-ts/dist/Offset.js
+// frontend/node_modules/clipper2-ts/dist/Offset.js
 var JoinType;
 (function(JoinType2) {
   JoinType2[JoinType2["Miter"] = 0] = "Miter";
@@ -5773,7 +5773,7 @@ var ClipperOffset = class _ClipperOffset {
   }
 };
 
-// node_modules/clipper2-ts/dist/Clipper.js
+// frontend/node_modules/clipper2-ts/dist/Clipper.js
 var B22 = BigInt(2);
 function intersectD(subject, clip, fillRule, precision = 2) {
   return booleanOpD(ClipType.Intersection, subject, clip, fillRule, precision);
@@ -5868,7 +5868,7 @@ function getBoundsPathsD(paths) {
   return Math.abs(result.left - Number.MAX_VALUE) < InternalClipper.floatingPointTolerance ? { left: 0, top: 0, right: 0, bottom: 0 } : result;
 }
 
-// src/features/profile/geometry/engine.ts
+// frontend/src/features/profile/geometry/engine.ts
 var PRECISION = 4;
 function isFinitePoint(p) {
   return Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -6034,7 +6034,7 @@ function buildConformalFilm(cavity, thickness, options = {}) {
   };
 }
 
-// src/features/profile/geometry/primitives.ts
+// frontend/src/features/profile/geometry/primitives.ts
 function rectPolygon(x, y, w, h) {
   return [
     { x, y },
@@ -6249,7 +6249,7 @@ function discretizeBezierPath(anchors, closed, steps = 10) {
   return pts;
 }
 
-// src/features/profile/commands/operations.ts
+// frontend/src/features/profile/commands/operations.ts
 var seq = 1;
 var replay;
 function withReplayIds(seed, run) {
@@ -6599,7 +6599,7 @@ function isDescendantOf(doc, candidateId, ancestorId) {
   return false;
 }
 
-// src/features/profile/commands/cloneHelper.ts
+// frontend/src/features/profile/commands/cloneHelper.ts
 function expandWithGroupDescendants(doc, ids) {
   const seen = /* @__PURE__ */ new Set();
   const result = [];
@@ -6662,7 +6662,7 @@ function extractInternalBindings(bindings, nodeIds) {
   return bindings.filter((b) => nodeIds.has(b.sourceId) && nodeIds.has(b.targetId)).map((b) => deepClone(b));
 }
 
-// src/features/profile/commands/provenanceGuard.ts
+// frontend/src/features/profile/commands/provenanceGuard.ts
 var PROTECTED_SOURCES = /* @__PURE__ */ new Set([
   "user_specified",
   "manual_trace",
@@ -6764,10 +6764,10 @@ function checkAiCommandGuard(doc, cmd, provenance) {
   return null;
 }
 
-// src/features/profile/document/types.ts
+// frontend/src/features/profile/document/types.ts
 var SPROFILE_SCHEMA_VERSION = "1.0.0";
 
-// src/features/profile/document/validator.ts
+// frontend/src/features/profile/document/validator.ts
 function isObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -6908,7 +6908,7 @@ function convertLegacyDemoV1(raw) {
   };
 }
 
-// src/features/profile/materials/catalog.ts
+// frontend/src/features/profile/materials/catalog.ts
 var MATERIALS = {
   n_sub: { id: "n_sub", name: "N\u207A Substrate", short: "N\u207A Sub", category: "semiconductor", corp: "#E2A44D", ieee: "#D99B38", cad: "#E8C589", mono: "#D1D5DB", hatch: "none", stroke: "#7A541C" },
   n_drift: { id: "n_drift", name: "N-Drift / Epi", short: "N-Drift", category: "semiconductor", corp: "#F6E7B4", ieee: "#F9F0C8", cad: "#FAF4DC", mono: "#F9FAFB", hatch: "none", stroke: "#9B8746" },
@@ -6930,7 +6930,7 @@ var MATERIALS = {
 };
 var MATERIAL_LIST = Object.values(MATERIALS);
 
-// src/features/profile/commands/aiSafety.ts
+// frontend/src/features/profile/commands/aiSafety.ts
 var lengths = /* @__PURE__ */ new Set(["x", "y", "w", "h", "tx", "ty", "x1", "y1", "x2", "y2", "radius", "oxideThick", "taper", "length", "originX", "originY", "entryW", "tipW"]);
 var materials = /* @__PURE__ */ new Set(["mat", "oxideMat", "fillMat", "lowerFillMat"]);
 var textFields = /* @__PURE__ */ new Set(["text", "label"]);
@@ -6984,6 +6984,8 @@ function aiRestriction(doc, cmd) {
         if (spec) return "\u5DF2\u6709\u5DE5\u7A0B\u898F\u683C " + key + "\uFF0C\u8ACB\u5728\u898F\u683C\u9762\u677F\u78BA\u8A8D\u5F8C\u4FEE\u6539";
       }
       if (n.type === "layer" && k === "h" && n.physicalSpec) return "\u5DF2\u6709\u5DE5\u7A0B\u5C64\u539A\uFF0C\u8ACB\u5148\u78BA\u8A8D\u898F\u683C";
+      if (n.type === "branch" && n.lockMode !== "free" && ["angleDeg", "length", "originX", "originY"].includes(k)) return "\u8ACB\u5148\u78BA\u8A8D\u5206\u652F\u9396\u5B9A\u6A21\u5F0F";
+      if (k === "radius" && n.type === "trench" && n.stepped) return "\u968E\u68AF\u6E9D\u69FD\u66AB\u4E0D\u652F\u63F4\u6B64\u5713\u89D2";
       if (k === "radius" && n.type === "trench" && typeof v === "number" && v > Math.min((n.w - 2 * n.taper) * 0.48, n.h * 0.45)) {
         return "\u5E95\u89D2\u534A\u5F91\u8D85\u904E\u76EE\u524D\u6E9D\u69FD\u5E7E\u4F55\u4E0A\u9650\uFF0C\u8ACB\u7E2E\u5C0F\u534A\u5F91";
       }
@@ -7004,7 +7006,7 @@ function aiRestriction(doc, cmd) {
   if (cmd.type === "spec.set") {
     const n = doc.nodes[cmd.nodeId];
     const s = cmd.spec;
-    if (!n || !ab.nodeIds.includes(n.id) || n.locked || n.specs?.[cmd.paramKey] || !["depth", "width", "height", "thickness", "oxideThick", "length", "radius"].includes(cmd.paramKey) || !s || !["nm", "um"].includes(s.unit) || Object.keys(s).some((k) => !["unit", "nominal", "min", "max"].includes(k)) || Object.values(doc.nodes).some((d) => d.type === "dimension" && d.targetNodeId === n.id && d.targetParam === cmd.paramKey)) return "\u53EA\u5141\u8A31\u65B0\u589E\u672A\u7D81\u5B9A\u7684\u9577\u5EA6\u898F\u683C";
+    if (!n || !ab.nodeIds.includes(n.id) || n.locked || n.parentId || n.specs?.[cmd.paramKey] || n.type === "layer" && n.physicalSpec && cmd.paramKey === "thickness" || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id)) || !["depth", "width", "height", "thickness", "oxideThick", "length", "radius"].includes(cmd.paramKey) || !s || !["nm", "um"].includes(s.unit) || Object.keys(s).some((k) => !["unit", "nominal", "min", "max"].includes(k)) || Object.values(doc.nodes).some((d) => d.type === "dimension" && d.targetNodeId === n.id && d.targetParam === cmd.paramKey)) return "\u53EA\u5141\u8A31\u65B0\u589E\u672A\u7D81\u5B9A\u7684\u9577\u5EA6\u898F\u683C";
     return;
   }
   if (cmd.type === "module.insert") {
@@ -7034,7 +7036,7 @@ function validateAiResult(doc) {
   }
 }
 
-// src/features/profile/commands/wave2Handlers.ts
+// frontend/src/features/profile/commands/wave2Handlers.ts
 var LENGTH_UNITS = ["nm", "um"];
 function areUnitsCompatible(a, b) {
   if (a === b) return true;
@@ -7353,7 +7355,9 @@ function applyWave2Command(doc, cmd, provenance) {
       } else {
         delete copy.moduleRef;
       }
-      copy.provenance = { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+      if (!isNodeProtected(copy) && !(cmd.mode === "pinned" && provenance === "user_specified" && copy.provenance)) {
+        copy.provenance = { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+      }
       doc.nodes[copy.id] = copy;
       ab.nodeIds.push(copy.id);
       created.push(copy.id);
@@ -7399,7 +7403,7 @@ function applyWave2Command(doc, cmd, provenance) {
   return null;
 }
 
-// src/features/profile/commands/bus.ts
+// frontend/src/features/profile/commands/bus.ts
 function applySingleCommand(doc, cmd, provenance) {
   const guardErr = checkAiCommandGuard(doc, cmd, provenance);
   if (guardErr) return guardErr;
@@ -7865,7 +7869,7 @@ var ProfileCommandBus = class {
   }
 };
 
-// src/features/profile/commands/ai.ts
+// frontend/src/features/profile/commands/ai.ts
 function requireInput(ok, message) {
   if (!ok) throw new Error(message);
 }
@@ -8008,7 +8012,7 @@ function compileAi(doc, artboardId, selection, operations, module, onBlocked) {
   }
 }
 
-// src/features/profile/headless/schema.ts
+// frontend/src/features/profile/headless/schema.ts
 var COMMAND_SCHEMAS = [
   {
     type: "doc.rename",
@@ -8206,13 +8210,13 @@ var COMMAND_SCHEMAS = [
   },
   {
     type: "spec.set",
-    description: "\u8A2D\u5B9A\u6216\u66F4\u65B0\u7BC0\u9EDE\u7684\u5DE5\u7A0B\u898F\u683C\u771F\u503C\uFF08\u8207\u8996\u89BA\u5C3A\u5BF8\u5206\u96E2\uFF0C\u9A57\u8B49 Min/Nominal/Max \u8207\u55AE\u4F4D\uFF09",
+    description: "AI \u53EA\u5141\u8A31\u70BA\u672A\u7D81\u5B9A\u7684\u6B04\u4F4D\u65B0\u589E\u9577\u5EA6\u898F\u683C\uFF08\u8207\u756B\u9762\u5C3A\u5BF8\u5206\u96E2\uFF09",
     aiAllowed: true,
     required: ["nodeId", "paramKey", "spec"],
     properties: {
       nodeId: { type: "string", description: "\u76EE\u6A19\u7BC0\u9EDE ID" },
       paramKey: { type: "string", description: "\u53C3\u6578\u9375\uFF08\u5982 oxideThick, depth, thickness\uFF09" },
-      spec: { type: "object", description: "{ nominal?, min?, max?, unit: nm|um|deg|ratio }" }
+      spec: { type: "object", description: "{ nominal?, min?, max?, unit: nm|um }" }
     }
   },
   {
@@ -8276,7 +8280,7 @@ var COMMAND_SCHEMAS = [
   }
 ];
 
-// src/features/profile/headless/cli.ts
+// frontend/src/features/profile/headless/cli.ts
 function readStdin() {
   return new Promise((resolve, reject) => {
     let data = "";

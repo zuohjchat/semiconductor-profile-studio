@@ -4,7 +4,7 @@ import { revision } from '../../../shared/workspace'
 import * as api from '../api'
 import { compileAi } from '../commands/ai'
 import { deepClone, getNodeBounds } from '../commands/bus'
-import { contentKey, replay, type ReviewGroup } from '../state/aiReplay'
+import { contentKey, replay, resolveEnabled, type ReviewGroup } from '../state/aiReplay'
 import type { StudioStore } from '../state/studioStore'
 import type { CloudWorkspace } from '../state/useCloudWorkspace'
 import StudioAiReview from './StudioAiReview.vue'
@@ -127,7 +127,7 @@ const anchorStyle = computed(() => {
       const topPx = belowY > 540 && aboveY > 78 ? aboveY : Math.max(78, Math.min(belowY, 560))
       return {
         left: `clamp(${leftInset + 96}px, ${Math.round(cx)}px, calc(100% - ${rightInset + 96}px))`,
-        top: `${Math.round(topPx)}px`,
+        top: `min(${Math.round(topPx)}px, calc(100% - ${hud ? 110 : 56}px))`,
         transform: 'translateX(-50%)',
       }
     }
@@ -176,6 +176,20 @@ function onEscape() {
   close()
 }
 
+function focusSelection() {
+  const boxes = selectedNodes.value.map(getNodeBounds).filter((b): b is NonNullable<typeof b> => Boolean(b))
+  if (!boxes.length) return
+  const cx = (Math.min(...boxes.map((b) => b.x)) + Math.max(...boxes.map((b) => b.x + b.w))) / 2
+  const cy = (Math.min(...boxes.map((b) => b.y)) + Math.max(...boxes.map((b) => b.y + b.h))) / 2
+  const stage = document.querySelector('.stage-svg') as SVGSVGElement | null
+  if (stage) {
+    const rect = stage.getBoundingClientRect()
+    store.ui.view.x = rect.width / 2 - cx * store.ui.view.scale
+    store.ui.view.y = rect.height / 2 - cy * store.ui.view.scale
+  }
+  emit('focusNode', selectedNodes.value[0].id)
+}
+
 function launch() {
   returnFocus = document.activeElement as HTMLElement
   open.value = true
@@ -222,7 +236,13 @@ async function search(card?: Card) {
     if (card) {
       const data = await api.callJson<{ card: Card; source: unknown }>(sourceUrl(card))
       if (request.signal.aborted) return
-      if (card.kind === 'module') { source.value = data.card; prompt.value = '使用模組'; searchOpen.value = false; nextTick(() => input.value?.focus()) }
+      if (card.kind === 'module') {
+        store.ui.selectedIds = []
+        source.value = data.card
+        prompt.value = '使用模組'
+        searchOpen.value = false
+        nextTick(() => input.value?.focus())
+      }
       else detail.value = JSON.stringify(data.source, null, 2)
     } else {
       source.value = undefined
@@ -239,12 +259,14 @@ async function search(card?: Card) {
 function rebuild(ids: string[]) {
   if (!base || phase.value === 'applying') return
   preview.value = undefined
-  checked.value = ids
+  const enabled = resolveEnabled(groups.value, ids)
+  checked.value = enabled
   emit('loaded', null)
   message.value = ''
   phase.value = 'review'
+  if (!enabled.length) { message.value = '請選擇可採用的項目'; return }
   try {
-    const next = replay(base.document, groups.value, ids, base.requestId)
+    const next = replay(base.document, groups.value, enabled, base.requestId)
     checked.value = next.enabled
     preview.value = next
     emit('loaded', {
@@ -305,6 +327,11 @@ async function apply() {
       if (!result.ok) throw Error(result.reason)
       store.showToast('已套到畫布，尚未儲存。Ctrl+Z 復原，Ctrl+S 儲存')
     }
+    if (!state.conflict.open) {
+      const kept = body.selectedIds.filter((id) => Boolean(store.doc.value.nodes[id]))
+      const created = (next.result.createdIds ?? []).filter((id) => Boolean(store.doc.value.nodes[id]))
+      store.ui.selectedIds = kept.length ? kept : created
+    }
     close()
   } catch (e) { if (base === body) { clear(); fail(e) } }
 }
@@ -319,8 +346,6 @@ async function apply() {
     :data-phase="phase"
     role="region"
     aria-label="Studio AI 情境列"
-    @keydown.stop
-    @keydown.esc.prevent="onEscape"
   >
     <button v-if="!open" ref="trigger" type="button" class="ai-pill" @click="launch">
       <span class="ai-spark">✦</span>
@@ -329,12 +354,18 @@ async function apply() {
       <span class="ai-pill-scope">{{ triggerLabel }}</span>
     </button>
 
-    <div v-else class="ai-card">
+    <div
+      v-else
+      class="ai-card"
+      @keydown.stop
+      @keydown.esc="!$event.isComposing && ($event.preventDefault(), onEscape())"
+    >
       <header class="ai-head">
         <button
           type="button"
           class="ai-scope"
-          :title="`${store.activeArtboard.value.name} · ${scopeSummary}`"
+          :title="`${store.activeArtboard.value.name} · ${scopeSummary}（點擊定位）`"
+          @click="focusSelection"
           @mouseenter="emit('focusNode', store.ui.selectedIds[0] ?? null)"
           @mouseleave="emit('focusNode', null)"
         >

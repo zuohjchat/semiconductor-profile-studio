@@ -88,7 +88,7 @@ def _mapping(x):
 
 
 def _card(kind, info, source, version, q="", limits=None, spec="", filters=None, voltage=None):
-    nodes = source["nodes"]
+    nodes = source.get("nodes") or {}
     boards = {key: board["id"] for board in source.get("artboards", []) for key in board["nodeIds"]}
     conditions = [info.get(k) for k in ("techTag", "category", "description") if info.get(k)]
     tags = [info["name"], info.get("projectName", ""), *conditions]
@@ -115,13 +115,16 @@ def _card(kind, info, source, version, q="", limits=None, spec="", filters=None,
                 dependencies.append(var)
                 val = _mapping(source.get("sharedSpecs", {}).get(var))
             specs.append((loc, field, val))
-    for binding in source["bindings"]:
+    for binding in source.get("bindings") or []:
         if not binding.get("detached"):
             dependencies.append(f"{binding.get('sourceId')} → {binding.get('targetId')}")
-    params = source.get("paramsSchema", {})
+    params = _mapping(source.get("paramsSchema"))
+    defaults = _mapping(source.get("defaults"))
     for key, raw in params.items():
-        val = _mapping(raw)
-        specs.append(("params", key, dict(val, nominal=source["defaults"].get(key))))
+        val = dict(_mapping(raw))
+        if defaults.get(key) is not None:
+            val["nominal"] = defaults[key]
+        specs.append(("params", key, val))
     searchable = [*tags, *structures, *materials, *params, *(key for _, key, _ in specs)]
     fields = {"material": materials, "structure": structures, "platform": [info.get("techTag", "")],
               "station": tags}

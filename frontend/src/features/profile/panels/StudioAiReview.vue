@@ -55,12 +55,9 @@ function groupKind(g: ReviewGroup): 'added' | 'modified' | 'board' {
         class="ai-btn sm"
         :class="{ active: showGhost === false }"
         :disabled="busy"
-        title="點擊或按住切換原圖與候選預覽"
-        @pointerdown="emit('preview', false)"
-        @pointerup="emit('preview', true)"
-        @pointerleave="showGhost === false && emit('preview', true)"
+        title="切換原圖與候選預覽"
         @click="emit('preview', showGhost === false)"
-      >{{ showGhost === false ? '👁 檢視原圖中' : '👁 暫看原圖' }}</button>
+      >{{ showGhost === false ? '👁 恢復預覽' : '👁 暫看原圖' }}</button>
       <button type="button" class="ai-btn sm" @click="detailsExpanded = !detailsExpanded">
         {{ detailsExpanded ? '收合明細' : '展開明細' }}
       </button>

@@ -50,8 +50,12 @@ async def contract_stub(context: dict) -> dict:
     if prompt == "模擬非法命令":
         return {"operations": [{"field": "node.update", "id": "*", "value": 1}]}
     if context.get("source") and prompt == "使用模組":
+        if context["targets"]:
+            return {"clarification": "插入參考模組作用於目前畫板，請先清除選取物件後再試。"}
         return {"operations": [{"id": "@new", "field": "module", "value": context["source"]["id"]}]}
     if "建立溝槽" in prompt:
+        if context["targets"]:
+            return {"clarification": "建立新溝槽初稿請先清除選取物件。"}
         match = re.fullmatch(r"建立溝槽\s*寬\s*(\d+(?:\.\d+)?)\s*(px|nm|um|μm)\s*深\s*(\d+(?:\.\d+)?)\s*\2", prompt)
         if not match:
             return {"clarification": "請補齊寬度、深度和相同單位，例如「建立溝槽寬100px 深200px」。"}
@@ -60,8 +64,12 @@ async def contract_stub(context: dict) -> dict:
                                 "value": float(depth), "unit": unit.replace("μ", "u")}]}
     font = re.fullmatch(r"字級設為(\d+)", prompt)
     if font:
+        if context["targets"]:
+            return {"clarification": "調整畫板字級請先清除選取物件。"}
         return {"operations": [{"id": "@board", "field": "fontSize", "value": int(font.group(1))}]}
     if prompt in ("隱藏圖例", "顯示圖例"):
+        if context["targets"]:
+            return {"clarification": "切換畫板圖例請先清除選取物件。"}
         return {"operations": [{"id": "@board", "field": "showLegend", "value": prompt == "顯示圖例"}]}
     if not context["targets"]:
         return {"clarification": "請選取要調整的物件，或輸入建立溝槽的寬度與深度。"}
