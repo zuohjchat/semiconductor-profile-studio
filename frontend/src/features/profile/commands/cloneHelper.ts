@@ -1,0 +1,106 @@
+import type {
+  ProfileDocument,
+  ProfileNode,
+  ProvenanceRecord,
+  StructuralBinding,
+} from '../document/types'
+import { deepClone, nextUid } from './operations'
+
+export interface ClonedSubgraph {
+  nodes: ProfileNode[]
+  bindings: StructuralBinding[]
+  idMap: Map<string, string>
+}
+
+/**
+ * Expand a list of node IDs to include all nested group descendants, preserving order.
+ */
+export function expandWithGroupDescendants(doc: ProfileDocument, ids: string[]): ProfileNode[] {
+  const seen = new Set<string>()
+  const result: ProfileNode[] = []
+  const visit = (id: string) => {
+    if (seen.has(id)) return
+    const node = doc.nodes[id]
+    if (!node) return
+    seen.add(id)
+    result.push(node)
+    if (node.type === 'group') {
+      for (const cid of node.childIds) visit(cid)
+    }
+  }
+  for (const id of ids) visit(id)
+  return result
+}
+
+/**
+ * Clone a set of nodes and their internal bindings, rebuilding a full ID map
+ * so parentId, group.childIds, branch.attachTrenchId, callout.targetNodeId,
+ * and StructuralBinding sourceId/targetId never dangle or cross-link to originals.
+ */
+export function cloneSubgraph(
+  sourceNodes: ProfileNode[],
+  sourceBindings: StructuralBinding[],
+  transform: (node: ProfileNode) => ProfileNode = (n) => deepClone(n),
+  overrideProvenance?: ProvenanceRecord,
+): ClonedSubgraph {
+  const idMap = new Map<string, string>()
+  for (const orig of sourceNodes) {
+    idMap.set(orig.id, nextUid(orig.type.slice(0, 2)))
+  }
+
+  const nodes: ProfileNode[] = []
+  for (const orig of sourceNodes) {
+    const copy = transform(orig)
+    copy.id = idMap.get(orig.id)!
+    copy.parentId = orig.parentId && idMap.has(orig.parentId) ? idMap.get(orig.parentId)! : null
+    if (copy.type === 'group') {
+      copy.childIds = copy.childIds
+        .map((cid) => idMap.get(cid))
+        .filter((cid): cid is string => Boolean(cid))
+    }
+    if (copy.type === 'branch') {
+      copy.attachTrenchId =
+        copy.attachTrenchId && idMap.has(copy.attachTrenchId)
+          ? idMap.get(copy.attachTrenchId)!
+          : null
+    }
+    if (copy.type === 'callout') {
+      copy.targetNodeId =
+        copy.targetNodeId && idMap.has(copy.targetNodeId)
+          ? idMap.get(copy.targetNodeId)!
+          : undefined
+    }
+    if (overrideProvenance) {
+      copy.provenance = { ...overrideProvenance }
+    }
+    nodes.push(copy)
+  }
+
+  const bindings: StructuralBinding[] = []
+  for (const b of sourceBindings) {
+    const newSrc = idMap.get(b.sourceId)
+    const newTgt = idMap.get(b.targetId)
+    if (newSrc && newTgt) {
+      bindings.push({
+        ...deepClone(b),
+        id: nextUid('bind'),
+        sourceId: newSrc,
+        targetId: newTgt,
+      })
+    }
+  }
+
+  return { nodes, bindings, idMap }
+}
+
+/**
+ * Filter bindings whose both endpoints belong to a given node set (used when saving a component).
+ */
+export function extractInternalBindings(
+  bindings: StructuralBinding[],
+  nodeIds: Set<string>,
+): StructuralBinding[] {
+  return bindings
+    .filter((b) => nodeIds.has(b.sourceId) && nodeIds.has(b.targetId))
+    .map((b) => deepClone(b))
+}

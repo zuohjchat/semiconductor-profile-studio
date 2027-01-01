@@ -3,8 +3,9 @@ import { ref } from 'vue'
 import { TEMPLATE_LIST, type TemplateKey } from '../document/templates'
 import type { PublicationStyle } from '../materials/catalog'
 import type { StudioStore } from '../state/studioStore'
+import type { CloudWorkspace } from '../state/useCloudWorkspace'
 
-const props = defineProps<{ store: StudioStore }>()
+const props = defineProps<{ store: StudioStore; cloud: CloudWorkspace }>()
 const emit = defineEmits<{
   (e: 'export-svg'): void
   (e: 'export-png-transparent'): void
@@ -24,7 +25,12 @@ function onRename(e: Event) {
 }
 
 function onTemplateChange(e: Event) {
+  if (props.store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要切換範例並放棄未存修改？')) {
+    ;(e.target as HTMLSelectElement).value = props.store.ui.templateKey
+    return
+  }
   const key = (e.target as HTMLSelectElement).value as TemplateKey
+  props.cloud.clearBinding()
   props.store.loadTemplate(key)
   emit('zoom-fit')
 }
@@ -50,6 +56,12 @@ function onFileChange(e: Event) {
   <Teleport to="#topbar-workbench">
     <div class="tb-bar">
       <div class="tb-group">
+        <button
+          type="button"
+          class="tb-mini hub-trigger"
+          title="開啟我的專案檔案庫"
+          @click="cloud.openHub()"
+        >⊞ 檔案庫</button>
         <input
           class="doc-input"
           type="text"
@@ -57,11 +69,22 @@ function onFileChange(e: Event) {
           aria-label="文件名稱"
           @change="onRename"
         />
-        <span
-          class="dirty-dot"
-          :class="{ dirty: store.isDirty.value }"
-          :title="store.isDirty.value ? '有未儲存變更' : '已儲存'"
-        />
+        <button
+          type="button"
+          class="rev-pill"
+          :title="cloud.state.currentRevNum ? `目前版本 v${cloud.state.currentRevNum}，點擊查看歷史或存新版 (Ctrl+Shift+S)` : '尚未歸檔，點擊或按 Ctrl+S 儲存至專案'"
+          @click="cloud.openRevisions(false)"
+        >
+          <span class="dirty-dot" :class="{ dirty: store.isDirty.value }" />
+          <span>{{ cloud.state.currentRevNum ? `v${cloud.state.currentRevNum}` : '未歸檔' }}</span>
+        </button>
+        <button
+          type="button"
+          class="tb-mini"
+          :disabled="cloud.state.saveStatus === 'saving'"
+          title="儲存目前工作內容 (Ctrl+S)"
+          @click="cloud.saveWorking()"
+        >{{ cloud.state.saveStatus === 'saving' ? '儲存中…' : '儲存' }}</button>
         <select
           class="tb-select"
           :value="store.ui.templateKey"
@@ -233,6 +256,24 @@ function onFileChange(e: Event) {
 }
 .doc-input:hover { background: var(--surface-subtle); border-color: var(--line); }
 .doc-input:focus { outline: none; background: var(--surface); border-color: var(--accent); }
+.hub-trigger { font-weight: 700; color: var(--ink); }
+.rev-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rev-pill:hover { border-color: var(--accent); color: var(--accent); }
 .dirty-dot {
   width: 7px;
   height: 7px;
@@ -356,4 +397,13 @@ function onFileChange(e: Event) {
 .exp-item span { font-size: 10.5px; color: var(--muted); }
 .exp-item:hover { background: var(--surface-hover); }
 .exp-sep { height: 1px; background: var(--line); margin: 4px 0; }
+@media (max-width: 1380px) {
+  .tb-bar { gap: 3px; }
+  .tb-group { gap: 3px; }
+  .doc-input { width: 78px; flex: 0 1 78px; font-size: 11px; }
+  .tb-select { max-width: 86px; font-size: 10.5px; padding: 0 4px; }
+  .tb-mini { padding: 0 5px; font-size: 10.5px; }
+  .seg-btn { padding: 3px 4px; font-size: 10.5px; }
+  .tb-primary { padding: 0 7px; font-size: 11px; }
+}
 </style>

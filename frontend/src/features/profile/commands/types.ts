@@ -44,9 +44,10 @@ export interface DispatchOptions {
 
 export interface CommandError {
   ok: false
-  code: GeometryErrorCode | 'NOT_FOUND' | 'LOCKED' | 'INVALID_COMMAND' | 'PROVENANCE_PROTECTED'
+  code: GeometryErrorCode | 'NOT_FOUND' | 'LOCKED' | 'INVALID_COMMAND' | 'PROVENANCE_PROTECTED' | 'DUPLICATE_ID'
   reason: string
   targetId?: string
+  commandIndex?: number
   maxValidThickness?: number
 }
 

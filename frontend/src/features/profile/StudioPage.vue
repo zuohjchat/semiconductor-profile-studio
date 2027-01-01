@@ -7,16 +7,21 @@ import CommandPalette from './panels/CommandPalette.vue'
 import ContextMenu from './panels/ContextMenu.vue'
 import InspectorPanel from './panels/InspectorPanel.vue'
 import LibraryDrawer from './panels/LibraryDrawer.vue'
+import RevisionModal from './panels/RevisionModal.vue'
+import SaveProjectModal from './panels/SaveProjectModal.vue'
 import StatusBar from './panels/StatusBar.vue'
 import StructureTree from './panels/StructureTree.vue'
 import ToolRail from './panels/ToolRail.vue'
 import TopbarWorkbench from './panels/TopbarWorkbench.vue'
+import WorkspaceHubModal from './panels/WorkspaceHubModal.vue'
 import { createStudioStore, type StudioTool } from './state/studioStore'
+import { createCloudWorkspace } from './state/useCloudWorkspace'
 
 defineProps<{ title: string }>()
 
 const store = createStudioStore()
 const canvasRef = ref<InstanceType<typeof StudioCanvas>>()
+const cloud = createCloudWorkspace(store, () => buildThumbnailSvg())
 
 // 機敏圖面紅線：僅接上 workspace.ts protect() 未存保護，嚴禁使用 shared/recovery.ts
 protect(() => store.isDirty.value)
@@ -50,6 +55,12 @@ function buildCleanSvgMarkup(transparent = false, composite = false): { svg: str
   const vp = clone.querySelector('g[transform]')
   if (vp) vp.removeAttribute('transform')
   return { svg: new XMLSerializer().serializeToString(clone), width, height }
+}
+
+function buildThumbnailSvg(): string {
+  const res = buildCleanSvgMarkup(false, false)
+  if (!res) return ''
+  return res.svg.replace(/width="[^"]*"\s*height="[^"]*"/, 'width="100%" height="100%"')
 }
 
 async function withCleanExportState(composite: boolean, fn: () => void) {
@@ -146,9 +157,11 @@ function onExportSprofile() {
 }
 
 function onImportFile(file: File) {
+  if (store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要匯入新檔並取代目前畫布？')) return
   const reader = new FileReader()
   reader.onload = () => {
     if (typeof reader.result === 'string' && store.importJsonText(reader.result)) {
+      cloud.clearBinding()
       canvasRef.value?.zoomFit()
     }
   }
@@ -199,6 +212,12 @@ function isTypingTarget(el: EventTarget | null): boolean {
 
 function onGlobalKeyDown(e: KeyboardEvent) {
   const k = e.key.toLowerCase()
+  if ((e.ctrlKey || e.metaKey) && k === 's') {
+    e.preventDefault()
+    if (e.shiftKey) void cloud.openRevisions(true)
+    else void cloud.saveWorking()
+    return
+  }
   if ((e.ctrlKey || e.metaKey) && k === 'k') {
     e.preventDefault()
     store.ui.commandPaletteOpen = !store.ui.commandPaletteOpen
@@ -276,6 +295,7 @@ onUnmounted(() => {
   <div class="studio-shell">
     <TopbarWorkbench
       :store="store"
+      :cloud="cloud"
       @export-svg="onExportSvg"
       @export-png-transparent="onExportPng(2, true)"
       @export-png-2x="onExportPng(2, false)"
@@ -315,6 +335,9 @@ onUnmounted(() => {
       @export-png="onExportPng(2, false)"
       @zoom-fit="canvasRef?.zoomFit()"
     />
+    <WorkspaceHubModal :store="store" :cloud="cloud" @zoom-fit="canvasRef?.zoomFit()" />
+    <RevisionModal :cloud="cloud" @zoom-fit="canvasRef?.zoomFit()" />
+    <SaveProjectModal :store="store" :cloud="cloud" @export-sprofile="onExportSprofile" />
   </div>
 </template>
 

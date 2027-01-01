@@ -1,0 +1,7595 @@
+// frontend/node_modules/clipper2-ts/dist/Core.js
+var ClipType;
+(function(ClipType2) {
+  ClipType2[ClipType2["NoClip"] = 0] = "NoClip";
+  ClipType2[ClipType2["Intersection"] = 1] = "Intersection";
+  ClipType2[ClipType2["Union"] = 2] = "Union";
+  ClipType2[ClipType2["Difference"] = 3] = "Difference";
+  ClipType2[ClipType2["Xor"] = 4] = "Xor";
+})(ClipType || (ClipType = {}));
+var PathType;
+(function(PathType2) {
+  PathType2[PathType2["Subject"] = 0] = "Subject";
+  PathType2[PathType2["Clip"] = 1] = "Clip";
+})(PathType || (PathType = {}));
+var FillRule;
+(function(FillRule2) {
+  FillRule2[FillRule2["EvenOdd"] = 0] = "EvenOdd";
+  FillRule2[FillRule2["NonZero"] = 1] = "NonZero";
+  FillRule2[FillRule2["Positive"] = 2] = "Positive";
+  FillRule2[FillRule2["Negative"] = 3] = "Negative";
+})(FillRule || (FillRule = {}));
+var PointInPolygonResult;
+(function(PointInPolygonResult2) {
+  PointInPolygonResult2[PointInPolygonResult2["IsOn"] = 0] = "IsOn";
+  PointInPolygonResult2[PointInPolygonResult2["IsInside"] = 1] = "IsInside";
+  PointInPolygonResult2[PointInPolygonResult2["IsOutside"] = 2] = "IsOutside";
+})(PointInPolygonResult || (PointInPolygonResult = {}));
+var maxSafeInteger = Number.MAX_SAFE_INTEGER;
+var maxDeltaForSafeProduct = Math.floor(Math.sqrt(maxSafeInteger));
+function productError(a, b, p) {
+  let t = 134217729 * a;
+  const ah = t - (t - a), al = a - ah;
+  t = 134217729 * b;
+  const bh = t - (t - b), bl = b - bh;
+  return al * bl - (p - ah * bh - al * bh - ah * bl);
+}
+function safeMultiplyDifference(a, b, c, d) {
+  if (Math.abs(a) < 67108864 && Math.abs(b) < 67108864 && Math.abs(c) < 67108864 && Math.abs(d) < 67108864) {
+    return a * b - c * d;
+  }
+  const p = a * b, q = c * d;
+  const s = p - q;
+  const bv = p - s;
+  const sErr = p - (s + bv) + (bv - q);
+  return s + (sErr + (productError(a, b, p) - productError(c, d, q)));
+}
+function safeMultiplySum(a, b, c, d) {
+  if (Math.abs(a) < 67108864 && Math.abs(b) < 67108864 && Math.abs(c) < 67108864 && Math.abs(d) < 67108864) {
+    return a * b + c * d;
+  }
+  const p = a * b, q = c * d;
+  const s = p + q;
+  const bv = s - p;
+  const sErr = p - (s - bv) + (q - bv);
+  return s + (sErr + (productError(a, b, p) + productError(c, d, q)));
+}
+var B0 = BigInt(0);
+var B2 = BigInt(2);
+var B4 = BigInt(4);
+var B64 = BigInt(64);
+var UINT64_MASK = BigInt("0xFFFFFFFFFFFFFFFF");
+var IC_MaxInt64 = BigInt("9223372036854775807");
+var IC_MaxCoord = Number(IC_MaxInt64 / B4);
+var IC_Invalid64 = Number(IC_MaxInt64);
+var IC_floatingPointTolerance = 1e-12;
+var IC_defaultMinimumEdgeLength = 0.1;
+var IC_maxCoordForSafeAreaProduct = Math.floor(maxDeltaForSafeProduct / 2);
+var IC_maxCoordForSafeCrossSq = Math.floor(Math.sqrt(Math.sqrt(maxSafeInteger / 4)));
+var IC_maxArcSteps = 4194304;
+function maxSafeCoordinateForScale(scale) {
+  if (!Number.isFinite(scale)) {
+    throw new RangeError("Scale must be a finite number");
+  }
+  const absScale = Math.abs(scale);
+  if (absScale === 0)
+    return Number.POSITIVE_INFINITY;
+  return maxSafeInteger / absScale;
+}
+function checkSafeScaleValue(value, maxAbs, context) {
+  if (!Number.isFinite(value) || Math.abs(value) > maxAbs) {
+    throw new RangeError(`Scaled coordinate exceeds Number.MAX_SAFE_INTEGER in ${context}`);
+  }
+}
+function ensureSafeInteger(value, context) {
+  if (!Number.isFinite(value) || Math.abs(value) > maxSafeInteger) {
+    throw new RangeError(`Coordinate exceeds Number.MAX_SAFE_INTEGER in ${context}`);
+  }
+}
+function crossProduct(pt1, pt2, pt3) {
+  const a = pt2.x - pt1.x;
+  const b = pt3.y - pt2.y;
+  const c = pt2.y - pt1.y;
+  const d = pt3.x - pt2.x;
+  if (Math.abs(a) < maxDeltaForSafeProduct && Math.abs(b) < maxDeltaForSafeProduct && Math.abs(c) < maxDeltaForSafeProduct && Math.abs(d) < maxDeltaForSafeProduct) {
+    return a * b - c * d;
+  }
+  return safeMultiplyDifference(a, b, c, d);
+}
+function crossProductSign(pt1, pt2, pt3) {
+  const a = pt2.x - pt1.x;
+  const b = pt3.y - pt2.y;
+  const c = pt2.y - pt1.y;
+  const d = pt3.x - pt2.x;
+  if (Math.abs(a) < maxDeltaForSafeProduct && Math.abs(b) < maxDeltaForSafeProduct && Math.abs(c) < maxDeltaForSafeProduct && Math.abs(d) < maxDeltaForSafeProduct) {
+    const prod1 = a * b;
+    const prod2 = c * d;
+    return prod1 > prod2 ? 1 : prod1 < prod2 ? -1 : 0;
+  }
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || !Number.isSafeInteger(c) || !Number.isSafeInteger(d)) {
+    if (haveSafeCoords(pt1, pt2, pt3))
+      return crossProductSignBig(pt1, pt2, pt3);
+    const prod1 = a * b;
+    const prod2 = c * d;
+    return prod1 > prod2 ? 1 : prod1 < prod2 ? -1 : 0;
+  }
+  const bigProd1 = BigInt(a) * BigInt(b);
+  const bigProd2 = BigInt(c) * BigInt(d);
+  if (bigProd1 === bigProd2)
+    return 0;
+  return bigProd1 > bigProd2 ? 1 : -1;
+}
+function haveSafeCoords(pt1, pt2, pt3) {
+  return Number.isSafeInteger(pt1.x) && Number.isSafeInteger(pt1.y) && Number.isSafeInteger(pt2.x) && Number.isSafeInteger(pt2.y) && Number.isSafeInteger(pt3.x) && Number.isSafeInteger(pt3.y);
+}
+function crossProductSignBig(pt1, pt2, pt3) {
+  const x2 = BigInt(pt2.x), y2 = BigInt(pt2.y);
+  const prod1 = (x2 - BigInt(pt1.x)) * (BigInt(pt3.y) - y2);
+  const prod2 = (y2 - BigInt(pt1.y)) * (BigInt(pt3.x) - x2);
+  return prod1 > prod2 ? 1 : prod1 < prod2 ? -1 : 0;
+}
+function checkPrecision(precision) {
+  if (precision < -8 || precision > 8) {
+    throw new Error("Error: Precision is out of range.");
+  }
+}
+function isAlmostZero(value) {
+  return Math.abs(value) <= IC_floatingPointTolerance;
+}
+function triSign(x) {
+  return x < 0 ? -1 : x > 0 ? 1 : 0;
+}
+function multiplyUInt64(a, b) {
+  const aBig = BigInt(a);
+  const bBig = BigInt(b);
+  const res = aBig * bBig;
+  return {
+    lo64: res & UINT64_MASK,
+    hi64: res >> B64
+  };
+}
+function productsAreEqual(a, b, c, d) {
+  const absA = Math.abs(a);
+  const absB = Math.abs(b);
+  const absC = Math.abs(c);
+  const absD = Math.abs(d);
+  if (absA < maxDeltaForSafeProduct && absB < maxDeltaForSafeProduct && absC < maxDeltaForSafeProduct && absD < maxDeltaForSafeProduct) {
+    return a * b === c * d;
+  }
+  const signAb = (a < 0 ? -1 : a > 0 ? 1 : 0) * (b < 0 ? -1 : b > 0 ? 1 : 0);
+  const signCd = (c < 0 ? -1 : c > 0 ? 1 : 0) * (d < 0 ? -1 : d > 0 ? 1 : 0);
+  if (signAb !== signCd)
+    return false;
+  if (signAb === 0)
+    return true;
+  if (!Number.isSafeInteger(absA) || !Number.isSafeInteger(absB) || !Number.isSafeInteger(absC) || !Number.isSafeInteger(absD)) {
+    return a * b === c * d;
+  }
+  const bigA = BigInt(absA);
+  const bigB = BigInt(absB);
+  const bigC = BigInt(absC);
+  const bigD = BigInt(absD);
+  return bigA * bigB === bigC * bigD;
+}
+function isCollinear(pt1, sharedPt, pt2) {
+  const a = sharedPt.x - pt1.x;
+  const b = pt2.y - sharedPt.y;
+  const c = sharedPt.y - pt1.y;
+  const d = pt2.x - sharedPt.x;
+  if (Math.abs(a) < maxDeltaForSafeProduct && Math.abs(b) < maxDeltaForSafeProduct && Math.abs(c) < maxDeltaForSafeProduct && Math.abs(d) < maxDeltaForSafeProduct) {
+    return a * b === c * d;
+  }
+  return isCollinearLarge(pt1, sharedPt, pt2, a, b, c, d);
+}
+function isCollinearLarge(pt1, sharedPt, pt2, a, b, c, d) {
+  if ((!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || !Number.isSafeInteger(c) || !Number.isSafeInteger(d)) && haveSafeCoords(pt1, sharedPt, pt2)) {
+    return crossProductSignBig(pt1, sharedPt, pt2) === 0;
+  }
+  return productsAreEqual(a, b, c, d);
+}
+function dotProduct(pt1, pt2, pt3) {
+  const a = pt2.x - pt1.x;
+  const b = pt3.x - pt2.x;
+  const c = pt2.y - pt1.y;
+  const d = pt3.y - pt2.y;
+  if (Math.abs(a) < maxDeltaForSafeProduct && Math.abs(b) < maxDeltaForSafeProduct && Math.abs(c) < maxDeltaForSafeProduct && Math.abs(d) < maxDeltaForSafeProduct) {
+    return a * b + c * d;
+  }
+  return safeMultiplySum(a, b, c, d);
+}
+function dotProductSign(pt1, pt2, pt3) {
+  const a = pt2.x - pt1.x;
+  const b = pt3.x - pt2.x;
+  const c = pt2.y - pt1.y;
+  const d = pt3.y - pt2.y;
+  if (Math.abs(a) < maxDeltaForSafeProduct && Math.abs(b) < maxDeltaForSafeProduct && Math.abs(c) < maxDeltaForSafeProduct && Math.abs(d) < maxDeltaForSafeProduct) {
+    const sum = a * b + c * d;
+    return sum > 0 ? 1 : sum < 0 ? -1 : 0;
+  }
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || !Number.isSafeInteger(c) || !Number.isSafeInteger(d)) {
+    const sum = a * b + c * d;
+    return sum > 0 ? 1 : sum < 0 ? -1 : 0;
+  }
+  const bigSum = BigInt(a) * BigInt(b) + BigInt(c) * BigInt(d);
+  if (bigSum === B0)
+    return 0;
+  return bigSum > B0 ? 1 : -1;
+}
+function icArea(path) {
+  const cnt = path.length;
+  if (cnt < 3)
+    return 0;
+  let allSmall = true;
+  for (let i = 0; i < cnt && allSmall; i++) {
+    const pt = path[i];
+    if (Math.abs(pt.x) >= IC_maxCoordForSafeAreaProduct || Math.abs(pt.y) >= IC_maxCoordForSafeAreaProduct) {
+      allSmall = false;
+    }
+  }
+  let prevPt = path[cnt - 1];
+  if (allSmall) {
+    let total = 0;
+    for (const pt of path) {
+      total += (prevPt.y + pt.y) * (prevPt.x - pt.x);
+      prevPt = pt;
+    }
+    return total * 0.5;
+  }
+  let totalBig = B0;
+  for (const pt of path) {
+    const sum = prevPt.y + pt.y;
+    const diff = prevPt.x - pt.x;
+    if (Number.isSafeInteger(sum) && Number.isSafeInteger(diff)) {
+      totalBig += BigInt(sum) * BigInt(diff);
+    } else if (Number.isSafeInteger(prevPt.y) && Number.isSafeInteger(pt.y) && Number.isSafeInteger(prevPt.x) && Number.isSafeInteger(pt.x)) {
+      const sumBig = BigInt(prevPt.y) + BigInt(pt.y);
+      const diffBig = BigInt(prevPt.x) - BigInt(pt.x);
+      totalBig += sumBig * diffBig;
+    } else {
+      totalBig += BigInt(Math.round(sum * diff));
+    }
+    prevPt = pt;
+  }
+  return Number(totalBig) * 0.5;
+}
+function crossProductD(vec1, vec2) {
+  return vec1.y * vec2.x - vec2.y * vec1.x;
+}
+function dotProductD(vec1, vec2) {
+  return vec1.x * vec2.x + vec1.y * vec2.y;
+}
+function roundToEven(value) {
+  let r = Math.floor(value + 0.5);
+  const d = r - value;
+  if (d > 0.5 || d === 0.5 && (r & 1) !== 0)
+    r -= 1;
+  return r;
+}
+function roundAwayFromZero(value) {
+  return value > 0 ? Math.round(value) : -Math.round(-value) + 0;
+}
+function checkCastInt64(val) {
+  if (val >= IC_MaxCoord || val <= -IC_MaxCoord)
+    return IC_Invalid64;
+  return Math.round(val);
+}
+function getLineIntersectPt(seg1a, seg1b, seg2a, seg2b) {
+  let ln1a = seg1a, ln1b = seg1b, ln2a = seg2a, ln2b = seg2b;
+  if (seg1b.y > seg1a.y || seg1b.y === seg1a.y && seg1b.x < seg1a.x) {
+    ln1a = seg1b;
+    ln1b = seg1a;
+  }
+  if (seg2b.y > seg2a.y || seg2b.y === seg2a.y && seg2b.x < seg2a.x) {
+    ln2a = seg2b;
+    ln2b = seg2a;
+  }
+  const dy1 = ln1b.y - ln1a.y;
+  const dx1 = ln1b.x - ln1a.x;
+  const dy2 = ln2b.y - ln2a.y;
+  const dx2 = ln2b.x - ln2a.x;
+  const det = safeMultiplyDifference(dy1, dx2, dy2, dx1);
+  if (det === 0) {
+    return null;
+  }
+  const t = safeMultiplyDifference(ln1a.x - ln2a.x, dy2, ln1a.y - ln2a.y, dx2) / det;
+  if (t <= 0) {
+    return { x: ln1a.x, y: ln1a.y, z: ln1a.z || 0 };
+  } else if (t >= 1) {
+    return { x: ln1b.x, y: ln1b.y, z: ln1b.z || 0 };
+  } else {
+    return {
+      x: roundToEven(ln1a.x + t * dx1) + 0,
+      y: roundToEven(ln1a.y + t * dy1) + 0,
+      z: 0
+    };
+  }
+}
+function getLineIntersectPtD(ln1a, ln1b, ln2a, ln2b) {
+  const dy1 = ln1b.y - ln1a.y;
+  const dx1 = ln1b.x - ln1a.x;
+  const dy2 = ln2b.y - ln2a.y;
+  const dx2 = ln2b.x - ln2a.x;
+  const det = dy1 * dx2 - dy2 * dx1;
+  if (det === 0) {
+    return { success: false, ip: { x: 0, y: 0, z: 0 } };
+  }
+  const t = ((ln1a.x - ln2a.x) * dy2 - (ln1a.y - ln2a.y) * dx2) / det;
+  let ip;
+  if (t <= 0) {
+    ip = { ...ln1a, z: 0 };
+  } else if (t >= 1) {
+    ip = { ...ln1b, z: 0 };
+  } else {
+    ip = {
+      x: ln1a.x + t * dx1,
+      y: ln1a.y + t * dy1,
+      z: 0
+    };
+  }
+  return { success: true, ip };
+}
+function segsIntersect(seg1a, seg1b, seg2a, seg2b, inclusive = false) {
+  if (!inclusive) {
+    const s1 = crossProductSign(seg1a, seg2a, seg2b);
+    const s2 = crossProductSign(seg1b, seg2a, seg2b);
+    const s3 = crossProductSign(seg2a, seg1a, seg1b);
+    const s4 = crossProductSign(seg2b, seg1a, seg1b);
+    return s1 !== 0 && s2 !== 0 && s1 !== s2 && (s3 !== 0 && s4 !== 0 && s3 !== s4);
+  }
+  const res1 = crossProductSign(seg1a, seg2a, seg2b);
+  const res2 = crossProductSign(seg1b, seg2a, seg2b);
+  if (res1 !== 0 && res1 === res2)
+    return false;
+  const res3 = crossProductSign(seg2a, seg1a, seg1b);
+  const res4 = crossProductSign(seg2b, seg1a, seg1b);
+  if (res3 !== 0 && res3 === res4)
+    return false;
+  return res1 !== 0 || res2 !== 0 || res3 !== 0 || res4 !== 0;
+}
+function icGetBounds(path) {
+  if (path.length === 0)
+    return { left: 0, top: 0, right: 0, bottom: 0 };
+  const result = {
+    left: Number.MAX_SAFE_INTEGER,
+    top: Number.MAX_SAFE_INTEGER,
+    right: Number.MIN_SAFE_INTEGER,
+    bottom: Number.MIN_SAFE_INTEGER
+  };
+  for (const pt of path) {
+    if (pt.x < result.left)
+      result.left = pt.x;
+    if (pt.x > result.right)
+      result.right = pt.x;
+    if (pt.y < result.top)
+      result.top = pt.y;
+    if (pt.y > result.bottom)
+      result.bottom = pt.y;
+  }
+  return result.left === Number.MAX_SAFE_INTEGER ? { left: 0, top: 0, right: 0, bottom: 0 } : result;
+}
+function getClosestPtOnSegment(offPt, seg1, seg2) {
+  if (seg1.x === seg2.x && seg1.y === seg2.y)
+    return { x: seg1.x, y: seg1.y, z: 0 };
+  const dx = seg2.x - seg1.x;
+  const dy = seg2.y - seg1.y;
+  const q = safeMultiplySum(offPt.x - seg1.x, dx, offPt.y - seg1.y, dy) / safeMultiplySum(dx, dx, dy, dy);
+  const qClamped = q < 0 ? 0 : q > 1 ? 1 : q;
+  return {
+    // the offset is rounded half to even and then added, as in C++
+    x: seg1.x + roundToEven(qClamped * dx),
+    y: seg1.y + roundToEven(qClamped * dy),
+    z: 0
+  };
+}
+function icPointInPolygon(pt, polygon) {
+  const len = polygon.length;
+  let start = 0;
+  if (len < 3)
+    return PointInPolygonResult.IsOutside;
+  while (start < len && polygon[start].y === pt.y)
+    start++;
+  if (start === len)
+    return PointInPolygonResult.IsOutside;
+  let isAbove = polygon[start].y < pt.y;
+  const startingAbove = isAbove;
+  let val = 0;
+  let i = start + 1;
+  let end = len;
+  while (true) {
+    if (i === end) {
+      if (end === 0 || start === 0)
+        break;
+      end = start;
+      i = 0;
+    }
+    if (isAbove) {
+      while (i < end && polygon[i].y < pt.y)
+        i++;
+    } else {
+      while (i < end && polygon[i].y > pt.y)
+        i++;
+    }
+    if (i === end)
+      continue;
+    const curr = polygon[i];
+    const prev = i > 0 ? polygon[i - 1] : polygon[len - 1];
+    if (curr.y === pt.y) {
+      if (curr.x === pt.x || curr.y === prev.y && pt.x < prev.x !== pt.x < curr.x) {
+        return PointInPolygonResult.IsOn;
+      }
+      i++;
+      if (i === start)
+        break;
+      continue;
+    }
+    if (pt.x < curr.x && pt.x < prev.x) {
+    } else if (pt.x > prev.x && pt.x > curr.x) {
+      val = 1 - val;
+    } else {
+      const cps2 = crossProductSign(prev, curr, pt);
+      if (cps2 === 0)
+        return PointInPolygonResult.IsOn;
+      if (cps2 < 0 === isAbove)
+        val = 1 - val;
+    }
+    isAbove = !isAbove;
+    i++;
+  }
+  if (isAbove === startingAbove) {
+    return val === 0 ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside;
+  }
+  if (i === len)
+    i = 0;
+  const cps = i === 0 ? crossProductSign(polygon[len - 1], polygon[0], pt) : crossProductSign(polygon[i - 1], polygon[i], pt);
+  if (cps === 0)
+    return PointInPolygonResult.IsOn;
+  if (cps < 0 === isAbove)
+    val = 1 - val;
+  return val === 0 ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside;
+}
+var maxMidpointSpan = maxSafeInteger / 4;
+function pointInPolygon2x(px, py, polygon, ox = 0, oy = 0) {
+  const len = polygon.length;
+  let start = 0;
+  if (len < 3)
+    return PointInPolygonResult.IsOutside;
+  while (start < len && (polygon[start].y - oy) * 2 === py)
+    start++;
+  if (start === len)
+    return PointInPolygonResult.IsOutside;
+  let isAbove = (polygon[start].y - oy) * 2 < py;
+  const startingAbove = isAbove;
+  let val = 0;
+  let i = start + 1;
+  let end = len;
+  while (true) {
+    if (i === end) {
+      if (end === 0 || start === 0)
+        break;
+      end = start;
+      i = 0;
+    }
+    if (isAbove) {
+      while (i < end && (polygon[i].y - oy) * 2 < py)
+        i++;
+    } else {
+      while (i < end && (polygon[i].y - oy) * 2 > py)
+        i++;
+    }
+    if (i === end)
+      continue;
+    const curr = polygon[i];
+    const prev = i > 0 ? polygon[i - 1] : polygon[len - 1];
+    const currX = (curr.x - ox) * 2, currY = (curr.y - oy) * 2;
+    const prevX = (prev.x - ox) * 2;
+    if (currY === py) {
+      if (currX === px || curr.y === prev.y && px < prevX !== px < currX) {
+        return PointInPolygonResult.IsOn;
+      }
+      i++;
+      if (i === start)
+        break;
+      continue;
+    }
+    if (px < currX && px < prevX) {
+    } else if (px > prevX && px > currX) {
+      val = 1 - val;
+    } else {
+      const cps2 = crossProductSign2x(prev, curr, px, py, ox, oy);
+      if (cps2 === 0)
+        return PointInPolygonResult.IsOn;
+      if (cps2 < 0 === isAbove)
+        val = 1 - val;
+    }
+    isAbove = !isAbove;
+    i++;
+  }
+  if (isAbove === startingAbove) {
+    return val === 0 ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside;
+  }
+  if (i === len)
+    i = 0;
+  const cps = i === 0 ? crossProductSign2x(polygon[len - 1], polygon[0], px, py, ox, oy) : crossProductSign2x(polygon[i - 1], polygon[i], px, py, ox, oy);
+  if (cps === 0)
+    return PointInPolygonResult.IsOn;
+  if (cps < 0 === isAbove)
+    val = 1 - val;
+  return val === 0 ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside;
+}
+function crossProductSign2x(pt1, pt2, px, py, ox, oy) {
+  const x2 = pt2.x - ox, y2 = pt2.y - oy;
+  return crossProductSign({ x: pt1.x - ox, y: pt1.y - oy }, { x: x2, y: y2 }, { x: px - x2, y: py - y2 });
+}
+function path2ContainsPath1(path1, path2) {
+  let pip = PointInPolygonResult.IsOn;
+  for (const pt of path1) {
+    switch (icPointInPolygon(pt, path2)) {
+      case PointInPolygonResult.IsOutside:
+        if (pip === PointInPolygonResult.IsOutside)
+          return false;
+        pip = PointInPolygonResult.IsOutside;
+        break;
+      case PointInPolygonResult.IsInside:
+        if (pip === PointInPolygonResult.IsInside)
+          return true;
+        pip = PointInPolygonResult.IsInside;
+        break;
+      default:
+        break;
+    }
+  }
+  const mp = icGetBounds(path1);
+  const b2 = icGetBounds(path2);
+  const ox = mp.left, oy = mp.top;
+  if (Number.isSafeInteger(ox) && Number.isSafeInteger(oy) && Number.isSafeInteger(mp.right) && Number.isSafeInteger(mp.bottom) && Number.isSafeInteger(b2.left) && Number.isSafeInteger(b2.right) && Number.isSafeInteger(b2.top) && Number.isSafeInteger(b2.bottom) && mp.right - ox <= maxMidpointSpan && mp.bottom - oy <= maxMidpointSpan && Math.abs(b2.left - ox) <= maxMidpointSpan && Math.abs(b2.right - ox) <= maxMidpointSpan && Math.abs(b2.top - oy) <= maxMidpointSpan && Math.abs(b2.bottom - oy) <= maxMidpointSpan) {
+    const needTwo = pip !== PointInPolygonResult.IsOn;
+    let mid = PointInPolygonResult.IsOn;
+    for (let i = 0, j = path1.length - 1; i < path1.length; j = i++) {
+      const r = pointInPolygon2x(path1[j].x - ox + (path1[i].x - ox), path1[j].y - oy + (path1[i].y - oy), path2, ox, oy);
+      if (r === PointInPolygonResult.IsOn)
+        continue;
+      if (!needTwo || r === mid)
+        return r === PointInPolygonResult.IsInside;
+      mid = r;
+    }
+    if (needTwo && (mid === PointInPolygonResult.IsOn || mid === pip)) {
+      return pip === PointInPolygonResult.IsInside;
+    }
+  }
+  let midX, midY;
+  if (Number.isSafeInteger(mp.left) && Number.isSafeInteger(mp.right) && Math.abs(mp.left) + Math.abs(mp.right) > Number.MAX_SAFE_INTEGER) {
+    midX = Number((BigInt(mp.left) + BigInt(mp.right)) / B2);
+    midY = Number((BigInt(mp.top) + BigInt(mp.bottom)) / B2);
+  } else {
+    midX = Math.trunc((mp.left + mp.right) / 2);
+    midY = Math.trunc((mp.top + mp.bottom) / 2);
+  }
+  const midPt = { x: midX, y: midY };
+  return icPointInPolygon(midPt, path2) !== PointInPolygonResult.IsOutside;
+}
+function stripDuplicates64(path, isClosedPath) {
+  const cnt = path.length;
+  const result = [];
+  if (cnt === 0)
+    return result;
+  let lastPt = path[0];
+  result.push(lastPt);
+  for (let i = 1; i < cnt; i++) {
+    const pt = path[i];
+    if (lastPt.x !== pt.x || lastPt.y !== pt.y) {
+      lastPt = pt;
+      result.push(lastPt);
+    }
+  }
+  while (isClosedPath && result.length > 1 && result[result.length - 1].x === result[0].x && result[result.length - 1].y === result[0].y) {
+    result.pop();
+  }
+  return result;
+}
+function ellipse64(center, radiusX, radiusY = 0, steps = 0) {
+  if (radiusY <= 0)
+    radiusY = radiusX;
+  if (!(radiusX > 0 && Number.isFinite(radiusX) && Number.isFinite(radiusY)))
+    return [];
+  if (!(Math.abs(center.x) + radiusX <= maxSafeInteger && Math.abs(center.y) + radiusY <= maxSafeInteger))
+    return [];
+  if (steps <= 2) {
+    const needed = Math.PI * Math.sqrt((radiusX + radiusY) / 2);
+    if (!(needed <= IC_maxArcSteps))
+      return [];
+    steps = Math.trunc(needed);
+    if (steps < 3)
+      steps = 3;
+  }
+  const si = Math.sin(2 * Math.PI / steps);
+  const co = Math.cos(2 * Math.PI / steps);
+  let dx = co;
+  let dy = si;
+  const result = [{ x: roundAwayFromZero(center.x + radiusX), y: center.y }];
+  for (let i = 1; i < steps; ++i) {
+    result.push({
+      x: roundAwayFromZero(center.x + radiusX * dx),
+      y: roundAwayFromZero(center.y + radiusY * dy)
+    });
+    const x = dx * co - dy * si;
+    dy = dy * co + dx * si;
+    dx = x;
+  }
+  return result;
+}
+function scalePathDTo64(path, scale, context = "scalePath64") {
+  const maxAbs = maxSafeCoordinateForScale(scale);
+  const result = [];
+  for (const pt of path) {
+    checkSafeScaleValue(pt.x, maxAbs, context);
+    checkSafeScaleValue(pt.y, maxAbs, context);
+    result.push({
+      x: roundAwayFromZero(pt.x * scale),
+      y: roundAwayFromZero(pt.y * scale)
+    });
+  }
+  return result;
+}
+var InternalClipper = {
+  MaxInt64: IC_MaxInt64,
+  MaxCoord: IC_MaxCoord,
+  max_coord: IC_MaxCoord,
+  min_coord: -IC_MaxCoord,
+  Invalid64: IC_Invalid64,
+  floatingPointTolerance: IC_floatingPointTolerance,
+  defaultMinimumEdgeLength: IC_defaultMinimumEdgeLength,
+  maxCoordForSafeAreaProduct: IC_maxCoordForSafeAreaProduct,
+  maxCoordForSafeCrossSq: IC_maxCoordForSafeCrossSq,
+  maxArcSteps: IC_maxArcSteps,
+  maxSafeCoordinateForScale,
+  checkSafeScaleValue,
+  ensureSafeInteger,
+  productError,
+  crossProduct,
+  crossProductSign,
+  checkPrecision,
+  isAlmostZero,
+  triSign,
+  multiplyUInt64,
+  productsAreEqual,
+  isCollinear,
+  dotProduct,
+  dotProductSign,
+  area: icArea,
+  crossProductD,
+  dotProductD,
+  roundToEven,
+  roundAwayFromZero,
+  checkCastInt64,
+  getLineIntersectPt,
+  getLineIntersectPtD,
+  segsIntersect,
+  getBounds: icGetBounds,
+  getClosestPtOnSegment,
+  pointInPolygon: icPointInPolygon,
+  pointInPolygon2x,
+  path2ContainsPath1
+};
+var Point64Utils = {
+  create(x = 0, y = 0, z = 0) {
+    return { x: roundAwayFromZero(x), y: roundAwayFromZero(y), z };
+  },
+  fromPointD(pt) {
+    InternalClipper.ensureSafeInteger(pt.x, "Point64Utils.fromPointD");
+    InternalClipper.ensureSafeInteger(pt.y, "Point64Utils.fromPointD");
+    return { x: roundAwayFromZero(pt.x), y: roundAwayFromZero(pt.y), z: pt.z || 0 };
+  },
+  scale(pt, scale) {
+    return {
+      x: roundAwayFromZero(pt.x * scale),
+      y: roundAwayFromZero(pt.y * scale),
+      z: pt.z || 0
+    };
+  },
+  equals(a, b) {
+    return a.x === b.x && a.y === b.y;
+  },
+  add(a, b) {
+    if (Number.isSafeInteger(a.x) && Number.isSafeInteger(b.x) && Number.isSafeInteger(a.y) && Number.isSafeInteger(b.y)) {
+      const sumX = a.x + b.x;
+      const sumY = a.y + b.y;
+      if (Number.isSafeInteger(sumX) && Number.isSafeInteger(sumY)) {
+        return { x: sumX, y: sumY, z: 0 };
+      }
+      return {
+        x: Number(BigInt(a.x) + BigInt(b.x)),
+        y: Number(BigInt(a.y) + BigInt(b.y)),
+        z: 0
+      };
+    }
+    return { x: a.x + b.x, y: a.y + b.y, z: 0 };
+  },
+  subtract(a, b) {
+    return { x: a.x - b.x, y: a.y - b.y, z: 0 };
+  },
+  toString(pt) {
+    if (pt.z !== void 0 && pt.z !== 0) {
+      return `${pt.x},${pt.y},${pt.z} `;
+    }
+    return `${pt.x},${pt.y} `;
+  }
+};
+var PointDUtils = {
+  create(x = 0, y = 0, z = 0) {
+    return { x, y, z };
+  },
+  fromPoint64(pt) {
+    return { x: pt.x, y: pt.y, z: pt.z || 0 };
+  },
+  scale(pt, scale) {
+    return { x: pt.x * scale, y: pt.y * scale, z: pt.z || 0 };
+  },
+  equals(a, b) {
+    return InternalClipper.isAlmostZero(a.x - b.x) && InternalClipper.isAlmostZero(a.y - b.y);
+  },
+  negate(pt) {
+    pt.x = -pt.x;
+    pt.y = -pt.y;
+  },
+  toString(pt, precision = 2) {
+    if (pt.z !== void 0 && pt.z !== 0) {
+      return `${pt.x.toFixed(precision)},${pt.y.toFixed(precision)},${pt.z}`;
+    }
+    return `${pt.x.toFixed(precision)},${pt.y.toFixed(precision)}`;
+  }
+};
+var Rect64Utils = {
+  create(l = 0, t = 0, r = 0, b = 0) {
+    return { left: l, top: t, right: r, bottom: b };
+  },
+  createInvalid() {
+    return {
+      left: Number.MAX_SAFE_INTEGER,
+      top: Number.MAX_SAFE_INTEGER,
+      right: Number.MIN_SAFE_INTEGER,
+      bottom: Number.MIN_SAFE_INTEGER
+    };
+  },
+  width(rect) {
+    return rect.right - rect.left;
+  },
+  height(rect) {
+    return rect.bottom - rect.top;
+  },
+  isEmpty(rect) {
+    return rect.bottom <= rect.top || rect.right <= rect.left;
+  },
+  isValid(rect) {
+    return rect.left < Number.MAX_SAFE_INTEGER;
+  },
+  midPoint(rect) {
+    if (Number.isSafeInteger(rect.left) && Number.isSafeInteger(rect.right) && Math.abs(rect.left) + Math.abs(rect.right) > Number.MAX_SAFE_INTEGER) {
+      const midX = Number((BigInt(rect.left) + BigInt(rect.right)) / B2);
+      const midY = Number((BigInt(rect.top) + BigInt(rect.bottom)) / B2);
+      return { x: midX, y: midY };
+    }
+    return {
+      x: Math.trunc((rect.left + rect.right) / 2) + 0,
+      y: Math.trunc((rect.top + rect.bottom) / 2) + 0
+    };
+  },
+  contains(rect, pt) {
+    return pt.x > rect.left && pt.x < rect.right && pt.y > rect.top && pt.y < rect.bottom;
+  },
+  containsRect(rect, rec) {
+    return rec.left >= rect.left && rec.right <= rect.right && rec.top >= rect.top && rec.bottom <= rect.bottom;
+  },
+  intersects(rect, rec) {
+    return Math.max(rect.left, rec.left) <= Math.min(rect.right, rec.right) && Math.max(rect.top, rec.top) <= Math.min(rect.bottom, rec.bottom);
+  },
+  asPath(rect) {
+    return [
+      { x: rect.left, y: rect.top, z: 0 },
+      { x: rect.right, y: rect.top, z: 0 },
+      { x: rect.right, y: rect.bottom, z: 0 },
+      { x: rect.left, y: rect.bottom, z: 0 }
+    ];
+  }
+};
+var RectDUtils = {
+  create(l = 0, t = 0, r = 0, b = 0) {
+    return { left: l, top: t, right: r, bottom: b };
+  },
+  createInvalid() {
+    return {
+      left: Number.MAX_VALUE,
+      top: Number.MAX_VALUE,
+      right: -Number.MAX_VALUE,
+      bottom: -Number.MAX_VALUE
+    };
+  },
+  width(rect) {
+    return rect.right - rect.left;
+  },
+  height(rect) {
+    return rect.bottom - rect.top;
+  },
+  isEmpty(rect) {
+    return rect.bottom <= rect.top || rect.right <= rect.left;
+  },
+  midPoint(rect) {
+    return {
+      x: (rect.left + rect.right) / 2,
+      y: (rect.top + rect.bottom) / 2
+    };
+  },
+  contains(rect, pt) {
+    return pt.x > rect.left && pt.x < rect.right && pt.y > rect.top && pt.y < rect.bottom;
+  },
+  containsRect(rect, rec) {
+    return rec.left >= rect.left && rec.right <= rect.right && rec.top >= rect.top && rec.bottom <= rect.bottom;
+  },
+  intersects(rect, rec) {
+    return Math.max(rect.left, rec.left) < Math.min(rect.right, rec.right) && Math.max(rect.top, rec.top) < Math.min(rect.bottom, rec.bottom);
+  },
+  asPath(rect) {
+    return [
+      { x: rect.left, y: rect.top, z: 0 },
+      { x: rect.right, y: rect.top, z: 0 },
+      { x: rect.right, y: rect.bottom, z: 0 },
+      { x: rect.left, y: rect.bottom, z: 0 }
+    ];
+  }
+};
+var InvalidRect64 = Object.freeze(Rect64Utils.createInvalid());
+var InvalidRectD = Object.freeze(RectDUtils.createInvalid());
+
+// frontend/node_modules/clipper2-ts/dist/Engine.js
+var B02 = BigInt(0);
+var B1 = BigInt(1);
+var B42 = BigInt(4);
+var VertexFlags;
+(function(VertexFlags2) {
+  VertexFlags2[VertexFlags2["None"] = 0] = "None";
+  VertexFlags2[VertexFlags2["OpenStart"] = 1] = "OpenStart";
+  VertexFlags2[VertexFlags2["OpenEnd"] = 2] = "OpenEnd";
+  VertexFlags2[VertexFlags2["LocalMax"] = 4] = "LocalMax";
+  VertexFlags2[VertexFlags2["LocalMin"] = 8] = "LocalMin";
+})(VertexFlags || (VertexFlags = {}));
+var ScanlineHeap = class {
+  data = [];
+  push(value) {
+    this.data.push(value);
+    this.siftUp(this.data.length - 1);
+  }
+  peek() {
+    return this.data.length === 0 ? null : this.data[0];
+  }
+  pop() {
+    if (this.data.length === 0)
+      return null;
+    const max = this.data[0];
+    const last = this.data.pop();
+    if (this.data.length > 0) {
+      this.data[0] = last;
+      this.siftDown(0);
+    }
+    return max;
+  }
+  clear() {
+    this.data.length = 0;
+  }
+  // Hole-sift: lift the value once, shift parents/children, then place.
+  // Avoids temporary array allocation from destructuring swap on every step.
+  siftUp(index) {
+    const val = this.data[index];
+    while (index > 0) {
+      const parent = index - 1 >> 1;
+      if (this.data[parent] >= val)
+        break;
+      this.data[index] = this.data[parent];
+      index = parent;
+    }
+    this.data[index] = val;
+  }
+  siftDown(index) {
+    const length = this.data.length;
+    const val = this.data[index];
+    while (true) {
+      const left = (index << 1) + 1;
+      if (left >= length)
+        break;
+      const right = left + 1;
+      let child = left;
+      if (right < length && this.data[right] > this.data[left])
+        child = right;
+      if (this.data[child] <= val)
+        break;
+      this.data[index] = this.data[child];
+      index = child;
+    }
+    this.data[index] = val;
+  }
+};
+var Vertex = class {
+  pt;
+  next = null;
+  prev = null;
+  flags;
+  constructor(pt, flags, prev) {
+    this.pt = pt;
+    this.flags = flags;
+    this.prev = prev;
+  }
+};
+var LocalMinima = class {
+  vertex;
+  polytype;
+  isOpen;
+  constructor(vertex, polytype, isOpen = false) {
+    this.vertex = vertex;
+    this.polytype = polytype;
+    this.isOpen = isOpen;
+  }
+  equals(other) {
+    return other !== null && this.vertex === other.vertex;
+  }
+};
+function createIntersectNode(pt, edge1, edge2) {
+  return { pt, edge1, edge2 };
+}
+var OutPt = class {
+  pt;
+  next;
+  prev;
+  outrec;
+  horz;
+  constructor(pt, outrec) {
+    this.pt = pt;
+    this.outrec = outrec;
+    this.next = this;
+    this.prev = this;
+    this.horz = null;
+  }
+};
+var JoinWith;
+(function(JoinWith2) {
+  JoinWith2[JoinWith2["None"] = 0] = "None";
+  JoinWith2[JoinWith2["Left"] = 1] = "Left";
+  JoinWith2[JoinWith2["Right"] = 2] = "Right";
+})(JoinWith || (JoinWith = {}));
+var HorzPosition;
+(function(HorzPosition2) {
+  HorzPosition2[HorzPosition2["Bottom"] = 0] = "Bottom";
+  HorzPosition2[HorzPosition2["Middle"] = 1] = "Middle";
+  HorzPosition2[HorzPosition2["Top"] = 2] = "Top";
+})(HorzPosition || (HorzPosition = {}));
+var StripeIndex = class {
+  // a ring with more vertices than this is worth indexing. The one figure serves PolyTree
+  // nesting (as the default of pipIndexThreshold) and the offsetter.
+  static defaultThreshold = 64;
+  edgeA = [];
+  edgeB = [];
+  stripes = [];
+  yMin = 0;
+  stripeHeight = 1;
+  stripeCount = 1;
+  get edgeCount() {
+    return this.edgeA.length;
+  }
+  get empty() {
+    return this.edgeA.length === 0;
+  }
+  // nb: only needs to be monotonic in y, which it is even where the subtraction
+  // rounds, since an edge and a point between its ends then land in stripes in order
+  yToStripe(y) {
+    const s = Math.trunc((y - this.yMin) / this.stripeHeight);
+    if (s < 0)
+      return 0;
+    if (s >= this.stripeCount)
+      return this.stripeCount - 1;
+    return s;
+  }
+  build(edgeA, edgeB) {
+    this.edgeA = edgeA;
+    this.edgeB = edgeB;
+    this.stripes = [];
+    const cnt = edgeA.length;
+    if (cnt === 0) {
+      this.yMin = 0;
+      this.stripeHeight = 1;
+      this.stripeCount = 1;
+      return;
+    }
+    let yMin = edgeA[0].y;
+    let yMax = yMin;
+    for (let i = 0; i < cnt; i++) {
+      const ay = edgeA[i].y, by = edgeB[i].y;
+      if (ay < yMin)
+        yMin = ay;
+      if (by < yMin)
+        yMin = by;
+      if (ay > yMax)
+        yMax = ay;
+      if (by > yMax)
+        yMax = by;
+    }
+    this.yMin = yMin;
+    if (yMax === yMin) {
+      this.edgeA = [];
+      this.edgeB = [];
+      return;
+    }
+    let stripeCount = Math.trunc(Math.sqrt(cnt));
+    if (stripeCount < 1)
+      stripeCount = 1;
+    if (stripeCount > 65536)
+      stripeCount = 65536;
+    this.stripeCount = stripeCount;
+    this.stripeHeight = Math.max(1, Math.floor((yMax - yMin + stripeCount - 1) / stripeCount));
+    let totalRefs = 0;
+    for (let i = 0; i < cnt; i++) {
+      const ay = edgeA[i].y, by = edgeB[i].y;
+      totalRefs += this.yToStripe(ay > by ? ay : by) - this.yToStripe(ay < by ? ay : by) + 1;
+    }
+    if (totalRefs > cnt * 8) {
+      this.edgeA = [];
+      this.edgeB = [];
+      return;
+    }
+    const stripes = new Array(stripeCount);
+    for (let s = 0; s < stripeCount; s++)
+      stripes[s] = [];
+    for (let i = 0; i < cnt; i++) {
+      const ay = edgeA[i].y, by = edgeB[i].y;
+      const sMin = this.yToStripe(ay < by ? ay : by);
+      const sMax = this.yToStripe(ay > by ? ay : by);
+      for (let s = sMin; s <= sMax; s++)
+        stripes[s].push(i);
+    }
+    this.stripes = stripes;
+  }
+  buildFromPath(path) {
+    const edgeA = [];
+    const edgeB = [];
+    const cnt = path.length;
+    if (cnt >= 3) {
+      for (let i = 0, j = cnt - 1; i < cnt; j = i++) {
+        if (path[j].x !== path[i].x || path[j].y !== path[i].y) {
+          edgeA.push(path[j]);
+          edgeB.push(path[i]);
+        }
+      }
+    }
+    this.build(edgeA, edgeB);
+  }
+  buildFromRing(op) {
+    const edgeA = [];
+    const edgeB = [];
+    if (op !== null && op.next !== op && op.prev !== op.next) {
+      let cur = op;
+      do {
+        const nxt = cur.next;
+        if (cur.pt.x !== nxt.pt.x || cur.pt.y !== nxt.pt.y) {
+          edgeA.push(cur.pt);
+          edgeB.push(nxt.pt);
+        }
+        cur = nxt;
+      } while (cur !== op);
+    }
+    this.build(edgeA, edgeB);
+  }
+  pointInPolygon(pt) {
+    if (this.edgeA.length === 0)
+      return PointInPolygonResult.IsOutside;
+    const stripe = this.stripes[this.yToStripe(pt.y)];
+    const edgeA = this.edgeA, edgeB = this.edgeB;
+    const px = pt.x, py = pt.y;
+    let inside = false;
+    for (let k = 0, len = stripe.length; k < len; k++) {
+      const a = edgeA[stripe[k]];
+      const b = edgeB[stripe[k]];
+      const aAbove = a.y > py, bAbove = b.y > py;
+      if (aAbove === bAbove && a.y !== py && b.y !== py || a.x < px && b.x < px)
+        continue;
+      const cross = InternalClipper.crossProductSign(a, b, pt);
+      if (cross === 0 && px >= (a.x < b.x ? a.x : b.x)) {
+        return PointInPolygonResult.IsOn;
+      }
+      if (aAbove !== bAbove) {
+        if (bAbove ? cross > 0 : cross < 0)
+          inside = !inside;
+      }
+    }
+    return inside ? PointInPolygonResult.IsInside : PointInPolygonResult.IsOutside;
+  }
+};
+var OutRec = class {
+  idx = 0;
+  owner = null;
+  frontEdge = null;
+  backEdge = null;
+  pts = null;
+  polypath = null;
+  bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+  path = [];
+  isOpen = false;
+  splits = null;
+  recursiveSplit = null;
+  // the sweep's type for a ring it closed, until a split or redirect makes it stale
+  isSweepRing = false;
+  isSweepOuter = false;
+  // placed where the sweep nests it, so rings the sweep put beside it can share its parent
+  nestsAsSweep = false;
+  // joined into its owner before closing, so the sweep nests rings beside it as beside its owner
+  isJoined = false;
+  // emptied other than by a join, so its owner doesn't stand in for it
+  isDisposed = false;
+  // TS: some point of the ring is off an edge that put it there, as a rounded crossing is. A ring without one lies
+  // exactly on input edges, so a very small triangle of it is a region of the input and is kept
+  hasRoundedPt = false;
+  // TS: cleanCollinear has run on it, so its points are as they will be returned
+  isCleaned = false;
+  // Lazily built during PolyTree nesting; only valid once pts is stable.
+  pipIndex = null;
+  // Cleaned copy of pts for the containment fallback; same lifetime as pipIndex.
+  cleanPath = null;
+};
+var RegionQuery = class {
+  ring;
+  ax;
+  ay;
+  qx;
+  qy;
+  // the centroid to within a unit, for finding it
+  x;
+  y;
+  // the whole y at or just below the centroid
+  height;
+  isOuter;
+  subj = 0;
+  clip = 0;
+  others = 0;
+  constructor(ring) {
+    this.ring = ring;
+    const op = ring.pts;
+    const a = op.pt, b = op.next.pt, c = op.prev.pt;
+    const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+    this.ax = a.x;
+    this.ay = a.y;
+    this.qx = bx + cx;
+    this.qy = by + cy;
+    this.x = a.x + this.qx / 3;
+    this.y = a.y + this.qy / 3;
+    this.height = a.y + Math.floor(this.qy / 3);
+    this.isOuter = bx * cy - by * cx > 0;
+    const limit = 1125899906842624;
+    if (Math.abs(bx) > limit || Math.abs(by) > limit || Math.abs(cx) > limit || Math.abs(cy) > limit)
+      this.subj = NaN;
+  }
+};
+var RegionGrid = class _RegionGrid {
+  cells = [];
+  byHeight;
+  // cells along each side
+  count;
+  left;
+  top;
+  cellWidth;
+  cellHeight;
+  constructor(regions) {
+    let left = regions[0].x, right = left, top = regions[0].y, bottom = top;
+    for (const region of regions) {
+      if (region.x < left)
+        left = region.x;
+      else if (region.x > right)
+        right = region.x;
+      if (region.y < top)
+        top = region.y;
+      else if (region.y > bottom)
+        bottom = region.y;
+    }
+    this.count = Math.ceil(Math.sqrt(regions.length));
+    this.left = left;
+    this.top = top;
+    this.cellWidth = Math.max(1, (right - left) / this.count);
+    this.cellHeight = Math.max(1, (bottom - top) / this.count);
+    for (let i = this.count * this.count; i > 0; i--)
+      this.cells.push([]);
+    for (const region of regions)
+      this.cells[this.row(region.y) * this.count + this.column(region.x)].push(region);
+    this.byHeight = regions.slice().sort(_RegionGrid.compareHeights);
+  }
+  column(x) {
+    const i = Math.floor((x - this.left) / this.cellWidth);
+    return i < 0 ? 0 : i >= this.count ? this.count - 1 : i;
+  }
+  row(y) {
+    const i = Math.floor((y - this.top) / this.cellHeight);
+    return i < 0 ? 0 : i >= this.count ? this.count - 1 : i;
+  }
+  // returns, sorted by height, the regions whose centroids are within a unit of the bounds, and perhaps others.
+  // Bounds over a large share of the grid get every region, which costs less than picking and sorting most of them.
+  // Otherwise the regions are listed in scratch
+  within(bounds, scratch) {
+    const left = bounds.left - 1, top = bounds.top - 1, right = bounds.right + 1, bottom = bounds.bottom + 1;
+    const firstColumn = this.column(left), lastColumn = this.column(right);
+    const firstRow = this.row(top), lastRow = this.row(bottom);
+    if ((lastColumn - firstColumn + 1) * (lastRow - firstRow + 1) * 4 > this.cells.length)
+      return this.byHeight;
+    scratch.length = 0;
+    for (let row = firstRow; row <= lastRow; row++) {
+      for (let column = firstColumn; column <= lastColumn; column++) {
+        for (const region of this.cells[row * this.count + column]) {
+          if (region.x >= left && region.x <= right && region.y >= top && region.y <= bottom)
+            scratch.push(region);
+        }
+      }
+    }
+    if (scratch.length > 1)
+      scratch.sort(_RegionGrid.compareHeights);
+    return scratch;
+  }
+  static compareHeights(r1, r2) {
+    return r1.height - r2.height;
+  }
+};
+var HorzSegment = class {
+  leftOp;
+  rightOp;
+  leftToRight;
+  constructor(op) {
+    this.leftOp = op;
+    this.rightOp = null;
+    this.leftToRight = true;
+  }
+};
+var HorzJoin = class {
+  op1;
+  op2;
+  constructor(ltor, rtol) {
+    this.op1 = ltor;
+    this.op2 = rtol;
+  }
+};
+function compareHorzSegments(hs1, hs2) {
+  if (hs1.rightOp === null) {
+    return hs2.rightOp === null ? 0 : 1;
+  }
+  if (hs2.rightOp === null)
+    return -1;
+  return hs1.leftOp.pt.x - hs2.leftOp.pt.x;
+}
+function compareIntersectNodes(a, b) {
+  if (a.pt.y !== b.pt.y)
+    return a.pt.y > b.pt.y ? -1 : 1;
+  if (a.pt.x !== b.pt.x)
+    return a.pt.x < b.pt.x ? -1 : 1;
+  return 0;
+}
+var Active = class {
+  bot = { x: 0, y: 0 };
+  top = { x: 0, y: 0 };
+  curX = 0;
+  // current (updated at every new scanline) - keep as number but ensure integer precision
+  dx = 0;
+  windDx = 0;
+  // 1 or -1 depending on winding direction
+  windCount = 0;
+  windCount2 = 0;
+  // winding count of the opposite polytype
+  outrec = null;
+  // AEL: 'active edge list' (Vatti's AET - active edge table)
+  //     a linked list of all edges (from left to right) that are present
+  //     (or 'active') within the current scanbeam (a horizontal 'beam' that
+  //     sweeps from bottom to top over the paths in the clipping operation).
+  prevInAEL = null;
+  nextInAEL = null;
+  // next horizontal waiting to be processed (see pushHorz)
+  nextInSEL = null;
+  // next edge ending at the top of the scanbeam (see ClipperBase.topEdges)
+  nextAtTop = null;
+  vertexTop = null;
+  localMin = null;
+  // the bottom of an edge 'bound' (also Vatti)
+  isLeftBound = false;
+  joinWith = JoinWith.None;
+};
+var ClipperEngine = {
+  addLocMin(vert, polytype, isOpen, minimaList) {
+    if ((vert.flags & VertexFlags.LocalMin) !== VertexFlags.None)
+      return;
+    vert.flags |= VertexFlags.LocalMin;
+    const lm = new LocalMinima(vert, polytype, isOpen);
+    minimaList.push(lm);
+  },
+  addPathsToVertexList(paths, polytype, isOpen, minimaList, vertexList) {
+    for (let i = 0, len = paths.length; i < len; i++) {
+      const path = paths[i];
+      let v0 = null;
+      let prevV = null;
+      let prevPt = null;
+      for (let j = 0, len2 = path.length; j < len2; j++) {
+        const pt = path[j];
+        if (v0 === null) {
+          v0 = new Vertex(pt, VertexFlags.None, null);
+          prevV = v0;
+          prevPt = pt;
+        } else if (!(prevPt.x === pt.x && prevPt.y === pt.y)) {
+          const currV2 = new Vertex(pt, VertexFlags.None, prevV);
+          prevV.next = currV2;
+          prevV = currV2;
+          prevPt = pt;
+        }
+      }
+      if (prevV?.prev == null)
+        continue;
+      if (!isOpen && prevV.pt.x === v0.pt.x && prevV.pt.y === v0.pt.y)
+        prevV = prevV.prev;
+      prevV.next = v0;
+      v0.prev = prevV;
+      vertexList.push(v0);
+      if (!isOpen && v0.next === v0.prev)
+        continue;
+      let goingUp;
+      if (isOpen) {
+        let currV2 = v0.next;
+        while (currV2 !== v0 && currV2.pt.y === v0.pt.y)
+          currV2 = currV2.next;
+        goingUp = currV2.pt.y <= v0.pt.y;
+        if (goingUp) {
+          v0.flags = VertexFlags.OpenStart;
+          ClipperEngine.addLocMin(v0, polytype, true, minimaList);
+        } else {
+          v0.flags = VertexFlags.OpenStart | VertexFlags.LocalMax;
+        }
+      } else {
+        prevV = v0.prev;
+        while (prevV !== v0 && prevV.pt.y === v0.pt.y)
+          prevV = prevV.prev;
+        if (prevV === v0)
+          continue;
+        goingUp = prevV.pt.y > v0.pt.y;
+      }
+      const goingUp0 = goingUp;
+      prevV = v0;
+      let currV = v0.next;
+      while (currV !== v0) {
+        if (currV.pt.y > prevV.pt.y && goingUp) {
+          prevV.flags |= VertexFlags.LocalMax;
+          goingUp = false;
+        } else if (currV.pt.y < prevV.pt.y && !goingUp) {
+          goingUp = true;
+          ClipperEngine.addLocMin(prevV, polytype, isOpen, minimaList);
+        }
+        prevV = currV;
+        currV = currV.next;
+      }
+      if (isOpen) {
+        prevV.flags |= VertexFlags.OpenEnd;
+        if (goingUp)
+          prevV.flags |= VertexFlags.LocalMax;
+        else
+          ClipperEngine.addLocMin(prevV, polytype, isOpen, minimaList);
+      } else if (goingUp !== goingUp0) {
+        if (goingUp0)
+          ClipperEngine.addLocMin(prevV, polytype, false, minimaList);
+        else
+          prevV.flags |= VertexFlags.LocalMax;
+      }
+    }
+  }
+};
+var ClipperBase = class _ClipperBase {
+  cliptype = ClipType.NoClip;
+  fillrule = FillRule.EvenOdd;
+  actives = null;
+  sel = null;
+  // X bounds of the horizontal being processed, written by resetHorzDirection
+  // (C# passes these as 'out' parameters)
+  horzLeft = 0;
+  horzRight = 0;
+  minimaList = [];
+  intersectList = [];
+  vertexList = [];
+  // TS: the reusable data attached since the last clear()
+  attachedData = /* @__PURE__ */ new Set();
+  outrecList = [];
+  scanlineHeap = new ScanlineHeap();
+  // For very small inputs, a heap + set can cost more than it saves.
+  // Use an array-based scanline mode initially, and upgrade to heap+set
+  // automatically if the scanline list grows beyond a threshold.
+  scanlineArr = [];
+  useScanlineArray = false;
+  horzSegList = [];
+  horzJoinList = [];
+  currentLocMin = 0;
+  // y of minimaList[currentLocMin], cached so popScanline doesn't chase
+  // minimaList -> vertex -> pt on every call. hasLocMin is false once all
+  // minima are consumed (an integer sentinel keeps the field a Smi for V8).
+  nextLocMinY = 0;
+  hasLocMin = false;
+  currentBotY = 0;
+  // True when every active edge's curX already equals topX(edge, topY) for the
+  // scanbeam top being processed (set by buildIntersectList when its scan
+  // finds no inversions, i.e. no intersections; consumed by doTopOfScanbeam).
+  curXValidAtTop = false;
+  // Edges ending at the top of the scanbeam, chained in AEL order through nextAtTop.
+  // Used only by the doTopOfScanbeam that follows a scan without inversions.
+  topEdges = null;
+  // AEL positions [selLo, selHi), starting at edge selFirst, whose curX order is broken. Edges outside every window
+  // are already in place. selMaxX is the largest curX before the window's last edge
+  selLo = [];
+  selHi = [];
+  selMaxX = [];
+  selFirst = [];
+  // edges by AEL position, filled only inside the windows
+  selOrder = [];
+  isSortedMinimaList = false;
+  // When there are no open paths, a lot of open-path branching becomes dead code,
+  // and the sweep short-circuits on this. Held on each clipper, as in C++.
+  hasOpenPaths = false;
+  usingPolytree = false;
+  succeeded = false;
+  // Cache Z callback for the duration of an execute to avoid repeated virtual calls
+  // to getZCallback() in hot paths.
+  zCallbackInternal = void 0;
+  // points that split and the join checks make at a crossing, which intersectEdges
+  // does not pass to setZ; collected only while a crossing is processed with a Z callback
+  collectCrossingOps = false;
+  crossingOps = [];
+  // y ranges of input that the sweep crosses without the active edge list emptying,
+  // sorted by top and built on first use: [top, bottom, 1 if small else 0] per band
+  sweepBands = [];
+  // TS: the vertices of the closed input paths and a hash table of their places in that list, built once a run has
+  // asked hasInputSide a few times, which inputSideScans counts
+  inputVertices = [];
+  inputTable = null;
+  inputSideScans = 0;
+  // TS: the very small triangles waiting on resolveRegions while it cleans the rings
+  pendingRegions = null;
+  preserveCollinear = true;
+  reverseSolution = false;
+  // Ring edge count below which a StripeIndex does not pay off when nesting a PolyTree;
+  // brute force instead. 64 is upstream's empirical break-even. Also a testing knob:
+  // high forces brute-force nesting, low forces stripe indexing.
+  pipIndexThreshold = StripeIndex.defaultThreshold;
+  constructor() {
+  }
+  // Z-coordinate callback support
+  // Override in subclasses (Clipper64/ClipperD) to provide callback
+  getZCallback() {
+    return void 0;
+  }
+  xyEqual(pt1, pt2) {
+    return pt1.x === pt2.x && pt1.y === pt2.y;
+  }
+  setZ(ae1, ae2, op) {
+    const zCallback = this.zCallbackInternal;
+    if (!zCallback)
+      return;
+    const intersectPt = { x: op.pt.x, y: op.pt.y, z: 0 };
+    op.pt = intersectPt;
+    if (_ClipperBase.getPolyType(ae1) === PathType.Subject) {
+      if (this.xyEqual(intersectPt, ae1.bot)) {
+        intersectPt.z = ae1.bot.z ?? 0;
+      } else if (this.xyEqual(intersectPt, ae1.top)) {
+        intersectPt.z = ae1.top.z ?? 0;
+      } else if (this.xyEqual(intersectPt, ae2.bot)) {
+        intersectPt.z = ae2.bot.z ?? 0;
+      } else if (this.xyEqual(intersectPt, ae2.top)) {
+        intersectPt.z = ae2.top.z ?? 0;
+      } else {
+        intersectPt.z = 0;
+      }
+      zCallback(ae1.bot, ae1.top, ae2.bot, ae2.top, intersectPt);
+    } else {
+      if (this.xyEqual(intersectPt, ae2.bot)) {
+        intersectPt.z = ae2.bot.z ?? 0;
+      } else if (this.xyEqual(intersectPt, ae2.top)) {
+        intersectPt.z = ae2.top.z ?? 0;
+      } else if (this.xyEqual(intersectPt, ae1.bot)) {
+        intersectPt.z = ae1.bot.z ?? 0;
+      } else if (this.xyEqual(intersectPt, ae1.top)) {
+        intersectPt.z = ae1.top.z ?? 0;
+      } else {
+        intersectPt.z = 0;
+      }
+      zCallback(ae2.bot, ae2.top, ae1.bot, ae1.top, intersectPt);
+    }
+  }
+  // Calls setZ for each collected point it has not reached. setZ replaces a point's
+  // pt with a copy, so a point still holding pt itself has not been reached.
+  setCrossingZ(ae1, ae2, pt) {
+    this.collectCrossingOps = false;
+    const ops = this.crossingOps;
+    if (ops.length === 0)
+      return;
+    const first = _ClipperBase.isOpen(ae2) ? ae2 : ae1;
+    const second = first === ae1 ? ae2 : ae1;
+    for (let i = 0; i < ops.length; i++) {
+      if (ops[i].pt === pt)
+        this.setZ(first, second, ops[i]);
+    }
+    ops.length = 0;
+  }
+  // Helper functions
+  static isOdd(val) {
+    return (val & 1) !== 0;
+  }
+  static isHotEdge(ae) {
+    return ae.outrec != null;
+  }
+  static isOpen(ae) {
+    return ae.localMin.isOpen;
+  }
+  static isOpenEnd(ae) {
+    return ae.localMin.isOpen && _ClipperBase.isOpenEndVertex(ae.vertexTop);
+  }
+  static isOpenEndVertex(v) {
+    return (v.flags & (VertexFlags.OpenStart | VertexFlags.OpenEnd)) !== VertexFlags.None;
+  }
+  static getPrevHotEdge(ae) {
+    let prev = ae.prevInAEL;
+    while (prev !== null && (prev.localMin.isOpen || !_ClipperBase.isHotEdge(prev))) {
+      prev = prev.prevInAEL;
+    }
+    return prev;
+  }
+  static isFront(ae) {
+    return ae === ae.outrec.frontEdge;
+  }
+  /*******************************************************************************
+  *  Dx:                             0(90deg)                                    *
+  *                                  |                                           *
+  *               +inf (180deg) <--- o ---> -inf (0deg)                          *
+  *******************************************************************************/
+  static getDx(pt1, pt2) {
+    const dy = pt2.y - pt1.y;
+    if (dy !== 0) {
+      return (pt2.x - pt1.x) / dy;
+    }
+    return pt2.x > pt1.x ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+  }
+  static topX(ae, currentY) {
+    if (currentY === ae.top.y || ae.top.x === ae.bot.x)
+      return ae.top.x;
+    if (currentY === ae.bot.y)
+      return ae.bot.x;
+    return ae.bot.x + InternalClipper.roundToEven(ae.dx * (currentY - ae.bot.y));
+  }
+  static isHorizontal(ae) {
+    return ae.dx === Number.NEGATIVE_INFINITY || ae.dx === Number.POSITIVE_INFINITY;
+  }
+  static isHeadingRightHorz(ae) {
+    return ae.dx === Number.NEGATIVE_INFINITY;
+  }
+  static isHeadingLeftHorz(ae) {
+    return ae.dx === Number.POSITIVE_INFINITY;
+  }
+  static getPolyType(ae) {
+    return ae.localMin.polytype;
+  }
+  static isSamePolyType(ae1, ae2) {
+    return ae1.localMin.polytype === ae2.localMin.polytype;
+  }
+  static setDx(ae) {
+    ae.dx = _ClipperBase.getDx(ae.bot, ae.top);
+  }
+  static nextVertex(ae) {
+    return ae.windDx > 0 ? ae.vertexTop.next : ae.vertexTop.prev;
+  }
+  static prevPrevVertex(ae) {
+    return ae.windDx > 0 ? ae.vertexTop.prev.prev : ae.vertexTop.next.next;
+  }
+  static isMaximaVertex(v) {
+    return (v.flags & VertexFlags.LocalMax) !== VertexFlags.None;
+  }
+  static isMaximaEdge(ae) {
+    return (ae.vertexTop.flags & VertexFlags.LocalMax) !== VertexFlags.None;
+  }
+  static getMaximaPair(ae) {
+    let ae2 = ae.nextInAEL;
+    while (ae2 !== null) {
+      if (ae2.vertexTop === ae.vertexTop)
+        return ae2;
+      ae2 = ae2.nextInAEL;
+    }
+    return null;
+  }
+  // optimization (not in C# reference): fast bounding box overlap check for segment intersection
+  boundingBoxesOverlap(p1, p2, p3, p4) {
+    const min1x = p1.x < p2.x ? p1.x : p2.x;
+    const max2x = p3.x > p4.x ? p3.x : p4.x;
+    if (max2x < min1x)
+      return false;
+    const max1x = p1.x > p2.x ? p1.x : p2.x;
+    const min2x = p3.x < p4.x ? p3.x : p4.x;
+    if (max1x < min2x)
+      return false;
+    const min1y = p1.y < p2.y ? p1.y : p2.y;
+    const max2y = p3.y > p4.y ? p3.y : p4.y;
+    if (max2y < min1y)
+      return false;
+    const max1y = p1.y > p2.y ? p1.y : p2.y;
+    const min2y = p3.y < p4.y ? p3.y : p4.y;
+    return max1y >= min2y;
+  }
+  clearSolutionOnly() {
+    while (this.actives !== null)
+      this.deleteFromAEL(this.actives);
+    this.scanlineHeap.clear();
+    this.scanlineArr.length = 0;
+    this.disposeIntersectNodes();
+    this.outrecList.length = 0;
+    this.horzSegList.length = 0;
+    this.horzJoinList.length = 0;
+    this.collectCrossingOps = false;
+    this.crossingOps.length = 0;
+    this.sweepBands.length = 0;
+    this.inputVertices.length = 0;
+    this.inputTable = null;
+    this.inputSideScans = 0;
+    this.pendingRegions = null;
+    this.topEdges = null;
+    this.selFirst.length = 0;
+    this.selOrder.length = 0;
+  }
+  clear() {
+    this.clearSolutionOnly();
+    this.minimaList.length = 0;
+    this.vertexList.length = 0;
+    this.attachedData.clear();
+    this.currentLocMin = 0;
+    this.isSortedMinimaList = false;
+    this.hasOpenPaths = false;
+  }
+  reset() {
+    if (!this.isSortedMinimaList) {
+      this.minimaList.sort((a, b) => b.vertex.pt.y - a.vertex.pt.y || a.vertex.pt.x - b.vertex.pt.x);
+      this.isSortedMinimaList = true;
+    }
+    this.scanlineHeap.clear();
+    this.scanlineArr.length = 0;
+    this.useScanlineArray = this.minimaList.length <= 16;
+    this.currentBotY = 0;
+    this.currentLocMin = 0;
+    this.hasLocMin = this.minimaList.length > 0;
+    this.nextLocMinY = this.hasLocMin ? this.minimaList[0].vertex.pt.y : 0;
+    this.actives = null;
+    this.sel = null;
+    this.curXValidAtTop = false;
+    this.succeeded = true;
+  }
+  upgradeScanlineStructureFromArray() {
+    const arr = this.scanlineArr;
+    for (let i = 0, len = arr.length; i < len; i++) {
+      const y = arr[i];
+      this.scanlineHeap.push(y);
+    }
+    arr.length = 0;
+    this.useScanlineArray = false;
+  }
+  insertScanline(y) {
+    if (this.useScanlineArray) {
+      const arr = this.scanlineArr;
+      for (let i = 0, len = arr.length; i < len; i++) {
+        if (arr[i] === y)
+          return;
+      }
+      arr.push(y);
+      if (arr.length > 64)
+        this.upgradeScanlineStructureFromArray();
+      return;
+    }
+    this.scanlineHeap.push(y);
+  }
+  // Returns the next scanline Y value, or null if empty.
+  // Avoids allocating a wrapper object on every call in the main sweep loop.
+  // The next scanline is the larger of the next local minima's y (local minima
+  // are sorted by descending y) and the top of the scanline list. A y taken
+  // from a local minima isn't consumed here; it stays pending until
+  // popLocalMinima, so insertLocalMinimaIntoAEL must run before the next pop.
+  popScanline() {
+    const hasLocMin = this.hasLocMin;
+    const locMinY = this.nextLocMinY;
+    if (this.useScanlineArray) {
+      const arr = this.scanlineArr;
+      const len = arr.length;
+      if (len === 0)
+        return hasLocMin ? locMinY : null;
+      let bestIdx = 0;
+      let bestY = arr[0];
+      for (let i = 1; i < len; i++) {
+        const v = arr[i];
+        if (v > bestY) {
+          bestY = v;
+          bestIdx = i;
+        }
+      }
+      if (hasLocMin && locMinY > bestY)
+        return locMinY;
+      arr[bestIdx] = arr[len - 1];
+      arr.pop();
+      return bestY;
+    }
+    const top = this.scanlineHeap.peek();
+    if (top === null)
+      return hasLocMin ? locMinY : null;
+    if (hasLocMin && locMinY > top)
+      return locMinY;
+    this.scanlineHeap.pop();
+    while (this.scanlineHeap.peek() === top)
+      this.scanlineHeap.pop();
+    return top;
+  }
+  hasLocMinAtY(y) {
+    return this.hasLocMin && this.nextLocMinY === y;
+  }
+  popLocalMinima() {
+    const lm = this.minimaList[this.currentLocMin++];
+    this.hasLocMin = this.currentLocMin < this.minimaList.length;
+    this.nextLocMinY = this.hasLocMin ? this.minimaList[this.currentLocMin].vertex.pt.y : 0;
+    return lm;
+  }
+  addPath(path, polytype, isOpen = false) {
+    const tmp = [path];
+    this.addPaths(tmp, polytype, isOpen);
+  }
+  addPaths(paths, polytype, isOpen = false) {
+    if (isOpen)
+      this.hasOpenPaths = true;
+    this.isSortedMinimaList = false;
+    ClipperEngine.addPathsToVertexList(paths, polytype, isOpen, this.minimaList, this.vertexList);
+  }
+  addReuseableData(reuseableData) {
+    if (reuseableData["minimaList"].length === 0)
+      return;
+    this.isSortedMinimaList = false;
+    const copies = this.attachedData.has(reuseableData) ? _ClipperBase.copyVertices(reuseableData["vertexList"]) : null;
+    this.attachedData.add(reuseableData);
+    for (const lm of reuseableData["minimaList"]) {
+      const vertex = copies === null ? lm.vertex : copies.get(lm.vertex);
+      this.minimaList.push(new LocalMinima(vertex, lm.polytype, lm.isOpen));
+      if (lm.isOpen)
+        this.hasOpenPaths = true;
+    }
+  }
+  // Copies each ring of vertices, given by its head, and maps every vertex to its copy
+  static copyVertices(heads) {
+    const copies = /* @__PURE__ */ new Map();
+    for (const head of heads) {
+      const headCopy = new Vertex(head.pt, head.flags, null);
+      copies.set(head, headCopy);
+      let prev = headCopy;
+      for (let v = head.next; v !== head; v = v.next) {
+        const copy = new Vertex(v.pt, v.flags, prev);
+        copies.set(v, copy);
+        prev.next = copy;
+        prev = copy;
+      }
+      prev.next = headCopy;
+      headCopy.prev = prev;
+    }
+    return copies;
+  }
+  deleteFromAEL(ae) {
+    const prev = ae.prevInAEL;
+    const next = ae.nextInAEL;
+    if (prev === null && next === null && ae !== this.actives)
+      return;
+    if (prev !== null) {
+      prev.nextInAEL = next;
+    } else {
+      this.actives = next;
+    }
+    if (next !== null)
+      next.prevInAEL = prev;
+  }
+  getBounds() {
+    const bounds = {
+      left: Number.MAX_SAFE_INTEGER,
+      top: Number.MAX_SAFE_INTEGER,
+      right: Number.MIN_SAFE_INTEGER,
+      bottom: Number.MIN_SAFE_INTEGER
+    };
+    for (const t of this.vertexList) {
+      let v = t;
+      do {
+        if (v.pt.x < bounds.left)
+          bounds.left = v.pt.x;
+        if (v.pt.x > bounds.right)
+          bounds.right = v.pt.x;
+        if (v.pt.y < bounds.top)
+          bounds.top = v.pt.y;
+        if (v.pt.y > bounds.bottom)
+          bounds.bottom = v.pt.y;
+        v = v.next;
+      } while (v !== t);
+    }
+    return Rect64Utils.isEmpty(bounds) ? { left: 0, top: 0, right: 0, bottom: 0 } : bounds;
+  }
+  executeInternal(ct, fillRule) {
+    if (ct === ClipType.NoClip) {
+      this.succeeded = true;
+      return;
+    }
+    this.zCallbackInternal = this.getZCallback();
+    this.fillrule = fillRule;
+    this.cliptype = ct;
+    this.reset();
+    let y = this.popScanline();
+    if (y === null)
+      return;
+    while (this.succeeded) {
+      this.insertLocalMinimaIntoAEL(y);
+      let ae;
+      while ((ae = this.popHorz()) !== null)
+        this.doHorizontal(ae);
+      if (this.horzSegList.length > 0) {
+        this.convertHorzSegsToJoins();
+        this.horzSegList.length = 0;
+      }
+      this.currentBotY = y;
+      const nextY = this.popScanline();
+      if (nextY === null)
+        break;
+      y = nextY;
+      this.doIntersections(y);
+      this.doTopOfScanbeam(y);
+      while ((ae = this.popHorz()) !== null)
+        this.doHorizontal(ae);
+    }
+    if (this.succeeded)
+      this.processHorzJoins();
+  }
+  insertLocalMinimaIntoAEL(botY) {
+    let finger = null;
+    while (this.hasLocMinAtY(botY)) {
+      const localMinima = this.popLocalMinima();
+      let leftBound;
+      if ((localMinima.vertex.flags & VertexFlags.OpenStart) !== VertexFlags.None) {
+        leftBound = null;
+      } else {
+        leftBound = new Active();
+        leftBound.bot = localMinima.vertex.pt;
+        leftBound.curX = localMinima.vertex.pt.x;
+        leftBound.windDx = -1;
+        leftBound.vertexTop = localMinima.vertex.prev;
+        leftBound.top = localMinima.vertex.prev.pt;
+        leftBound.outrec = null;
+        leftBound.localMin = localMinima;
+        _ClipperBase.setDx(leftBound);
+      }
+      let rightBound;
+      if ((localMinima.vertex.flags & VertexFlags.OpenEnd) !== VertexFlags.None) {
+        rightBound = null;
+      } else {
+        rightBound = new Active();
+        rightBound.bot = localMinima.vertex.pt;
+        rightBound.curX = localMinima.vertex.pt.x;
+        rightBound.windDx = 1;
+        rightBound.vertexTop = localMinima.vertex.next;
+        rightBound.top = localMinima.vertex.next.pt;
+        rightBound.outrec = null;
+        rightBound.localMin = localMinima;
+        _ClipperBase.setDx(rightBound);
+      }
+      if (leftBound !== null && rightBound !== null) {
+        if (_ClipperBase.isHorizontal(leftBound)) {
+          if (_ClipperBase.isHeadingRightHorz(leftBound)) {
+            const tmp = leftBound;
+            leftBound = rightBound;
+            rightBound = tmp;
+          }
+        } else if (_ClipperBase.isHorizontal(rightBound)) {
+          if (_ClipperBase.isHeadingLeftHorz(rightBound)) {
+            const tmp = leftBound;
+            leftBound = rightBound;
+            rightBound = tmp;
+          }
+        } else if (leftBound.dx < rightBound.dx) {
+          const tmp = leftBound;
+          leftBound = rightBound;
+          rightBound = tmp;
+        }
+      } else if (leftBound === null) {
+        leftBound = rightBound;
+        rightBound = null;
+      }
+      let contributing;
+      leftBound.isLeftBound = true;
+      this.insertLeftEdge(leftBound, finger);
+      finger = leftBound;
+      if (!this.hasOpenPaths) {
+        this.setWindCountForClosedPathEdge(leftBound);
+        contributing = this.isContributingClosed(leftBound);
+      } else if (_ClipperBase.isOpen(leftBound)) {
+        this.setWindCountForOpenPathEdge(leftBound);
+        contributing = this.isContributingOpen(leftBound);
+      } else {
+        this.setWindCountForClosedPathEdge(leftBound);
+        contributing = this.isContributingClosed(leftBound);
+      }
+      if (rightBound !== null) {
+        rightBound.windCount = leftBound.windCount;
+        rightBound.windCount2 = leftBound.windCount2;
+        this.insertRightEdge(leftBound, rightBound);
+        if (contributing) {
+          this.addLocalMinPoly(leftBound, rightBound, leftBound.bot, true);
+          if (!_ClipperBase.isHorizontal(leftBound)) {
+            this.checkJoinLeft(leftBound, leftBound.bot);
+          }
+        }
+        while (rightBound.nextInAEL !== null && this.isValidAelOrder(rightBound.nextInAEL, rightBound)) {
+          this.intersectEdges(rightBound, rightBound.nextInAEL, rightBound.bot);
+          this.swapPositionsInAEL(rightBound, rightBound.nextInAEL);
+        }
+        if (_ClipperBase.isHorizontal(rightBound)) {
+          this.pushHorz(rightBound);
+        } else {
+          this.checkJoinRight(rightBound, rightBound.bot);
+          this.insertScanline(rightBound.top.y);
+        }
+      } else if (contributing && this.hasOpenPaths) {
+        this.startOpenPath(leftBound, leftBound.bot);
+      }
+      if (_ClipperBase.isHorizontal(leftBound)) {
+        this.pushHorz(leftBound);
+      } else {
+        this.insertScanline(leftBound.top.y);
+      }
+    }
+  }
+  pushHorz(ae) {
+    ae.nextInSEL = this.sel;
+    this.sel = ae;
+  }
+  popHorz() {
+    const ae = this.sel;
+    if (ae === null)
+      return null;
+    this.sel = this.sel.nextInSEL;
+    return ae;
+  }
+  doHorizontal(horz) {
+    if (!this.hasOpenPaths) {
+      this.doHorizontalClosed(horz);
+      return;
+    }
+    const horzIsOpen = _ClipperBase.isOpen(horz);
+    const y = horz.bot.y;
+    const hasZ = this.zCallbackInternal !== void 0;
+    const vertexMax = horzIsOpen ? this.getCurrYMaximaVertexOpen(horz) : this.getCurrYMaximaVertex(horz);
+    let isLeftToRight = this.resetHorzDirection(horz, vertexMax);
+    let leftX2 = this.horzLeft;
+    let rightX2 = this.horzRight;
+    if (_ClipperBase.isHotEdge(horz)) {
+      const op = this.addOutPt(horz, horz.bot.z === void 0 ? { x: horz.curX, y } : { x: horz.curX, y, z: horz.bot.z });
+      this.addToHorzSegList(op);
+    }
+    while (true) {
+      let ae = isLeftToRight ? horz.nextInAEL : horz.prevInAEL;
+      while (ae !== null) {
+        if (ae.vertexTop === vertexMax) {
+          if (_ClipperBase.isHotEdge(horz) && this.isJoined(ae))
+            this.split(ae, ae.top);
+          if (_ClipperBase.isHotEdge(horz)) {
+            while (horz.vertexTop !== vertexMax) {
+              this.addOutPt(horz, horz.top);
+              this.updateEdgeIntoAEL(horz);
+            }
+            if (isLeftToRight) {
+              this.addLocalMaxPoly(horz, ae, horz.top);
+            } else {
+              this.addLocalMaxPoly(ae, horz, horz.top);
+            }
+          }
+          this.deleteFromAEL(ae);
+          this.deleteFromAEL(horz);
+          return;
+        }
+        if (vertexMax !== horz.vertexTop || _ClipperBase.isOpenEnd(horz)) {
+          if (isLeftToRight && ae.curX > rightX2 || !isLeftToRight && ae.curX < leftX2)
+            break;
+          if (ae.curX === horz.top.x && !_ClipperBase.isHorizontal(ae)) {
+            const pt2 = _ClipperBase.nextVertex(horz).pt;
+            if (_ClipperBase.isOpen(ae) && !_ClipperBase.isSamePolyType(ae, horz) && !_ClipperBase.isHotEdge(ae)) {
+              if (isLeftToRight && _ClipperBase.topX(ae, pt2.y) > pt2.x || !isLeftToRight && _ClipperBase.topX(ae, pt2.y) < pt2.x)
+                break;
+            } else if (isLeftToRight && _ClipperBase.topX(ae, pt2.y) >= pt2.x || !isLeftToRight && _ClipperBase.topX(ae, pt2.y) <= pt2.x)
+              break;
+          }
+        }
+        const pt = { x: ae.curX, y };
+        if (hasZ)
+          this.collectCrossingOps = true;
+        if (isLeftToRight) {
+          this.intersectEdges(horz, ae, pt);
+          this.swapPositionsInAEL(horz, ae);
+          this.checkJoinLeft(ae, pt);
+          if (hasZ)
+            this.setCrossingZ(horz, ae, pt);
+          horz.curX = ae.curX;
+          ae = horz.nextInAEL;
+        } else {
+          this.intersectEdges(ae, horz, pt);
+          this.swapPositionsInAEL(ae, horz);
+          this.checkJoinRight(ae, pt);
+          if (hasZ)
+            this.setCrossingZ(ae, horz, pt);
+          horz.curX = ae.curX;
+          ae = horz.prevInAEL;
+        }
+        if (_ClipperBase.isHotEdge(horz)) {
+          this.addToHorzSegList(this.getLastOp(horz));
+        }
+      }
+      if (horzIsOpen && _ClipperBase.isOpenEnd(horz)) {
+        if (_ClipperBase.isHotEdge(horz)) {
+          this.addOutPt(horz, horz.top);
+          if (_ClipperBase.isFront(horz)) {
+            horz.outrec.frontEdge = null;
+          } else {
+            horz.outrec.backEdge = null;
+          }
+          horz.outrec = null;
+        }
+        this.deleteFromAEL(horz);
+        return;
+      }
+      if (_ClipperBase.nextVertex(horz).pt.y !== horz.top.y) {
+        break;
+      }
+      if (_ClipperBase.isHotEdge(horz)) {
+        this.addOutPt(horz, horz.top);
+      }
+      this.updateEdgeIntoAEL(horz);
+      isLeftToRight = this.resetHorzDirection(horz, vertexMax);
+      leftX2 = this.horzLeft;
+      rightX2 = this.horzRight;
+    }
+    if (_ClipperBase.isHotEdge(horz)) {
+      const op = this.addOutPt(horz, horz.top);
+      this.addToHorzSegList(op);
+    }
+    this.updateEdgeIntoAEL(horz);
+  }
+  // Closed-path-only horizontal processing (no open-path branching).
+  doHorizontalClosed(horz) {
+    const y = horz.bot.y;
+    const hasZ = this.zCallbackInternal !== void 0;
+    const vertexMax = this.getCurrYMaximaVertex(horz);
+    let isLeftToRight = this.resetHorzDirection(horz, vertexMax);
+    let leftX2 = this.horzLeft;
+    let rightX2 = this.horzRight;
+    if (_ClipperBase.isHotEdge(horz)) {
+      const op = this.addOutPt(horz, horz.bot.z === void 0 ? { x: horz.curX, y } : { x: horz.curX, y, z: horz.bot.z });
+      this.addToHorzSegList(op);
+    }
+    while (true) {
+      let ae = isLeftToRight ? horz.nextInAEL : horz.prevInAEL;
+      while (ae !== null) {
+        if (ae.vertexTop === vertexMax) {
+          if (_ClipperBase.isHotEdge(horz) && this.isJoined(ae))
+            this.split(ae, ae.top);
+          if (_ClipperBase.isHotEdge(horz)) {
+            while (horz.vertexTop !== vertexMax) {
+              this.addOutPt(horz, horz.top);
+              this.updateEdgeIntoAEL(horz);
+            }
+            if (isLeftToRight) {
+              this.addLocalMaxPoly(horz, ae, horz.top);
+            } else {
+              this.addLocalMaxPoly(ae, horz, horz.top);
+            }
+          }
+          this.deleteFromAEL(ae);
+          this.deleteFromAEL(horz);
+          return;
+        }
+        if (vertexMax !== horz.vertexTop) {
+          if (isLeftToRight && ae.curX > rightX2 || !isLeftToRight && ae.curX < leftX2)
+            break;
+          if (ae.curX === horz.top.x && !_ClipperBase.isHorizontal(ae)) {
+            const nextPt = _ClipperBase.nextVertex(horz).pt;
+            const tx = _ClipperBase.topX(ae, nextPt.y);
+            if (isLeftToRight && tx >= nextPt.x || !isLeftToRight && tx <= nextPt.x)
+              break;
+          }
+        }
+        const pt = { x: ae.curX, y };
+        if (hasZ)
+          this.collectCrossingOps = true;
+        if (isLeftToRight) {
+          this.intersectEdges(horz, ae, pt);
+          this.swapPositionsInAEL(horz, ae);
+          this.checkJoinLeft(ae, pt);
+          if (hasZ)
+            this.setCrossingZ(horz, ae, pt);
+          horz.curX = ae.curX;
+          ae = horz.nextInAEL;
+        } else {
+          this.intersectEdges(ae, horz, pt);
+          this.swapPositionsInAEL(ae, horz);
+          this.checkJoinRight(ae, pt);
+          if (hasZ)
+            this.setCrossingZ(ae, horz, pt);
+          horz.curX = ae.curX;
+          ae = horz.prevInAEL;
+        }
+        if (_ClipperBase.isHotEdge(horz)) {
+          this.addToHorzSegList(this.getLastOp(horz));
+        }
+      }
+      if (_ClipperBase.nextVertex(horz).pt.y !== horz.top.y) {
+        break;
+      }
+      if (_ClipperBase.isHotEdge(horz)) {
+        this.addOutPt(horz, horz.top);
+      }
+      this.updateEdgeIntoAEL(horz);
+      isLeftToRight = this.resetHorzDirection(horz, vertexMax);
+      leftX2 = this.horzLeft;
+      rightX2 = this.horzRight;
+    }
+    if (_ClipperBase.isHotEdge(horz)) {
+      const op = this.addOutPt(horz, horz.top);
+      this.addToHorzSegList(op);
+    }
+    this.updateEdgeIntoAEL(horz);
+  }
+  convertHorzSegsToJoins() {
+    const list = this.horzSegList;
+    let k = 0;
+    for (let i = 0, len = list.length; i < len; i++) {
+      const hs = list[i];
+      if (this.updateHorzSegment(hs))
+        list[k++] = hs;
+    }
+    if (k < 2)
+      return;
+    list.length = k;
+    this.horzSegList.sort(compareHorzSegments);
+    let sorted = true;
+    for (let i = 0; i < k - 1; i++) {
+      const hs1 = this.horzSegList[i];
+      for (let j = i + 1; j < k; j++) {
+        const hs2 = this.horzSegList[j];
+        if (hs2.leftOp.pt.x >= hs1.rightOp.pt.x) {
+          if (sorted)
+            break;
+          continue;
+        }
+        if (hs2.leftToRight === hs1.leftToRight || hs2.rightOp.pt.x <= hs1.leftOp.pt.x)
+          continue;
+        const hs2LeftX = hs2.leftOp.pt.x;
+        const currY = hs1.leftOp.pt.y;
+        if (hs1.leftToRight) {
+          while (hs1.leftOp.next.pt.y === currY && hs1.leftOp.next.pt.x <= hs2.leftOp.pt.x)
+            hs1.leftOp = hs1.leftOp.next;
+          while (hs2.leftOp.prev.pt.y === currY && hs2.leftOp.prev.pt.x <= hs1.leftOp.pt.x)
+            hs2.leftOp = hs2.leftOp.prev;
+          const join = new HorzJoin(this.duplicateOp(hs1.leftOp, true), this.duplicateOp(hs2.leftOp, false));
+          this.horzJoinList.push(join);
+        } else {
+          while (hs1.leftOp.prev.pt.y === currY && hs1.leftOp.prev.pt.x <= hs2.leftOp.pt.x)
+            hs1.leftOp = hs1.leftOp.prev;
+          while (hs2.leftOp.next.pt.y === currY && hs2.leftOp.next.pt.x <= hs1.leftOp.pt.x)
+            hs2.leftOp = hs2.leftOp.next;
+          const join = new HorzJoin(this.duplicateOp(hs2.leftOp, true), this.duplicateOp(hs1.leftOp, false));
+          this.horzJoinList.push(join);
+        }
+        sorted = sorted && hs2.leftOp.pt.x === hs2LeftX;
+      }
+    }
+  }
+  updateHorzSegment(hs) {
+    const op = hs.leftOp;
+    const outrec = this.getRealOutRec(op.outrec);
+    const outrecHasEdges = outrec.frontEdge !== null;
+    const currY = op.pt.y;
+    let opP = op;
+    let opN = op;
+    if (outrecHasEdges) {
+      const opA = outrec.pts;
+      const opZ = opA.next;
+      while (opP !== opZ && opP.prev.pt.y === currY)
+        opP = opP.prev;
+      while (opN !== opA && opN.next.pt.y === currY)
+        opN = opN.next;
+    } else {
+      while (opP.prev !== opN && opP.prev.pt.y === currY)
+        opP = opP.prev;
+      while (opN.next !== opP && opN.next.pt.y === currY)
+        opN = opN.next;
+    }
+    const result = this.setHorzSegHeadingForward(hs, opP, opN) && hs.leftOp.horz === null;
+    if (result) {
+      hs.leftOp.horz = hs;
+    } else {
+      hs.rightOp = null;
+    }
+    return result;
+  }
+  setHorzSegHeadingForward(hs, opP, opN) {
+    if (opP.pt.x === opN.pt.x)
+      return false;
+    if (opP.pt.x < opN.pt.x) {
+      hs.leftOp = opP;
+      hs.rightOp = opN;
+      hs.leftToRight = true;
+    } else {
+      hs.leftOp = opN;
+      hs.rightOp = opP;
+      hs.leftToRight = false;
+    }
+    return true;
+  }
+  duplicateOp(op, insertAfter) {
+    const result = new OutPt(op.pt, op.outrec);
+    if (insertAfter) {
+      result.next = op.next;
+      result.next.prev = result;
+      result.prev = op;
+      op.next = result;
+    } else {
+      result.prev = op.prev;
+      result.prev.next = result;
+      result.next = op;
+      op.prev = result;
+    }
+    return result;
+  }
+  getRealOutRec(outRec) {
+    while (outRec !== null && outRec.pts === null) {
+      outRec = outRec.owner;
+    }
+    return outRec;
+  }
+  doIntersections(y) {
+    if (this.buildIntersectList(y)) {
+      this.processIntersectList();
+      this.disposeIntersectNodes();
+    }
+  }
+  doTopOfScanbeam(y) {
+    if (this.curXValidAtTop) {
+      this.curXValidAtTop = false;
+      for (let ae2 = this.topEdges; ae2 !== null; ae2 = ae2.nextAtTop) {
+        if (ae2.prevInAEL !== null ? ae2.prevInAEL.nextInAEL !== ae2 : this.actives !== ae2)
+          continue;
+        if (_ClipperBase.isMaximaEdge(ae2))
+          this.doMaxima(ae2);
+        else
+          this.doIntermediateVertex(ae2);
+      }
+      return;
+    }
+    let ae = this.actives;
+    while (ae !== null) {
+      if (ae.top.y === y) {
+        ae.curX = ae.top.x;
+        if (_ClipperBase.isMaximaEdge(ae)) {
+          ae = this.doMaxima(ae);
+          continue;
+        } else {
+          this.doIntermediateVertex(ae);
+        }
+      } else {
+        ae.curX = _ClipperBase.topX(ae, y);
+      }
+      ae = ae.nextInAEL;
+    }
+  }
+  doIntermediateVertex(ae) {
+    if (_ClipperBase.isHotEdge(ae))
+      this.addOutPt(ae, ae.top);
+    this.updateEdgeIntoAEL(ae);
+    if (_ClipperBase.isHorizontal(ae)) {
+      this.pushHorz(ae);
+    }
+  }
+  processHorzJoins() {
+    let lastSplit = null;
+    for (const j of this.horzJoinList) {
+      const or1 = this.getRealOutRec(j.op1.outrec);
+      const or2 = this.getRealOutRec(j.op2.outrec);
+      const op1b = j.op1.next;
+      const op2b = j.op2.prev;
+      j.op1.next = j.op2;
+      j.op2.prev = j.op1;
+      op1b.prev = op2b;
+      op2b.next = op1b;
+      if (or1 === or2) {
+        or1.isSweepRing = false;
+        const or2New = this.newOutRec();
+        or2New.hasRoundedPt = or1.hasRoundedPt;
+        or2New.pts = op1b;
+        let or2Bounds = null;
+        if (this.usingPolytree && or1 === lastSplit)
+          or2Bounds = this.fixOutRecPtsGetBounds(or2New);
+        else
+          this.fixOutRecPts(or2New);
+        if (or1.pts.outrec === or2New) {
+          or1.pts = j.op1;
+          or1.pts.outrec = or1;
+        }
+        if (this.usingPolytree) {
+          if (this.path1InsidePath2(or1.pts, or2New.pts, void 0, null, or2Bounds)) {
+            [or2New.pts, or1.pts] = [or1.pts, or2New.pts];
+            this.fixOutRecPts(or1);
+            this.fixOutRecPts(or2New);
+            or2New.owner = or1;
+          } else if (this.path1InsidePath2(or2New.pts, or1.pts)) {
+            or2New.owner = or1;
+          } else {
+            or2New.owner = or1.owner;
+          }
+          if (or1.splits === null)
+            or1.splits = [];
+          or1.splits.push(or2New.idx);
+          lastSplit = or2New;
+        } else {
+          or2New.owner = or1;
+        }
+      } else {
+        if (!or2.isSweepRing || or1.isSweepOuter !== or2.isSweepOuter)
+          or1.isSweepRing = false;
+        or2.isSweepRing = false;
+        or2.pts = null;
+        if (or2.hasRoundedPt)
+          or1.hasRoundedPt = true;
+        if (this.usingPolytree) {
+          this.setOwner(or2, or1);
+          this.moveSplits(or2, or1);
+        } else {
+          or2.owner = or1;
+        }
+      }
+    }
+  }
+  fixOutRecPts(outrec) {
+    let op = outrec.pts;
+    do {
+      op.outrec = outrec;
+      op = op.next;
+    } while (op !== outrec.pts);
+  }
+  fixOutRecPtsGetBounds(outrec) {
+    let op = outrec.pts;
+    let left = op.pt.x, top = op.pt.y, right = left, bottom = top;
+    do {
+      op.outrec = outrec;
+      const x = op.pt.x, y = op.pt.y;
+      if (x < left)
+        left = x;
+      else if (x > right)
+        right = x;
+      if (y < top)
+        top = y;
+      else if (y > bottom)
+        bottom = y;
+      op = op.next;
+    } while (op !== outrec.pts);
+    return { left, top, right, bottom };
+  }
+  // 'owner' is given only during PolyTree nesting, when op2 is owner.pts and
+  // the ring no longer changes, so its cleaned path can be kept on the owner.
+  // 'index', when given, is the owner's StripeIndex and locates points in op2.
+  // 'bounds', when given, is op2's bounds: a point outside them is outside op2, which
+  // pointInOpPolygon finds only after walking all of it.
+  path1InsidePath2(op1, op2, owner, index = null, bounds = null) {
+    let pip = PointInPolygonResult.IsOn;
+    let op = op1;
+    do {
+      const pt = op.pt;
+      switch (index !== null ? index.pointInPolygon(pt) : bounds !== null && (pt.x < bounds.left || pt.x > bounds.right || pt.y < bounds.top || pt.y > bounds.bottom) ? PointInPolygonResult.IsOutside : this.pointInOpPolygon(pt, op2)) {
+        case PointInPolygonResult.IsOutside:
+          if (pip === PointInPolygonResult.IsOutside)
+            return false;
+          pip = PointInPolygonResult.IsOutside;
+          break;
+        case PointInPolygonResult.IsInside:
+          if (pip === PointInPolygonResult.IsInside)
+            return true;
+          pip = PointInPolygonResult.IsInside;
+          break;
+        default:
+          break;
+      }
+      op = op.next;
+    } while (op !== op1);
+    const clean2 = owner !== void 0 ? this.ownerCleanPath(owner) : this.getCleanPath(op2);
+    return InternalClipper.path2ContainsPath1(this.getCleanPath(op1), clean2);
+  }
+  // Cleaning a large owner once per touching hole dominated PolyTree nesting.
+  ownerCleanPath(owner) {
+    let path = owner.cleanPath;
+    if (path === null) {
+      path = this.getCleanPath(owner.pts);
+      owner.cleanPath = path;
+    }
+    return path;
+  }
+  // path1InsidePath2 with a StripeIndex cached on the owner. Small owners are
+  // located by brute force, so results match.
+  path1InsideOwner(op1, owner) {
+    if (owner.path.length <= this.pipIndexThreshold) {
+      return this.path1InsidePath2(op1, owner.pts, owner);
+    }
+    let index = owner.pipIndex;
+    if (index === null) {
+      index = new StripeIndex();
+      index.buildFromRing(owner.pts);
+      owner.pipIndex = index;
+    }
+    return this.path1InsidePath2(op1, owner.pts, owner, index.empty ? null : index);
+  }
+  pointInOpPolygon(pt, op) {
+    if (op === op.next || op.prev === op.next) {
+      return PointInPolygonResult.IsOutside;
+    }
+    let op2 = op;
+    do {
+      if (op.pt.y !== pt.y)
+        break;
+      op = op.next;
+    } while (op !== op2);
+    if (op.pt.y === pt.y)
+      return PointInPolygonResult.IsOutside;
+    let isAbove = op.pt.y < pt.y;
+    const startingAbove = isAbove;
+    let val = 0;
+    op2 = op.next;
+    while (op2 !== op) {
+      if (isAbove) {
+        while (op2 !== op && op2.pt.y < pt.y)
+          op2 = op2.next;
+      } else {
+        while (op2 !== op && op2.pt.y > pt.y)
+          op2 = op2.next;
+      }
+      if (op2 === op)
+        break;
+      if (op2.pt.y === pt.y) {
+        if (op2.pt.x === pt.x || op2.pt.y === op2.prev.pt.y && pt.x < op2.prev.pt.x !== pt.x < op2.pt.x)
+          return PointInPolygonResult.IsOn;
+        op2 = op2.next;
+        if (op2 === op)
+          break;
+        continue;
+      }
+      if (op2.pt.x <= pt.x || op2.prev.pt.x <= pt.x) {
+        if (op2.prev.pt.x < pt.x && op2.pt.x < pt.x) {
+          val = 1 - val;
+        } else {
+          const d = InternalClipper.crossProductSign(op2.prev.pt, op2.pt, pt);
+          if (d === 0)
+            return PointInPolygonResult.IsOn;
+          if (d < 0 === isAbove)
+            val = 1 - val;
+        }
+      }
+      isAbove = !isAbove;
+      op2 = op2.next;
+    }
+    if (isAbove === startingAbove)
+      return val === 0 ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside;
+    {
+      const d = InternalClipper.crossProductSign(op2.prev.pt, op2.pt, pt);
+      if (d === 0)
+        return PointInPolygonResult.IsOn;
+      if (d < 0 === isAbove)
+        val = 1 - val;
+    }
+    return val === 0 ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside;
+  }
+  getCleanPath(op) {
+    const result = [];
+    let op2 = op;
+    while (op2.next !== op && (op2.pt.x === op2.next.pt.x && op2.pt.x === op2.prev.pt.x || op2.pt.y === op2.next.pt.y && op2.pt.y === op2.prev.pt.y))
+      op2 = op2.next;
+    result.push(op2.pt);
+    let prevOp = op2;
+    op2 = op2.next;
+    while (op2 !== op) {
+      if ((op2.pt.x !== op2.next.pt.x || op2.pt.x !== prevOp.pt.x) && (op2.pt.y !== op2.next.pt.y || op2.pt.y !== prevOp.pt.y)) {
+        result.push(op2.pt);
+        prevOp = op2;
+      }
+      op2 = op2.next;
+    }
+    return result;
+  }
+  moveSplits(fromOr, toOr) {
+    if (fromOr.splits === null)
+      return;
+    if (toOr.splits === null)
+      toOr.splits = [];
+    for (const i of fromOr.splits) {
+      if (i !== toOr.idx) {
+        toOr.splits.push(i);
+      }
+    }
+    fromOr.splits = null;
+  }
+  buildIntersectList(topY) {
+    if (this.actives?.nextInAEL === null)
+      return false;
+    if (!this.adjustCurrXAndFindSelWindows(topY)) {
+      this.curXValidAtTop = true;
+      return false;
+    }
+    const selLo = this.selLo, selHi = this.selHi, selFirst = this.selFirst, selOrder = this.selOrder;
+    let windows = selLo.length;
+    for (let n = selOrder.length, end = selHi[windows - 1]; n < end; n++)
+      selOrder.push(selFirst[0]);
+    for (let k = 0; k < windows; k++) {
+      let ae = selFirst[k];
+      for (let i = selLo[k], hi = selHi[k]; i < hi; i++, ae = ae.nextInAEL)
+        selOrder[i] = ae;
+    }
+    for (let half = 1; windows > 0; half *= 2) {
+      const block = half * 2;
+      let kept = 0;
+      for (let k = 0; k < windows; k++) {
+        const lo = selLo[k], hi = selHi[k];
+        let mid = Math.floor(lo / block) * block + half;
+        if (mid <= lo)
+          mid += block;
+        for (; mid < hi; mid += block) {
+          this.mergeSelRange(mid - half > lo ? mid - half : lo, mid, mid + half < hi ? mid + half : hi, topY);
+        }
+        if (Math.floor(lo / block) !== Math.floor((hi - 1) / block)) {
+          selLo[kept] = lo;
+          selHi[kept++] = hi;
+        }
+      }
+      windows = kept;
+    }
+    return this.intersectList.length > 0;
+  }
+  // Merges the sorted ranges [lo, mid) and [mid, hi) of selOrder in place. An edge taken from the right range
+  // intersects every edge it passes, nearest first.
+  mergeSelRange(lo, mid, hi, topY) {
+    const sel = this.selOrder;
+    if (sel[mid - 1].curX <= sel[mid].curX)
+      return;
+    while (lo < mid && mid < hi) {
+      const right = sel[mid];
+      if (right.curX < sel[lo].curX) {
+        for (let i = mid; i > lo; i--) {
+          this.addNewIntersectNode(sel[i - 1], right, topY);
+          sel[i] = sel[i - 1];
+        }
+        sel[lo] = right;
+        mid++;
+      }
+      lo++;
+    }
+  }
+  // e, at AEL position i, is left of maxX, the largest curX before it. Grows or starts the window that ends at e so
+  // that it holds every earlier edge further right, merging the windows it reaches.
+  addToSelWindow(e, i, maxX) {
+    const selLo = this.selLo, selHi = this.selHi, selMaxX = this.selMaxX, selFirst = this.selFirst;
+    const x = e.curX;
+    let lo = i;
+    let first = e;
+    for (; ; ) {
+      const last = selLo.length - 1;
+      const base = last < 0 ? 0 : selHi[last];
+      for (let prev = first.prevInAEL; lo > base && prev.curX > x; prev = prev.prevInAEL) {
+        first = prev;
+        lo--;
+      }
+      if (lo > base || last < 0 || selMaxX[last] <= x)
+        break;
+      lo = selLo[last];
+      first = selFirst[last];
+      selLo.pop();
+      selHi.pop();
+      selMaxX.pop();
+      selFirst.pop();
+    }
+    selLo.push(lo);
+    selHi.push(i + 1);
+    selMaxX.push(maxX);
+    selFirst.push(first);
+  }
+  processIntersectList() {
+    this.intersectList.sort(compareIntersectNodes);
+    const hasZ = this.zCallbackInternal !== void 0;
+    for (let i = 0; i < this.intersectList.length; ++i) {
+      if (!this.edgesAdjacentInAEL(this.intersectList[i])) {
+        let j = i + 1;
+        while (!this.edgesAdjacentInAEL(this.intersectList[j]))
+          j++;
+        [this.intersectList[j], this.intersectList[i]] = [this.intersectList[i], this.intersectList[j]];
+      }
+      const node = this.intersectList[i];
+      if (hasZ)
+        this.collectCrossingOps = true;
+      this.intersectEdges(node.edge1, node.edge2, node.pt);
+      this.swapPositionsInAEL(node.edge1, node.edge2);
+      node.edge1.curX = node.pt.x;
+      node.edge2.curX = node.pt.x;
+      this.checkJoinLeft(node.edge2, node.pt, true);
+      this.checkJoinRight(node.edge1, node.pt, true);
+      if (hasZ)
+        this.setCrossingZ(node.edge1, node.edge2, node.pt);
+    }
+  }
+  edgesAdjacentInAEL(inode) {
+    return inode.edge1.nextInAEL === inode.edge2 || inode.edge1.prevInAEL === inode.edge2;
+  }
+  // Returns true if the edges are out of order by curX at topY (i.e. at least one
+  // intersection exists within this scanbeam).
+  adjustCurrXAndFindSelWindows(topY) {
+    this.selLo.length = 0;
+    this.selHi.length = 0;
+    this.selMaxX.length = 0;
+    this.selFirst.length = 0;
+    let ae = this.actives;
+    let tail = null;
+    this.topEdges = null;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let i = 0;
+    while (ae !== null) {
+      let x;
+      if (topY === ae.top.y) {
+        x = ae.top.x;
+        ae.nextAtTop = null;
+        if (tail === null)
+          this.topEdges = ae;
+        else
+          tail.nextAtTop = ae;
+        tail = ae;
+      } else {
+        x = ae.bot.x + InternalClipper.roundToEven(ae.dx * (topY - ae.bot.y));
+      }
+      ae.curX = x;
+      if (x < maxX)
+        this.addToSelWindow(ae, i, maxX);
+      else
+        maxX = x;
+      ae = ae.nextInAEL;
+      i++;
+    }
+    return this.selLo.length > 0;
+  }
+  doMaxima(ae) {
+    const prevE = ae.prevInAEL;
+    let nextE = ae.nextInAEL;
+    if (_ClipperBase.isOpenEnd(ae)) {
+      if (_ClipperBase.isHotEdge(ae))
+        this.addOutPt(ae, ae.top);
+      if (_ClipperBase.isHorizontal(ae))
+        return nextE;
+      if (_ClipperBase.isHotEdge(ae)) {
+        if (_ClipperBase.isFront(ae)) {
+          ae.outrec.frontEdge = null;
+        } else {
+          ae.outrec.backEdge = null;
+        }
+        ae.outrec = null;
+      }
+      this.deleteFromAEL(ae);
+      return nextE;
+    }
+    const maxPair = _ClipperBase.getMaximaPair(ae);
+    if (maxPair === null)
+      return nextE;
+    if (this.isJoined(ae))
+      this.split(ae, ae.top);
+    if (this.isJoined(maxPair))
+      this.split(maxPair, maxPair.top);
+    while (nextE !== maxPair) {
+      this.intersectEdges(ae, nextE, ae.top);
+      this.swapPositionsInAEL(ae, nextE);
+      nextE = ae.nextInAEL;
+    }
+    if (_ClipperBase.isOpen(ae)) {
+      if (_ClipperBase.isHotEdge(ae)) {
+        this.addLocalMaxPoly(ae, maxPair, ae.top);
+      }
+      this.deleteFromAEL(maxPair);
+      this.deleteFromAEL(ae);
+      return prevE !== null ? prevE.nextInAEL : this.actives;
+    }
+    if (_ClipperBase.isHotEdge(ae)) {
+      this.addLocalMaxPoly(ae, maxPair, ae.top);
+    }
+    this.deleteFromAEL(ae);
+    this.deleteFromAEL(maxPair);
+    return prevE !== null ? prevE.nextInAEL : this.actives;
+  }
+  updateEdgeIntoAEL(ae) {
+    ae.bot = ae.top;
+    ae.vertexTop = _ClipperBase.nextVertex(ae);
+    ae.top = ae.vertexTop.pt;
+    ae.curX = ae.bot.x;
+    _ClipperBase.setDx(ae);
+    if (this.isJoined(ae))
+      this.split(ae, ae.bot);
+    if (_ClipperBase.isHorizontal(ae)) {
+      if (!this.hasOpenPaths) {
+        this.trimHorz(ae, this.preserveCollinear);
+      } else if (!_ClipperBase.isOpen(ae)) {
+        this.trimHorz(ae, this.preserveCollinear);
+      }
+      return;
+    }
+    this.insertScanline(ae.top.y);
+    const bot = ae.bot;
+    let prev = ae.prevInAEL;
+    while (prev !== null && prev.bot.x === bot.x && prev.bot.y === bot.y && !_ClipperBase.isHorizontal(prev) && InternalClipper.crossProductSign(prev.top, bot, ae.top) > 0) {
+      this.intersectEdges(prev, ae, bot);
+      this.swapPositionsInAEL(prev, ae);
+      prev = ae.prevInAEL;
+    }
+    let next = ae.nextInAEL;
+    while (next !== null && next.bot.x === bot.x && next.bot.y === bot.y && !_ClipperBase.isHorizontal(next) && InternalClipper.crossProductSign(next.top, bot, ae.top) < 0) {
+      this.intersectEdges(ae, next, bot);
+      this.swapPositionsInAEL(ae, next);
+      next = ae.nextInAEL;
+    }
+    this.checkJoinLeft(ae, ae.bot);
+    this.checkJoinRight(ae, ae.bot, true);
+  }
+  trimHorz(horzEdge, preserveCollinear) {
+    let wasTrimmed = false;
+    let pt = _ClipperBase.nextVertex(horzEdge).pt;
+    while (pt.y === horzEdge.top.y) {
+      if (preserveCollinear && pt.x < horzEdge.top.x !== horzEdge.bot.x < horzEdge.top.x) {
+        break;
+      }
+      horzEdge.vertexTop = _ClipperBase.nextVertex(horzEdge);
+      horzEdge.top = pt;
+      wasTrimmed = true;
+      if (_ClipperBase.isMaximaVertex(horzEdge.vertexTop))
+        break;
+      pt = _ClipperBase.nextVertex(horzEdge).pt;
+    }
+    if (wasTrimmed)
+      _ClipperBase.setDx(horzEdge);
+  }
+  addToHorzSegList(op) {
+    if (op.outrec.isOpen)
+      return;
+    this.horzSegList.push(new HorzSegment(op));
+  }
+  addNewIntersectNode(ae1, ae2, topY) {
+    let ip = InternalClipper.getLineIntersectPt(ae1.bot, ae1.top, ae2.bot, ae2.top);
+    if (ip === null) {
+      ip = { x: ae1.curX, y: topY };
+    }
+    if (ip.y > this.currentBotY || ip.y < topY) {
+      const absDx1 = Math.abs(ae1.dx);
+      const absDx2 = Math.abs(ae2.dx);
+      if (absDx1 > 100 || absDx2 > 100) {
+        const ae = absDx1 > absDx2 ? ae1 : ae2;
+        const botY = this.currentBotY;
+        ip = InternalClipper.getClosestPtOnSegment(ip, { x: _ClipperBase.topX(ae, botY), y: botY }, { x: _ClipperBase.topX(ae, topY), y: topY });
+        if (ip.y < topY)
+          ip.y = topY;
+        else if (ip.y > botY)
+          ip.y = botY;
+      } else {
+        if (ip.y < topY)
+          ip.y = topY;
+        else
+          ip.y = this.currentBotY;
+        if (absDx1 < absDx2)
+          ip.x = _ClipperBase.topX(ae1, ip.y);
+        else
+          ip.x = _ClipperBase.topX(ae2, ip.y);
+      }
+    }
+    const node = createIntersectNode(ip, ae1, ae2);
+    this.intersectList.push(node);
+  }
+  getCurrYMaximaVertexOpen(ae) {
+    let result = ae.vertexTop;
+    if (ae.windDx > 0) {
+      while (result.next.pt.y === result.pt.y && (result.flags & (VertexFlags.OpenEnd | VertexFlags.LocalMax)) === VertexFlags.None)
+        result = result.next;
+    } else {
+      while (result.prev.pt.y === result.pt.y && (result.flags & (VertexFlags.OpenEnd | VertexFlags.LocalMax)) === VertexFlags.None)
+        result = result.prev;
+    }
+    if (!_ClipperBase.isMaximaVertex(result))
+      result = null;
+    return result;
+  }
+  getCurrYMaximaVertex(ae) {
+    let result = ae.vertexTop;
+    if (ae.windDx > 0) {
+      while (result.next.pt.y === result.pt.y)
+        result = result.next;
+    } else {
+      while (result.prev.pt.y === result.pt.y)
+        result = result.prev;
+    }
+    if (!_ClipperBase.isMaximaVertex(result))
+      result = null;
+    return result;
+  }
+  // Returns the sweep direction and writes the horizontal's X bounds to
+  // horzLeft/horzRight (the C# 'out' parameters), avoiding a result object
+  // allocation per call.
+  resetHorzDirection(horz, vertexMax) {
+    if (horz.bot.x === horz.top.x) {
+      this.horzLeft = horz.curX;
+      this.horzRight = horz.curX;
+      let ae = horz.nextInAEL;
+      while (ae !== null && ae.vertexTop !== vertexMax)
+        ae = ae.nextInAEL;
+      return ae !== null;
+    }
+    if (horz.curX < horz.top.x) {
+      this.horzLeft = horz.curX;
+      this.horzRight = horz.top.x;
+      return true;
+    } else {
+      this.horzLeft = horz.top.x;
+      this.horzRight = horz.curX;
+      return false;
+    }
+  }
+  getLastOp(hotEdge) {
+    const outrec = hotEdge.outrec;
+    return hotEdge === outrec.frontEdge ? outrec.pts : outrec.pts.next;
+  }
+  // C++ always starts the search from the first edge: joined edges are kept together even out of curX order, so a
+  // later starting point can skip the right place.
+  // TS: finger is the left bound inserted just before ae at the same y. The scan resumes there when it and its
+  // predecessor lie strictly left of ae, since only a skipped join partner can precede the finger with a larger curX
+  insertLeftEdge(ae, finger) {
+    if (this.actives === null) {
+      ae.prevInAEL = null;
+      ae.nextInAEL = null;
+      this.actives = ae;
+    } else if (!this.isValidAelOrder(this.actives, ae)) {
+      ae.prevInAEL = null;
+      ae.nextInAEL = this.actives;
+      this.actives.prevInAEL = ae;
+      this.actives = ae;
+    } else {
+      let ae2 = this.actives;
+      if (finger !== null && finger.curX < ae.curX && (finger.prevInAEL === null || finger.prevInAEL.curX < ae.curX))
+        ae2 = finger;
+      while (ae2.nextInAEL !== null && this.isValidAelOrder(ae2.nextInAEL, ae)) {
+        ae2 = ae2.nextInAEL;
+      }
+      if (ae2.joinWith === JoinWith.Right)
+        ae2 = ae2.nextInAEL;
+      ae.nextInAEL = ae2.nextInAEL;
+      if (ae2.nextInAEL !== null)
+        ae2.nextInAEL.prevInAEL = ae;
+      ae.prevInAEL = ae2;
+      ae2.nextInAEL = ae;
+    }
+  }
+  insertRightEdge(ae1, ae2) {
+    ae2.nextInAEL = ae1.nextInAEL;
+    if (ae1.nextInAEL !== null)
+      ae1.nextInAEL.prevInAEL = ae2;
+    ae2.prevInAEL = ae1;
+    ae1.nextInAEL = ae2;
+  }
+  setWindCountForOpenPathEdge(ae) {
+    let ae2 = this.actives;
+    if (this.fillrule === FillRule.EvenOdd) {
+      let cnt1 = 0, cnt2 = 0;
+      while (ae2 !== ae) {
+        if (_ClipperBase.getPolyType(ae2) === PathType.Clip) {
+          cnt2++;
+        } else if (!_ClipperBase.isOpen(ae2)) {
+          cnt1++;
+        }
+        ae2 = ae2.nextInAEL;
+      }
+      ae.windCount = _ClipperBase.isOdd(cnt1) ? 1 : 0;
+      ae.windCount2 = _ClipperBase.isOdd(cnt2) ? 1 : 0;
+    } else {
+      while (ae2 !== ae) {
+        if (_ClipperBase.getPolyType(ae2) === PathType.Clip) {
+          ae.windCount2 += ae2.windDx;
+        } else if (!_ClipperBase.isOpen(ae2)) {
+          ae.windCount += ae2.windDx;
+        }
+        ae2 = ae2.nextInAEL;
+      }
+    }
+  }
+  setWindCountForClosedPathEdge(ae) {
+    let ae2 = ae.prevInAEL;
+    const pt = _ClipperBase.getPolyType(ae);
+    if (!this.hasOpenPaths) {
+      while (ae2 !== null && _ClipperBase.getPolyType(ae2) !== pt)
+        ae2 = ae2.prevInAEL;
+      if (ae2 === null) {
+        ae.windCount = ae.windDx;
+        ae2 = this.actives;
+      } else if (this.fillrule === FillRule.EvenOdd) {
+        ae.windCount = ae.windDx;
+        ae.windCount2 = ae2.windCount2;
+        ae2 = ae2.nextInAEL;
+      } else {
+        if (ae2.windCount * ae2.windDx < 0) {
+          if (Math.abs(ae2.windCount) > 1) {
+            if (ae2.windDx * ae.windDx < 0) {
+              ae.windCount = ae2.windCount;
+            } else {
+              ae.windCount = ae2.windCount + ae.windDx;
+            }
+          } else {
+            ae.windCount = ae.windDx;
+          }
+        } else {
+          if (ae2.windDx * ae.windDx < 0) {
+            ae.windCount = ae2.windCount;
+          } else {
+            ae.windCount = ae2.windCount + ae.windDx;
+          }
+        }
+        ae.windCount2 = ae2.windCount2;
+        ae2 = ae2.nextInAEL;
+      }
+      if (this.fillrule === FillRule.EvenOdd) {
+        while (ae2 !== ae) {
+          if (_ClipperBase.getPolyType(ae2) !== pt) {
+            ae.windCount2 = ae.windCount2 === 0 ? 1 : 0;
+          }
+          ae2 = ae2.nextInAEL;
+        }
+      } else {
+        while (ae2 !== ae) {
+          if (_ClipperBase.getPolyType(ae2) !== pt) {
+            ae.windCount2 += ae2.windDx;
+          }
+          ae2 = ae2.nextInAEL;
+        }
+      }
+      return;
+    }
+    while (ae2 !== null && (_ClipperBase.getPolyType(ae2) !== pt || _ClipperBase.isOpen(ae2)))
+      ae2 = ae2.prevInAEL;
+    if (ae2 === null) {
+      ae.windCount = ae.windDx;
+      ae2 = this.actives;
+    } else if (this.fillrule === FillRule.EvenOdd) {
+      ae.windCount = ae.windDx;
+      ae.windCount2 = ae2.windCount2;
+      ae2 = ae2.nextInAEL;
+    } else {
+      if (ae2.windCount * ae2.windDx < 0) {
+        if (Math.abs(ae2.windCount) > 1) {
+          if (ae2.windDx * ae.windDx < 0) {
+            ae.windCount = ae2.windCount;
+          } else {
+            ae.windCount = ae2.windCount + ae.windDx;
+          }
+        } else {
+          ae.windCount = _ClipperBase.isOpen(ae) ? 1 : ae.windDx;
+        }
+      } else {
+        if (ae2.windDx * ae.windDx < 0) {
+          ae.windCount = ae2.windCount;
+        } else {
+          ae.windCount = ae2.windCount + ae.windDx;
+        }
+      }
+      ae.windCount2 = ae2.windCount2;
+      ae2 = ae2.nextInAEL;
+    }
+    if (this.fillrule === FillRule.EvenOdd) {
+      while (ae2 !== ae) {
+        if (_ClipperBase.getPolyType(ae2) !== pt && !_ClipperBase.isOpen(ae2)) {
+          ae.windCount2 = ae.windCount2 === 0 ? 1 : 0;
+        }
+        ae2 = ae2.nextInAEL;
+      }
+    } else {
+      while (ae2 !== ae) {
+        if (_ClipperBase.getPolyType(ae2) !== pt && !_ClipperBase.isOpen(ae2)) {
+          ae.windCount2 += ae2.windDx;
+        }
+        ae2 = ae2.nextInAEL;
+      }
+    }
+  }
+  isContributingOpen(ae) {
+    let isInClip, isInSubj;
+    switch (this.fillrule) {
+      case FillRule.Positive:
+        isInSubj = ae.windCount > 0;
+        isInClip = ae.windCount2 > 0;
+        break;
+      case FillRule.Negative:
+        isInSubj = ae.windCount < 0;
+        isInClip = ae.windCount2 < 0;
+        break;
+      default:
+        isInSubj = ae.windCount !== 0;
+        isInClip = ae.windCount2 !== 0;
+        break;
+    }
+    switch (this.cliptype) {
+      case ClipType.Intersection:
+        return isInClip;
+      case ClipType.Union:
+        return !isInSubj && !isInClip;
+      default:
+        return !isInClip;
+    }
+  }
+  isContributingClosed(ae) {
+    switch (this.fillrule) {
+      case FillRule.Positive:
+        if (ae.windCount !== 1)
+          return false;
+        break;
+      case FillRule.Negative:
+        if (ae.windCount !== -1)
+          return false;
+        break;
+      case FillRule.NonZero:
+        if (Math.abs(ae.windCount) !== 1)
+          return false;
+        break;
+    }
+    switch (this.cliptype) {
+      case ClipType.Intersection:
+        return this.fillrule === FillRule.Positive ? ae.windCount2 > 0 : this.fillrule === FillRule.Negative ? ae.windCount2 < 0 : ae.windCount2 !== 0;
+      case ClipType.Union:
+        return this.fillrule === FillRule.Positive ? ae.windCount2 <= 0 : this.fillrule === FillRule.Negative ? ae.windCount2 >= 0 : ae.windCount2 === 0;
+      case ClipType.Difference: {
+        const result = this.fillrule === FillRule.Positive ? ae.windCount2 <= 0 : this.fillrule === FillRule.Negative ? ae.windCount2 >= 0 : ae.windCount2 === 0;
+        return _ClipperBase.getPolyType(ae) === PathType.Subject ? result : !result;
+      }
+      case ClipType.Xor:
+        return true;
+      // XOr is always contributing unless open
+      default:
+        return false;
+    }
+  }
+  addLocalMinPoly(ae1, ae2, pt, isNew = false) {
+    const outrec = this.newOutRec();
+    ae1.outrec = outrec;
+    ae2.outrec = outrec;
+    if (_ClipperBase.isOpen(ae1)) {
+      outrec.owner = null;
+      outrec.isOpen = true;
+      if (ae1.windDx > 0) {
+        this.setSides(outrec, ae1, ae2);
+      } else {
+        this.setSides(outrec, ae2, ae1);
+      }
+    } else {
+      outrec.isOpen = false;
+      const prevHotEdge = _ClipperBase.getPrevHotEdge(ae1);
+      if (prevHotEdge !== null) {
+        if (this.usingPolytree) {
+          this.setOwner(outrec, prevHotEdge.outrec, true);
+        }
+        outrec.owner = prevHotEdge.outrec;
+        if (this.outrecIsAscending(prevHotEdge) === isNew) {
+          this.setSides(outrec, ae2, ae1);
+        } else {
+          this.setSides(outrec, ae1, ae2);
+        }
+      } else {
+        outrec.owner = null;
+        if (isNew) {
+          this.setSides(outrec, ae1, ae2);
+        } else {
+          this.setSides(outrec, ae2, ae1);
+        }
+      }
+    }
+    const op = new OutPt(pt, outrec);
+    outrec.pts = op;
+    return op;
+  }
+  outrecIsAscending(hotEdge) {
+    return hotEdge === hotEdge.outrec.frontEdge;
+  }
+  newOutRec() {
+    const result = new OutRec();
+    result.idx = this.outrecList.length;
+    this.outrecList.push(result);
+    return result;
+  }
+  startOpenPath(ae, pt) {
+    const outrec = this.newOutRec();
+    outrec.isOpen = true;
+    if (ae.windDx > 0) {
+      outrec.frontEdge = ae;
+      outrec.backEdge = null;
+    } else {
+      outrec.frontEdge = null;
+      outrec.backEdge = ae;
+    }
+    ae.outrec = outrec;
+    const op = new OutPt(pt, outrec);
+    outrec.pts = op;
+    return op;
+  }
+  checkJoinLeft(ae, pt, checkCurrX = false) {
+    const prev = ae.prevInAEL;
+    if (prev === null)
+      return;
+    if (!checkCurrX && ae.curX !== prev.curX)
+      return;
+    if (!_ClipperBase.isHotEdge(ae) || !_ClipperBase.isHotEdge(prev) || _ClipperBase.isHorizontal(ae) || _ClipperBase.isHorizontal(prev) || _ClipperBase.isOpen(ae) || _ClipperBase.isOpen(prev))
+      return;
+    if ((pt.y < ae.top.y + 2 || pt.y < prev.top.y + 2) && // avoid trivial joins
+    (ae.bot.y > pt.y || prev.bot.y > pt.y))
+      return;
+    if (checkCurrX) {
+      if (this.perpendicDistFromLineSqrdGreaterThan(pt, prev.bot, prev.top, 1, 4))
+        return;
+    }
+    if (!InternalClipper.isCollinear(ae.top, pt, prev.top))
+      return;
+    this.joinEdges(ae, prev, ae, pt);
+  }
+  // Joins left and right, neighbours in the AEL, at pt, for the join check on ae.
+  // Kept out of the join checks so that they stay small enough to inline.
+  joinEdges(ae, left, right, pt) {
+    const other = ae === left ? right : left;
+    if (pt.x === ae.bot.x && pt.y === ae.bot.y && !InternalClipper.isCollinear(other.bot, pt, other.top))
+      return;
+    this.noteRoundedPt(left, right, pt);
+    if (left.outrec !== right.outrec && _ClipperBase.isFront(left)) {
+      const op = this.addOutPt(ae, pt);
+      if (this.collectCrossingOps)
+        this.crossingOps.push(op);
+    }
+    if (left.outrec.idx === right.outrec.idx) {
+      const op = this.addLocalMaxPoly(left, right, pt);
+      if (this.collectCrossingOps && op !== null)
+        this.crossingOps.push(op);
+    } else if (left.outrec.idx < right.outrec.idx) {
+      this.joinOutrecPaths(left, right);
+    } else {
+      this.joinOutrecPaths(right, left);
+    }
+    left.joinWith = JoinWith.Right;
+    right.joinWith = JoinWith.Left;
+  }
+  checkJoinRight(ae, pt, checkCurrX = false) {
+    const next = ae.nextInAEL;
+    if (next === null)
+      return;
+    if (!checkCurrX && ae.curX !== next.curX)
+      return;
+    if (!_ClipperBase.isHotEdge(ae) || !_ClipperBase.isHotEdge(next) || _ClipperBase.isHorizontal(ae) || _ClipperBase.isHorizontal(next) || _ClipperBase.isOpen(ae) || _ClipperBase.isOpen(next))
+      return;
+    if ((pt.y < ae.top.y + 2 || pt.y < next.top.y + 2) && // avoid trivial joins
+    (ae.bot.y > pt.y || next.bot.y > pt.y))
+      return;
+    if (checkCurrX) {
+      if (this.perpendicDistFromLineSqrdGreaterThan(pt, next.bot, next.top, 7, 20))
+        return;
+    }
+    if (!InternalClipper.isCollinear(ae.top, pt, next.top))
+      return;
+    this.joinEdges(ae, ae, next, pt);
+  }
+  // true when the squared distance of pt from the line exceeds limitNum / limitDen
+  perpendicDistFromLineSqrdGreaterThan(pt, line1, line2, limitNum, limitDen) {
+    const limit = limitNum / limitDen;
+    const a = pt.x - line1.x;
+    const b = pt.y - line1.y;
+    const c = line2.x - line1.x;
+    const d = line2.y - line1.y;
+    if (c === 0 && d === 0)
+      return false;
+    const maxCoord = InternalClipper.maxCoordForSafeCrossSq;
+    if (Math.abs(a) < maxCoord && Math.abs(b) < maxCoord && Math.abs(c) < maxCoord && Math.abs(d) < maxCoord) {
+      const cross2 = a * d - c * b;
+      return cross2 * cross2 / (c * c + d * d) > limit;
+    }
+    const crossD = InternalClipper.crossProduct(line1, pt, line2);
+    const crossSqD = crossD * crossD;
+    const scaled = limit * (c * c + d * d);
+    if (crossSqD > scaled * 1.000000000001)
+      return true;
+    if (crossSqD < scaled * 0.999999999999)
+      return false;
+    if (Number.isSafeInteger(a) && Number.isSafeInteger(b) && Number.isSafeInteger(c) && Number.isSafeInteger(d)) {
+      const cross2 = BigInt(a) * BigInt(d) - BigInt(c) * BigInt(b);
+      const crossSq = cross2 * cross2;
+      const denom = BigInt(c) * BigInt(c) + BigInt(d) * BigInt(d);
+      return BigInt(limitDen) * crossSq > BigInt(limitNum) * denom;
+    }
+    const cross = a * d - c * b;
+    return cross * cross / (c * c + d * d) > limit;
+  }
+  intersectEdges(ae1, ae2, pt) {
+    let resultOp;
+    if (this.hasOpenPaths && (_ClipperBase.isOpen(ae1) || _ClipperBase.isOpen(ae2))) {
+      if (_ClipperBase.isOpen(ae1) && _ClipperBase.isOpen(ae2))
+        return;
+      if (_ClipperBase.isOpen(ae2)) {
+        const tmp = ae1;
+        ae1 = ae2;
+        ae2 = tmp;
+      }
+      if (this.isJoined(ae2))
+        this.split(ae2, pt);
+      if (this.cliptype === ClipType.Union) {
+        if (!_ClipperBase.isHotEdge(ae2))
+          return;
+      } else if (ae2.localMin.polytype === PathType.Subject)
+        return;
+      switch (this.fillrule) {
+        case FillRule.Positive:
+          if (ae2.windCount !== 1)
+            return;
+          break;
+        case FillRule.Negative:
+          if (ae2.windCount !== -1)
+            return;
+          break;
+        default:
+          if (Math.abs(ae2.windCount) !== 1)
+            return;
+          break;
+      }
+      if (_ClipperBase.isHotEdge(ae1)) {
+        resultOp = this.addOutPt(ae1, pt);
+        this.setZ(ae1, ae2, resultOp);
+        if (_ClipperBase.isFront(ae1)) {
+          ae1.outrec.frontEdge = null;
+        } else {
+          ae1.outrec.backEdge = null;
+        }
+        ae1.outrec = null;
+      } else if (pt.x === ae1.localMin.vertex.pt.x && pt.y === ae1.localMin.vertex.pt.y && !_ClipperBase.isOpenEndVertex(ae1.localMin.vertex)) {
+        const ae3 = this.findEdgeWithMatchingLocMin(ae1);
+        if (ae3 !== null && _ClipperBase.isHotEdge(ae3)) {
+          ae1.outrec = ae3.outrec;
+          if (ae1.windDx > 0) {
+            this.setSides(ae3.outrec, ae1, ae3);
+          } else {
+            this.setSides(ae3.outrec, ae3, ae1);
+          }
+          return;
+        }
+        resultOp = this.startOpenPath(ae1, pt);
+      } else {
+        resultOp = this.startOpenPath(ae1, pt);
+      }
+      this.setZ(ae1, ae2, resultOp);
+      return;
+    }
+    if (this.isJoined(ae1))
+      this.split(ae1, pt);
+    if (this.isJoined(ae2))
+      this.split(ae2, pt);
+    let oldE1WindCount, oldE2WindCount;
+    if (ae1.localMin.polytype === ae2.localMin.polytype) {
+      if (this.fillrule === FillRule.EvenOdd) {
+        oldE1WindCount = ae1.windCount;
+        ae1.windCount = ae2.windCount;
+        ae2.windCount = oldE1WindCount;
+      } else {
+        if (ae1.windCount + ae2.windDx === 0) {
+          ae1.windCount = -ae1.windCount;
+        } else {
+          ae1.windCount += ae2.windDx;
+        }
+        if (ae2.windCount - ae1.windDx === 0) {
+          ae2.windCount = -ae2.windCount;
+        } else {
+          ae2.windCount -= ae1.windDx;
+        }
+      }
+    } else {
+      if (this.fillrule !== FillRule.EvenOdd) {
+        ae1.windCount2 += ae2.windDx;
+      } else {
+        ae1.windCount2 = ae1.windCount2 === 0 ? 1 : 0;
+      }
+      if (this.fillrule !== FillRule.EvenOdd) {
+        ae2.windCount2 -= ae1.windDx;
+      } else {
+        ae2.windCount2 = ae2.windCount2 === 0 ? 1 : 0;
+      }
+    }
+    switch (this.fillrule) {
+      case FillRule.Positive:
+        oldE1WindCount = ae1.windCount;
+        oldE2WindCount = ae2.windCount;
+        break;
+      case FillRule.Negative:
+        oldE1WindCount = -ae1.windCount;
+        oldE2WindCount = -ae2.windCount;
+        break;
+      default:
+        oldE1WindCount = Math.abs(ae1.windCount);
+        oldE2WindCount = Math.abs(ae2.windCount);
+        break;
+    }
+    const e1WindCountIs0or1 = oldE1WindCount === 0 || oldE1WindCount === 1;
+    const e2WindCountIs0or1 = oldE2WindCount === 0 || oldE2WindCount === 1;
+    if (!_ClipperBase.isHotEdge(ae1) && !e1WindCountIs0or1 || !_ClipperBase.isHotEdge(ae2) && !e2WindCountIs0or1)
+      return;
+    this.noteRoundedPt(ae1, ae2, pt);
+    if (_ClipperBase.isHotEdge(ae1) && _ClipperBase.isHotEdge(ae2)) {
+      if (oldE1WindCount !== 0 && oldE1WindCount !== 1 || oldE2WindCount !== 0 && oldE2WindCount !== 1 || ae1.localMin.polytype !== ae2.localMin.polytype && this.cliptype !== ClipType.Xor) {
+        resultOp = this.addLocalMaxPoly(ae1, ae2, pt);
+        if (resultOp)
+          this.setZ(ae1, ae2, resultOp);
+      } else if (_ClipperBase.isFront(ae1) || ae1.outrec === ae2.outrec) {
+        resultOp = this.addLocalMaxPoly(ae1, ae2, pt);
+        if (resultOp)
+          this.setZ(ae1, ae2, resultOp);
+        const op2 = this.addLocalMinPoly(ae1, ae2, pt);
+        this.noteRoundedPt(ae1, ae2, pt);
+        this.setZ(ae1, ae2, op2);
+      } else {
+        resultOp = this.addOutPt(ae1, pt);
+        this.setZ(ae1, ae2, resultOp);
+        const op2 = this.addOutPt(ae2, pt);
+        this.setZ(ae1, ae2, op2);
+        this.swapOutrecs(ae1, ae2);
+      }
+    } else if (_ClipperBase.isHotEdge(ae1)) {
+      resultOp = this.addOutPt(ae1, pt);
+      this.setZ(ae1, ae2, resultOp);
+      this.swapOutrecs(ae1, ae2);
+    } else if (_ClipperBase.isHotEdge(ae2)) {
+      resultOp = this.addOutPt(ae2, pt);
+      this.setZ(ae1, ae2, resultOp);
+      this.swapOutrecs(ae1, ae2);
+    } else {
+      let e1Wc2, e2Wc2;
+      switch (this.fillrule) {
+        case FillRule.Positive:
+          e1Wc2 = ae1.windCount2;
+          e2Wc2 = ae2.windCount2;
+          break;
+        case FillRule.Negative:
+          e1Wc2 = -ae1.windCount2;
+          e2Wc2 = -ae2.windCount2;
+          break;
+        default:
+          e1Wc2 = Math.abs(ae1.windCount2);
+          e2Wc2 = Math.abs(ae2.windCount2);
+          break;
+      }
+      if (!_ClipperBase.isSamePolyType(ae1, ae2)) {
+        resultOp = this.addLocalMinPoly(ae1, ae2, pt);
+        this.setZ(ae1, ae2, resultOp);
+      } else if (oldE1WindCount === 1 && oldE2WindCount === 1) {
+        resultOp = null;
+        switch (this.cliptype) {
+          case ClipType.Union:
+            if (!(e1Wc2 <= 0 && e2Wc2 <= 0))
+              return;
+            resultOp = this.addLocalMinPoly(ae1, ae2, pt);
+            break;
+          case ClipType.Difference:
+            if (_ClipperBase.getPolyType(ae1) === PathType.Clip && e1Wc2 > 0 && e2Wc2 > 0 || _ClipperBase.getPolyType(ae1) === PathType.Subject && e1Wc2 <= 0 && e2Wc2 <= 0) {
+              resultOp = this.addLocalMinPoly(ae1, ae2, pt);
+            }
+            break;
+          case ClipType.Xor:
+            resultOp = this.addLocalMinPoly(ae1, ae2, pt);
+            break;
+          default:
+            if (e1Wc2 <= 0 || e2Wc2 <= 0)
+              return;
+            resultOp = this.addLocalMinPoly(ae1, ae2, pt);
+            break;
+        }
+        if (resultOp)
+          this.setZ(ae1, ae2, resultOp);
+      }
+      this.noteRoundedPt(ae1, ae2, pt);
+    }
+  }
+  // TS: marks the two edges' rings when pt, which they take as a point of both edges, isn't exactly on both.
+  // Called wherever a ring takes a point other than its edge's own vertex
+  noteRoundedPt(ae1, ae2, pt) {
+    const or1 = ae1.outrec;
+    const or2 = ae2.outrec;
+    if ((or1 === null || or1.hasRoundedPt) && (or2 === null || or2.hasRoundedPt))
+      return;
+    if (InternalClipper.isCollinear(ae1.bot, pt, ae1.top) && InternalClipper.isCollinear(ae2.bot, pt, ae2.top))
+      return;
+    if (or1 !== null)
+      or1.hasRoundedPt = true;
+    if (or2 !== null)
+      or2.hasRoundedPt = true;
+  }
+  swapPositionsInAEL(ae1, ae2) {
+    const next = ae2.nextInAEL;
+    if (next !== null)
+      next.prevInAEL = ae1;
+    const prev = ae1.prevInAEL;
+    if (prev !== null)
+      prev.nextInAEL = ae2;
+    ae2.prevInAEL = prev;
+    ae2.nextInAEL = ae1;
+    ae1.prevInAEL = ae2;
+    ae1.nextInAEL = next;
+    if (ae2.prevInAEL === null)
+      this.actives = ae2;
+  }
+  isValidAelOrder(resident, newcomer) {
+    if (newcomer.curX !== resident.curX) {
+      return newcomer.curX > resident.curX;
+    }
+    const d = InternalClipper.crossProductSign(resident.top, newcomer.bot, newcomer.top);
+    if (d !== 0)
+      return d < 0;
+    if (!_ClipperBase.isMaximaEdge(resident) && resident.top.y > newcomer.top.y) {
+      return InternalClipper.crossProductSign(newcomer.bot, resident.top, _ClipperBase.nextVertex(resident).pt) <= 0;
+    }
+    if (!_ClipperBase.isMaximaEdge(newcomer) && newcomer.top.y > resident.top.y) {
+      return InternalClipper.crossProductSign(newcomer.bot, newcomer.top, _ClipperBase.nextVertex(newcomer).pt) >= 0;
+    }
+    const y = newcomer.bot.y;
+    const newcomerIsLeft = newcomer.isLeftBound;
+    if (resident.bot.y !== y || resident.localMin.vertex.pt.y !== y) {
+      return newcomer.isLeftBound;
+    }
+    if (resident.isLeftBound !== newcomerIsLeft) {
+      return newcomerIsLeft;
+    }
+    if (InternalClipper.isCollinear(_ClipperBase.prevPrevVertex(resident).pt, resident.bot, resident.top))
+      return true;
+    return InternalClipper.crossProductSign(_ClipperBase.prevPrevVertex(resident).pt, newcomer.bot, _ClipperBase.prevPrevVertex(newcomer).pt) > 0 === newcomerIsLeft;
+  }
+  isJoined(e) {
+    return e.joinWith !== JoinWith.None;
+  }
+  split(e, currPt) {
+    let op;
+    if (e.joinWith === JoinWith.Right) {
+      e.joinWith = JoinWith.None;
+      e.nextInAEL.joinWith = JoinWith.None;
+      op = this.addLocalMinPoly(e, e.nextInAEL, currPt, true);
+      this.noteRoundedPt(e, e.nextInAEL, currPt);
+    } else {
+      e.joinWith = JoinWith.None;
+      e.prevInAEL.joinWith = JoinWith.None;
+      op = this.addLocalMinPoly(e.prevInAEL, e, currPt, true);
+      this.noteRoundedPt(e.prevInAEL, e, currPt);
+    }
+    if (this.collectCrossingOps)
+      this.crossingOps.push(op);
+  }
+  setSides(outrec, startEdge, endEdge) {
+    outrec.frontEdge = startEdge;
+    outrec.backEdge = endEdge;
+  }
+  findEdgeWithMatchingLocMin(e) {
+    let result = e.nextInAEL;
+    while (result !== null) {
+      if (result.localMin?.equals(e.localMin))
+        return result;
+      if (!_ClipperBase.isHorizontal(result) && !(e.bot.x === result.bot.x && e.bot.y === result.bot.y))
+        result = null;
+      else
+        result = result.nextInAEL;
+    }
+    result = e.prevInAEL;
+    while (result !== null) {
+      if (result.localMin?.equals(e.localMin))
+        return result;
+      if (!_ClipperBase.isHorizontal(result) && !(e.bot.x === result.bot.x && e.bot.y === result.bot.y))
+        return null;
+      result = result.prevInAEL;
+    }
+    return result;
+  }
+  addOutPt(ae, pt) {
+    const outrec = ae.outrec;
+    const toFront = _ClipperBase.isFront(ae);
+    const opFront = outrec.pts;
+    const opBack = opFront.next;
+    if (toFront && pt.x === opFront.pt.x && pt.y === opFront.pt.y) {
+      return opFront;
+    } else if (!toFront && pt.x === opBack.pt.x && pt.y === opBack.pt.y) {
+      return opBack;
+    }
+    const newOp = new OutPt(pt, outrec);
+    opBack.prev = newOp;
+    newOp.prev = opFront;
+    newOp.next = opBack;
+    opFront.next = newOp;
+    if (toFront)
+      outrec.pts = newOp;
+    return newOp;
+  }
+  addLocalMaxPoly(ae1, ae2, pt) {
+    if (this.isJoined(ae1))
+      this.split(ae1, pt);
+    if (this.isJoined(ae2))
+      this.split(ae2, pt);
+    if (_ClipperBase.isFront(ae1) === _ClipperBase.isFront(ae2)) {
+      if (_ClipperBase.isOpenEnd(ae1)) {
+        this.swapFrontBackSides(ae1.outrec);
+      } else if (_ClipperBase.isOpenEnd(ae2)) {
+        this.swapFrontBackSides(ae2.outrec);
+      } else {
+        this.succeeded = false;
+        return null;
+      }
+    }
+    const result = this.addOutPt(ae1, pt);
+    if (ae1.outrec === ae2.outrec) {
+      const outrec = ae1.outrec;
+      outrec.pts = result;
+      if (this.usingPolytree) {
+        const e = _ClipperBase.getPrevHotEdge(ae1);
+        outrec.isSweepRing = true;
+        outrec.isSweepOuter = _ClipperBase.isFront(ae1);
+        if (e === null) {
+          outrec.owner = null;
+        } else {
+          this.setOwner(outrec, e.outrec);
+        }
+      }
+      this.uncoupleOutRec(ae1);
+    } else if (_ClipperBase.isOpen(ae1)) {
+      if (ae1.windDx < 0) {
+        this.joinOutrecPaths(ae1, ae2);
+      } else {
+        this.joinOutrecPaths(ae2, ae1);
+      }
+    } else if (ae1.outrec.idx < ae2.outrec.idx) {
+      this.joinOutrecPaths(ae1, ae2);
+    } else {
+      this.joinOutrecPaths(ae2, ae1);
+    }
+    return result;
+  }
+  swapFrontBackSides(outrec) {
+    const ae2 = outrec.frontEdge;
+    outrec.frontEdge = outrec.backEdge;
+    outrec.backEdge = ae2;
+    outrec.pts = outrec.pts.next;
+  }
+  setOwner(outrec, newOwner, outrecIsNew = false) {
+    while (newOwner.owner !== null && newOwner.owner.pts === null) {
+      newOwner.owner = newOwner.owner.owner;
+      newOwner.isSweepRing = false;
+    }
+    let tmp = newOwner;
+    if (!outrecIsNew) {
+      while (tmp !== null && tmp !== outrec) {
+        tmp = tmp.owner;
+      }
+    }
+    if (tmp === outrec) {
+      newOwner.owner = outrec.owner;
+      newOwner.isSweepRing = false;
+    }
+    outrec.owner = newOwner;
+  }
+  uncoupleOutRec(ae) {
+    const outrec = ae.outrec;
+    if (outrec === null)
+      return;
+    outrec.frontEdge.outrec = null;
+    outrec.backEdge.outrec = null;
+    outrec.frontEdge = null;
+    outrec.backEdge = null;
+  }
+  joinOutrecPaths(ae1, ae2) {
+    const p1Start = ae1.outrec.pts;
+    const p2Start = ae2.outrec.pts;
+    const p1End = p1Start.next;
+    const p2End = p2Start.next;
+    if (_ClipperBase.isFront(ae1)) {
+      p2End.prev = p1Start;
+      p1Start.next = p2End;
+      p2Start.next = p1End;
+      p1End.prev = p2Start;
+      ae1.outrec.pts = p2Start;
+      ae1.outrec.frontEdge = ae2.outrec.frontEdge;
+      if (ae1.outrec.frontEdge !== null) {
+        ae1.outrec.frontEdge.outrec = ae1.outrec;
+      }
+    } else {
+      p1End.prev = p2Start;
+      p2Start.next = p1End;
+      p1Start.next = p2End;
+      p2End.prev = p1Start;
+      ae1.outrec.backEdge = ae2.outrec.backEdge;
+      if (ae1.outrec.backEdge !== null) {
+        ae1.outrec.backEdge.outrec = ae1.outrec;
+      }
+    }
+    if (ae2.outrec.hasRoundedPt)
+      ae1.outrec.hasRoundedPt = true;
+    ae2.outrec.frontEdge = null;
+    ae2.outrec.backEdge = null;
+    ae2.outrec.pts = null;
+    this.setOwner(ae2.outrec, ae1.outrec);
+    ae2.outrec.isJoined = !ae2.outrec.isOpen;
+    if (_ClipperBase.isOpenEnd(ae1)) {
+      ae2.outrec.pts = ae1.outrec.pts;
+      ae1.outrec.pts = null;
+    }
+    ae1.outrec = null;
+    ae2.outrec = null;
+  }
+  swapOutrecs(ae1, ae2) {
+    const or1 = ae1.outrec;
+    const or2 = ae2.outrec;
+    if (or1 === or2) {
+      const ae = or1.frontEdge;
+      or1.frontEdge = or1.backEdge;
+      or1.backEdge = ae;
+      return;
+    }
+    if (or1 !== null) {
+      if (ae1 === or1.frontEdge) {
+        or1.frontEdge = ae2;
+      } else {
+        or1.backEdge = ae2;
+      }
+    }
+    if (or2 !== null) {
+      if (ae2 === or2.frontEdge) {
+        or2.frontEdge = ae1;
+      } else {
+        or2.backEdge = ae1;
+      }
+    }
+    ae1.outrec = or2;
+    ae2.outrec = or1;
+  }
+  disposeIntersectNodes() {
+    this.intersectList.length = 0;
+  }
+  static ptsReallyClose(pt1, pt2) {
+    return Math.abs(pt1.x - pt2.x) < 2 && Math.abs(pt1.y - pt2.y) < 2;
+  }
+  static isVerySmallTriangle(op) {
+    return op.next.next === op.prev && (_ClipperBase.ptsReallyClose(op.prev.pt, op.next.pt) || _ClipperBase.ptsReallyClose(op.pt, op.next.pt) || _ClipperBase.ptsReallyClose(op.pt, op.prev.pt));
+  }
+  // TS: cleanCollinear has already dropped the very small triangles that are leftovers of rounding
+  static buildPath(op, reverse, isOpen, path) {
+    if (op === null || op.next === op || !isOpen && op.next === op.prev)
+      return false;
+    path.length = 0;
+    let lastPt;
+    let op2;
+    if (reverse) {
+      lastPt = op.pt;
+      op2 = op.prev;
+    } else {
+      op = op.next;
+      lastPt = op.pt;
+      op2 = op.next;
+    }
+    path.push(lastPt);
+    while (op2 !== op) {
+      if (!(op2.pt.x === lastPt.x && op2.pt.y === lastPt.y)) {
+        lastPt = op2.pt;
+        path.push(lastPt);
+      }
+      if (reverse) {
+        op2 = op2.prev;
+      } else {
+        op2 = op2.next;
+      }
+    }
+    return true;
+  }
+  buildPaths(solutionClosed, solutionOpen) {
+    solutionClosed.length = 0;
+    solutionOpen.length = 0;
+    let i = 0;
+    while (i < this.outrecList.length) {
+      const outrec = this.outrecList[i++];
+      if (outrec.pts === null)
+        continue;
+      const path = [];
+      if (outrec.isOpen) {
+        if (_ClipperBase.buildPath(outrec.pts, this.reverseSolution, true, path)) {
+          solutionOpen.push(path);
+        }
+      } else {
+        this.cleanCollinear(outrec);
+        if (_ClipperBase.buildPath(outrec.pts, this.reverseSolution, false, path)) {
+          solutionClosed.push(path);
+        }
+      }
+    }
+    return true;
+  }
+  buildTree(polytree, solutionOpen) {
+    polytree.clear();
+    solutionOpen.length = 0;
+    let i = 0;
+    while (i < this.outrecList.length) {
+      const outrec = this.outrecList[i++];
+      if (outrec.pts === null)
+        continue;
+      if (outrec.isOpen) {
+        const openPath = [];
+        if (_ClipperBase.buildPath(outrec.pts, this.reverseSolution, true, openPath)) {
+          solutionOpen.push(openPath);
+        }
+        continue;
+      }
+      if (this.checkBounds(outrec)) {
+        this.recursiveCheckOwners(outrec, polytree);
+      }
+    }
+  }
+  checkBounds(outrec) {
+    if (outrec.pts === null)
+      return false;
+    if (!Rect64Utils.isEmpty(outrec.bounds))
+      return true;
+    this.cleanCollinear(outrec);
+    if (outrec.pts === null || !_ClipperBase.buildPath(outrec.pts, this.reverseSolution, false, outrec.path)) {
+      return false;
+    }
+    outrec.bounds = InternalClipper.getBounds(outrec.path);
+    return true;
+  }
+  recursiveCheckOwners(outrec, polypath) {
+    if (outrec.polypath !== null || Rect64Utils.isEmpty(outrec.bounds))
+      return;
+    this.climbOwners(outrec);
+    const sweepOwner = this.climbSweepOwner;
+    const chainEnd = this.climbChainEnd;
+    const sweepChain = this.climbSweepChain;
+    if (outrec.owner !== null && outrec.owner.polypath === null)
+      this.placeOwners(outrec.owner, polypath);
+    this.placeOutRec(outrec, sweepOwner, chainEnd, sweepChain, polypath);
+  }
+  placeOwners(start, polypath) {
+    const owners = [];
+    const sweepOwners = [];
+    const chainEnds = [];
+    const sweepChains = [];
+    for (let owner = start; owner !== null && owner.polypath === null && !Rect64Utils.isEmpty(owner.bounds); owner = owner.owner) {
+      this.climbOwners(owner);
+      owners.push(owner);
+      sweepOwners.push(this.climbSweepOwner);
+      chainEnds.push(this.climbChainEnd);
+      sweepChains.push(this.climbSweepChain);
+    }
+    for (let i = owners.length - 1; i >= 0; i--) {
+      this.placeOutRec(owners[i], sweepOwners[i], chainEnds[i], sweepChains[i], polypath);
+    }
+  }
+  // TS: the climb's results are left in these fields, where C++ returns a struct
+  climbSweepOwner = null;
+  climbChainEnd = null;
+  climbSweepChain = false;
+  // a ring's owner search, whose results wait until its owner is in the tree
+  climbOwners(outrec) {
+    let sweepOwner = outrec.isSweepRing ? outrec.owner : null;
+    while (sweepOwner !== null && sweepOwner.isJoined)
+      sweepOwner = sweepOwner.owner;
+    let sweepChain = outrec.isSweepRing;
+    let chainEnd = null;
+    let skipDisposed = true;
+    while (outrec.owner !== null) {
+      if (outrec.owner.splits !== null && this.checkSplitOwner(outrec, outrec.owner.splits, skipDisposed ? this.getRealOutRec(outrec.owner.owner) : null))
+        break;
+      if (outrec.owner.pts !== null && this.checkBounds(outrec.owner) && // Fast reject: a container must contain the child's bounds.
+      this.containsRect(outrec.owner.bounds, outrec.bounds)) {
+        if (this.path1InsideOwner(outrec.pts, outrec.owner)) {
+          chainEnd = outrec.owner;
+          break;
+        }
+        skipDisposed = false;
+      }
+      sweepChain = sweepChain && _ClipperBase.isSweepSibling(outrec.owner, outrec);
+      outrec.owner = outrec.owner.owner;
+    }
+    this.climbSweepOwner = sweepOwner;
+    this.climbChainEnd = chainEnd;
+    this.climbSweepChain = sweepChain;
+  }
+  placeOutRec(outrec, sweepOwner, chainEnd, sweepChain, polypath) {
+    outrec.nestsAsSweep = sweepChain && (outrec.owner === null || outrec.owner === chainEnd && chainEnd.isSweepRing && chainEnd.isSweepOuter !== outrec.isSweepOuter && chainEnd.nestsAsSweep);
+    if (sweepChain && chainEnd !== null && chainEnd.isSweepRing && chainEnd.isSweepOuter === outrec.isSweepOuter)
+      sweepOwner = chainEnd;
+    if (sweepOwner !== null)
+      this.checkSweepOwner(outrec, sweepOwner, polypath);
+    if (outrec.owner !== null) {
+      outrec.polypath = outrec.owner.polypath.addChild(outrec.path);
+    } else {
+      outrec.polypath = polypath.addChild(outrec.path);
+    }
+  }
+  // An unplaced sibling keeps its sweep owner, and one placed as the sweep has it holds the parent the sweep gives it,
+  // so a sibling of the ring's sweep type adds no nesting level, and nor does a ring joined into its owner
+  static isSweepSibling(owner, outrec) {
+    return owner.isSweepRing && owner.isSweepOuter === outrec.isSweepOuter && (owner.polypath === null || owner.nestsAsSweep) || owner.isJoined;
+  }
+  // A vertex near the boundary can change sides after rounding
+  hasVertexClearlyOn(op1, op2, side) {
+    const k = 2;
+    const p = { x: 0, y: 0 };
+    let op = op1;
+    do {
+      const x = op.pt.x;
+      const y = op.pt.y;
+      if (this.pointInOpPolygon(op.pt, op2) === side) {
+        let clear = true;
+        for (let i = 0; i < 4 && clear; i++) {
+          p.x = (i & 1) === 0 ? x - k : x + k;
+          p.y = i < 2 ? y - k : y + k;
+          clear = this.pointInOpPolygon(p, op2) === side;
+        }
+        if (clear)
+          return true;
+      }
+      op = op.next;
+    } while (op !== op1);
+    return false;
+  }
+  // Beyond 2^44 the sweep's rounding has nested rings where they don't lie. Only edges in the ring's band can share a
+  // scanline with it, so input elsewhere can't change where the sweep closes it
+  isInputSmall(outrec) {
+    const limit = 17592186044416;
+    const bands = this.sweepBands;
+    if (bands.length === 0) {
+      const all = [];
+      for (const lm of this.minimaList) {
+        let v = lm.vertex;
+        let top = v.pt.y;
+        let bottom = v.pt.y;
+        let small = true;
+        do {
+          if (v.pt.y < top)
+            top = v.pt.y;
+          if (v.pt.y > bottom)
+            bottom = v.pt.y;
+          small = small && Math.abs(v.pt.x) <= limit && Math.abs(v.pt.y) <= limit;
+          v = v.next;
+        } while ((v.flags & VertexFlags.LocalMin) === VertexFlags.None);
+        if (v.pt.y > bottom)
+          bottom = v.pt.y;
+        all.push([top, bottom, small ? 1 : 0]);
+      }
+      all.sort((a, b) => a[0] - b[0]);
+      for (const band of all) {
+        const n = bands.length;
+        if (n > 0 && band[0] <= bands[n - 2]) {
+          if (band[1] > bands[n - 2])
+            bands[n - 2] = band[1];
+          if (band[2] === 0)
+            bands[n - 1] = 0;
+        } else {
+          bands.push(band[0], band[1], band[2]);
+        }
+      }
+    }
+    let lo = 0;
+    let hi = bands.length / 3;
+    while (lo < hi) {
+      const mid = lo + hi >>> 1;
+      if (outrec.bounds.top < bands[mid * 3])
+        hi = mid;
+      else
+        lo = mid + 1;
+    }
+    return lo > 0 && bands[(lo - 1) * 3 + 2] === 1;
+  }
+  // At a ring's close the region right of the previous hot edge is the ring's exterior, which settles containment
+  // exactly where vertex tests can't, as when the rings overlap by under a unit
+  checkSweepOwner(outrec, sweepOwner, polypath) {
+    if (!sweepOwner.isSweepRing)
+      return;
+    const atRoot = sweepOwner.polypath === null && sweepOwner.owner === null && this.checkBounds(sweepOwner);
+    if (!atRoot && (sweepOwner.polypath === null || !sweepOwner.nestsAsSweep))
+      return;
+    const inside = sweepOwner.isSweepOuter !== outrec.isSweepOuter;
+    const expected = inside ? sweepOwner : sweepOwner.owner;
+    if (outrec.owner !== expected) {
+      if (!inside && outrec.owner !== sweepOwner || !this.isInputSmall(outrec) || this.hasVertexClearlyOn(outrec.pts, sweepOwner.pts, inside ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside))
+        return;
+      outrec.owner = expected;
+      if (expected !== null && expected.polypath === null) {
+        this.recursiveCheckOwners(expected, polypath);
+      }
+    }
+    outrec.nestsAsSweep = true;
+  }
+  cleanCollinear(outrec) {
+    outrec = this.getRealOutRec(outrec);
+    if (outrec === null || outrec.isOpen || outrec.isCleaned)
+      return;
+    outrec.isCleaned = true;
+    if (!_ClipperBase.isValidClosedPath(outrec.pts)) {
+      outrec.pts = null;
+      outrec.isDisposed = true;
+      return;
+    }
+    if (!this.removeCollinear(outrec))
+      return;
+    while (this.fixSelfIntersects(outrec)) {
+      if (outrec.pts === null)
+        return;
+      const wasTriangle = outrec.pts.prev === outrec.pts.next.next;
+      if (!this.removeCollinear(outrec))
+        return;
+      if (!wasTriangle && outrec.pts.prev === outrec.pts.next.next)
+        return;
+    }
+    const op = outrec.pts;
+    if (op !== null && outrec.hasRoundedPt && _ClipperBase.isVerySmallTriangle(op) && !this.isRegionOfInput(op, outrec)) {
+      outrec.pts = null;
+      outrec.isDisposed = true;
+    }
+  }
+  // removes the ring's collinear points, and returns false when that leaves no ring
+  removeCollinear(outrec) {
+    let startOp = outrec.pts;
+    let op2 = startOp;
+    while (true) {
+      if (op2 !== null && InternalClipper.isCollinear(op2.prev.pt, op2.pt, op2.next.pt) && (op2.pt.x === op2.prev.pt.x && op2.pt.y === op2.prev.pt.y || op2.pt.x === op2.next.pt.x && op2.pt.y === op2.next.pt.y || !this.preserveCollinear || InternalClipper.dotProductSign(op2.prev.pt, op2.pt, op2.next.pt) < 0)) {
+        if (op2 === outrec.pts) {
+          outrec.pts = op2.prev;
+        }
+        op2 = this.disposeOutPt(op2);
+        if (!_ClipperBase.isValidClosedPath(op2)) {
+          outrec.pts = null;
+          outrec.isDisposed = true;
+          return false;
+        }
+        startOp = op2;
+        continue;
+      }
+      if (op2 === null)
+        break;
+      op2 = op2.next;
+      if (op2 === startOp)
+        break;
+    }
+    return true;
+  }
+  static isValidClosedPath(op) {
+    return op !== null && op.next !== op && op.next !== op.prev;
+  }
+  // TS: whether a very small triangle is a region of the input. It must have room for a point 0.7 from each side,
+  // about as far as rounding moves a point. Then it is one when a side is an input edge, and otherwise the windings
+  // at its centroid decide. A triangle met while resolveRegions cleans the rings is kept for it to decide
+  isRegionOfInput(op, outrec) {
+    const a = op.pt, b = op.next.pt, c = op.prev.pt;
+    const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+    if (Math.abs(bx * cy - by * cx) < 0.7 * (Math.hypot(bx, by) + Math.hypot(cx, cy) + Math.hypot(cx - bx, cy - by)))
+      return false;
+    if (this.hasInputSide(a, b, c))
+      return true;
+    if (this.pendingRegions !== null) {
+      this.pendingRegions.push(outrec);
+      return true;
+    }
+    return this.resolveRegions(outrec);
+  }
+  // TS: decides the very small triangles that no input edge decides, and returns the answer for the first. A triangle
+  // is a region when at its centroid the input is filled as the triangle claims and the other rings leave that for
+  // it to say: none around an outer triangle, one outer ring around a hole. The other rings are cleaned first so
+  // that they are as they will be returned, which finds the rest of these triangles. Then one pass over the input
+  // and one over the rings serve them all, each edge going only to the centroids at its height
+  resolveRegions(first) {
+    const pending = [first];
+    this.pendingRegions = pending;
+    for (let i = 0; i < this.outrecList.length; i++) {
+      const ring = this.outrecList[i];
+      if (ring.pts !== null && !ring.isOpen)
+        this.cleanCollinear(ring);
+    }
+    this.pendingRegions = null;
+    const regions = [];
+    for (const ring of pending)
+      regions.push(new RegionQuery(ring));
+    const grid = new RegionGrid(regions);
+    const bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+    const scratch = [];
+    const walked = /* @__PURE__ */ new Set();
+    for (const lm of this.minimaList) {
+      const start = lm.vertex;
+      if (lm.isOpen || walked.has(start))
+        continue;
+      bounds.left = bounds.right = start.pt.x;
+      bounds.top = bounds.bottom = start.pt.y;
+      let v = start;
+      do {
+        if ((v.flags & VertexFlags.LocalMin) !== VertexFlags.None)
+          walked.add(v);
+        _ClipperBase.growBounds(bounds, v.pt);
+        v = v.next;
+      } while (v !== start);
+      const near = grid.within(bounds, scratch);
+      if (near.length === 0)
+        continue;
+      const pathType = lm.polytype === PathType.Subject ? 0 : 1;
+      do {
+        _ClipperBase.windAround(near, v.pt, v.next.pt, pathType, null);
+        v = v.next;
+      } while (v !== start);
+    }
+    const isPending = new Set(pending);
+    for (const ring of this.outrecList) {
+      const start = ring.pts;
+      if (start === null || ring.isOpen || isPending.has(ring))
+        continue;
+      bounds.left = bounds.right = start.pt.x;
+      bounds.top = bounds.bottom = start.pt.y;
+      let op = start;
+      do {
+        _ClipperBase.growBounds(bounds, op.pt);
+        op = op.next;
+      } while (op !== start);
+      const near = grid.within(bounds, scratch);
+      if (near.length === 0)
+        continue;
+      do {
+        _ClipperBase.windAround(near, op.pt, op.next.pt, 2, null);
+        op = op.next;
+      } while (op !== start);
+    }
+    let result = false;
+    for (const region of regions) {
+      const ring = region.ring;
+      if (this.isRegionAtCentroid(region)) {
+        if (ring === first)
+          result = true;
+        const a = ring.pts.pt, b = ring.pts.next.pt, c = ring.pts.prev.pt;
+        bounds.left = bounds.right = a.x;
+        bounds.top = bounds.bottom = a.y;
+        _ClipperBase.growBounds(bounds, b);
+        _ClipperBase.growBounds(bounds, c);
+        const near = grid.within(bounds, scratch);
+        _ClipperBase.windAround(near, a, b, 2, ring);
+        _ClipperBase.windAround(near, b, c, 2, ring);
+        _ClipperBase.windAround(near, c, a, 2, ring);
+      } else {
+        ring.pts = null;
+        ring.isDisposed = true;
+      }
+    }
+    return result;
+  }
+  isRegionAtCentroid(region) {
+    if (Number.isNaN(region.subj) || Number.isNaN(region.clip))
+      return false;
+    if (region.others !== (region.isOuter ? 0 : 1))
+      return false;
+    const inSubj = this.isFilledWinding(region.subj), inClip = this.isFilledWinding(region.clip);
+    switch (this.cliptype) {
+      case ClipType.Intersection:
+        return (inSubj && inClip) === region.isOuter;
+      case ClipType.Union:
+        return (inSubj || inClip) === region.isOuter;
+      case ClipType.Difference:
+        return (inSubj && !inClip) === region.isOuter;
+      case ClipType.Xor:
+        return inSubj !== inClip === region.isOuter;
+      default:
+        return false;
+    }
+  }
+  static growBounds(bounds, pt) {
+    if (pt.x < bounds.left)
+      bounds.left = pt.x;
+    else if (pt.x > bounds.right)
+      bounds.right = pt.x;
+    if (pt.y < bounds.top)
+      bounds.top = pt.y;
+    else if (pt.y > bounds.bottom)
+      bounds.bottom = pt.y;
+  }
+  // TS: adds the winding of the edge from p to n around each centroid at a height the edge reaches, to the subject
+  // (0), clip (1) or ring (2) count. The regions are sorted by height
+  static windAround(regions, p, n, count, self) {
+    const yMin = p.y < n.y ? p.y : n.y, yMax = p.y < n.y ? n.y : p.y;
+    let i = 0;
+    let end = regions.length;
+    while (i < end) {
+      const mid = i + end >>> 1;
+      if (regions[mid].height < yMin)
+        i = mid + 1;
+      else
+        end = mid;
+    }
+    for (; i < regions.length && regions[i].height <= yMax; i++) {
+      const region = regions[i];
+      if (region.ring === self)
+        continue;
+      const py = 3 * (p.y - region.ay), ny = 3 * (n.y - region.ay), qy = region.qy;
+      const px = 3 * (p.x - region.ax), nx = 3 * (n.x - region.ax), qx = region.qx;
+      let wind;
+      const crosses = py <= qy !== ny <= qy;
+      if (crosses && px < qx && nx < qx)
+        continue;
+      if (crosses && px > qx && nx > qx && px <= Number.MAX_SAFE_INTEGER && nx <= Number.MAX_SAFE_INTEGER) {
+        wind = ny > py ? 1 : -1;
+      } else {
+        wind = _ClipperBase.edgeWinding(px, py, nx, ny, qx, qy);
+        if (wind === 0)
+          continue;
+      }
+      if (count === 0)
+        region.subj += wind;
+      else if (count === 1)
+        region.clip += wind;
+      else
+        region.others += wind;
+    }
+  }
+  // TS: whether some closed input path has an edge between two of these three points. The first few triangles of a
+  // run read through the input, which costs less than indexing it when there are no more of them
+  hasInputSide(a, b, c) {
+    if (this.inputTable === null) {
+      if (this.inputSideScans++ >= 4) {
+        this.indexInputVertices();
+      } else {
+        for (const lm of this.minimaList) {
+          if (lm.isOpen)
+            continue;
+          let v = lm.vertex;
+          do {
+            const pt = v.pt, next = v.next.pt;
+            if (_ClipperBase.isOneOf(pt, a, b, c) && _ClipperBase.isOneOf(next, a, b, c) && (pt.x !== next.x || pt.y !== next.y))
+              return true;
+            v = v.next;
+          } while ((v.flags & VertexFlags.LocalMin) === VertexFlags.None);
+        }
+        return false;
+      }
+    }
+    return this.isInputEdge(a, b) || this.isInputEdge(b, c) || this.isInputEdge(c, a);
+  }
+  static isOneOf(pt, a, b, c) {
+    return pt.x === a.x && pt.y === a.y || pt.x === b.x && pt.y === b.y || pt.x === c.x && pt.y === c.y;
+  }
+  static hashPoint(pt) {
+    return Math.imul(pt.x | 0, 73856093) ^ Math.imul(pt.y | 0, 19349663) ^ Math.imul(pt.x / 4294967296 | 0, 83492791) ^ Math.imul(pt.y / 4294967296 | 0, 2654435761);
+  }
+  // TS: the vertices of the closed input paths in a hash table by point, at least half empty
+  indexInputVertices() {
+    const vertices = this.inputVertices;
+    vertices.length = 0;
+    for (const lm of this.minimaList) {
+      if (lm.isOpen)
+        continue;
+      let v = lm.vertex;
+      do {
+        vertices.push(v);
+        v = v.next;
+      } while ((v.flags & VertexFlags.LocalMin) === VertexFlags.None);
+    }
+    let size = 16;
+    while (size < 2 * vertices.length)
+      size *= 2;
+    const table = new Int32Array(size).fill(-1);
+    const mask = size - 1;
+    for (let i = 0; i < vertices.length; i++) {
+      let slot = _ClipperBase.hashPoint(vertices[i].pt) & mask;
+      while (table[slot] !== -1)
+        slot = slot + 1 & mask;
+      table[slot] = i;
+    }
+    this.inputTable = table;
+  }
+  // TS: whether some closed input path has an edge between these two points
+  isInputEdge(pt1, pt2) {
+    const vertices = this.inputVertices;
+    const table = this.inputTable;
+    const mask = table.length - 1;
+    for (let slot = _ClipperBase.hashPoint(pt1) & mask; table[slot] !== -1; slot = slot + 1 & mask) {
+      const v = vertices[table[slot]];
+      if (v.pt.x !== pt1.x || v.pt.y !== pt1.y)
+        continue;
+      const prev = v.prev.pt, next = v.next.pt;
+      if (prev.x === pt2.x && prev.y === pt2.y || next.x === pt2.x && next.y === pt2.y)
+        return true;
+    }
+    return false;
+  }
+  isFilledWinding(wind) {
+    switch (this.fillrule) {
+      case FillRule.EvenOdd:
+        return (wind & 1) !== 0;
+      case FillRule.NonZero:
+        return wind !== 0;
+      case FillRule.Positive:
+        return wind > 0;
+      default:
+        return wind < 0;
+    }
+  }
+  // TS: the winding the edge from p to n adds around q, or NaN when q is on the edge or the coordinates are too
+  // large to tell
+  static edgeWinding(px, py, nx, ny, qx, qy) {
+    if (py <= qy === ny <= qy) {
+      if (py === qy && ny === qy)
+        return px < qx === nx < qx && px !== qx && nx !== qx ? 0 : NaN;
+      return py === qy && px === qx || ny === qy && nx === qx ? NaN : 0;
+    }
+    const dx1 = nx - px, dy1 = ny - py, dx2 = qx - nx, dy2 = qy - ny;
+    let side;
+    if (dx1 < 67108864 && dx1 > -67108864 && dy1 < 67108864 && dy1 > -67108864 && dx2 < 67108864 && dx2 > -67108864 && dy2 < 67108864 && dy2 > -67108864) {
+      const cross = dx1 * dy2 - dy1 * dx2;
+      side = cross > 0 ? 1 : cross < 0 ? -1 : 0;
+    } else {
+      if (!Number.isSafeInteger(px) || !Number.isSafeInteger(py) || !Number.isSafeInteger(nx) || !Number.isSafeInteger(ny))
+        return NaN;
+      side = InternalClipper.crossProductSign({ x: px, y: py }, { x: nx, y: ny }, { x: qx, y: qy });
+    }
+    if (side === 0)
+      return NaN;
+    return ny > py === side > 0 ? side : 0;
+  }
+  disposeOutPt(op) {
+    const result = op.next === op ? null : op.next;
+    op.prev.next = op.next;
+    op.next.prev = op.prev;
+    return result;
+  }
+  // TS: returns whether it split the ring
+  fixSelfIntersects(outrec) {
+    let op2 = outrec.pts;
+    if (op2.prev === op2.next.next) {
+      return false;
+    }
+    let split = false;
+    while (true) {
+      if (op2.next && op2.next.next && this.boundingBoxesOverlap(op2.prev.pt, op2.pt, op2.next.pt, op2.next.next.pt) && InternalClipper.segsIntersect(op2.prev.pt, op2.pt, op2.next.pt, op2.next.next.pt)) {
+        if (op2 === outrec.pts || op2.next === outrec.pts) {
+          outrec.pts = outrec.pts.prev;
+        }
+        this.doSplitOp(outrec, op2);
+        split = true;
+        if (outrec.pts === null)
+          return true;
+        op2 = outrec.pts;
+        if (op2.prev === op2.next.next)
+          break;
+        continue;
+      }
+      op2 = op2.next;
+      if (op2 === outrec.pts)
+        break;
+    }
+    return split;
+  }
+  doSplitOp(outrec, splitOp) {
+    const prevOp = splitOp.prev;
+    const nextNextOp = splitOp.next.next;
+    outrec.pts = prevOp;
+    const ip = InternalClipper.getLineIntersectPt(prevOp.pt, splitOp.pt, splitOp.next.pt, nextNextOp.pt);
+    if (this.zCallbackInternal) {
+      this.zCallbackInternal(prevOp.pt, splitOp.pt, splitOp.next.pt, nextNextOp.pt, ip);
+    }
+    const doubleArea1 = _ClipperBase.areaOutPt(prevOp);
+    const absDoubleArea1 = doubleArea1 < B02 ? -doubleArea1 : doubleArea1;
+    if (absDoubleArea1 < B42) {
+      outrec.pts = null;
+      outrec.isDisposed = true;
+      return;
+    }
+    const doubleArea2 = this.areaTriangle(ip, splitOp.pt, splitOp.next.pt);
+    const absDoubleArea2 = doubleArea2 < B02 ? -doubleArea2 : doubleArea2;
+    outrec.isSweepRing = false;
+    outrec.hasRoundedPt = true;
+    if (ip.x === prevOp.pt.x && ip.y === prevOp.pt.y || ip.x === nextNextOp.pt.x && ip.y === nextNextOp.pt.y) {
+      nextNextOp.prev = prevOp;
+      prevOp.next = nextNextOp;
+    } else {
+      const newOp2 = new OutPt(ip, outrec);
+      newOp2.prev = prevOp;
+      newOp2.next = nextNextOp;
+      nextNextOp.prev = newOp2;
+      prevOp.next = newOp2;
+    }
+    if (absDoubleArea2 < B1)
+      return;
+    const isHoleOfRemainder = !(absDoubleArea2 > absDoubleArea1) && doubleArea2 > B02 !== doubleArea1 > B02;
+    if (isHoleOfRemainder && !_ClipperBase.triangleInsidePath(prevOp, ip, splitOp.pt, splitOp.next.pt))
+      return;
+    const newOutRec = this.newOutRec();
+    newOutRec.hasRoundedPt = true;
+    newOutRec.owner = isHoleOfRemainder ? outrec : outrec.owner;
+    splitOp.outrec = newOutRec;
+    splitOp.next.outrec = newOutRec;
+    const newOp = new OutPt(ip, newOutRec);
+    newOp.prev = splitOp.next;
+    newOp.next = splitOp;
+    newOutRec.pts = newOp;
+    splitOp.prev = newOp;
+    splitOp.next.next = newOp;
+    if (!this.usingPolytree)
+      return;
+    if (this.path1InsidePath2(prevOp, newOp)) {
+      if (newOutRec.splits === null)
+        newOutRec.splits = [];
+      newOutRec.splits.push(outrec.idx);
+    } else {
+      if (outrec.splits === null)
+        outrec.splits = [];
+      outrec.splits.push(newOutRec.idx);
+    }
+  }
+  // returns true when the triangle's centroid has a non-zero winding number
+  // relative to the closed path at op (the centroid is kept in doubles so that
+  // it isn't rounded outside a very thin triangle)
+  static triangleInsidePath(op, a, b, c) {
+    const x = (a.x + b.x + c.x) / 3;
+    const y = (a.y + b.y + c.y) / 3;
+    let winding = 0;
+    let op2 = op;
+    do {
+      const p = op2.pt;
+      const q = op2.next.pt;
+      const cross = (q.x - p.x) * (y - p.y) - (x - p.x) * (q.y - p.y);
+      if (p.y <= y) {
+        if (q.y > y && cross > 0)
+          winding++;
+      } else if (q.y <= y && cross < 0) {
+        winding--;
+      }
+      op2 = op2.next;
+    } while (op2 !== op);
+    return winding !== 0;
+  }
+  static areaOutPt(op) {
+    const maxCoord = InternalClipper.maxCoordForSafeAreaProduct;
+    let area2 = 0;
+    let allSmall = true;
+    let op2 = op;
+    do {
+      const prev = op2.prev;
+      const pt = op2.pt;
+      if (Math.abs(prev.pt.x) >= maxCoord || Math.abs(prev.pt.y) >= maxCoord || Math.abs(pt.x) >= maxCoord || Math.abs(pt.y) >= maxCoord) {
+        allSmall = false;
+        break;
+      }
+      area2 += (prev.pt.y + pt.y) * (prev.pt.x - pt.x);
+      op2 = op2.next;
+    } while (op2 !== op);
+    if (allSmall) {
+      return BigInt(Math.round(area2));
+    }
+    let areaBig = B02;
+    op2 = op;
+    do {
+      const prev = op2.prev;
+      if (Number.isSafeInteger(prev.pt.y) && Number.isSafeInteger(op2.pt.y) && Number.isSafeInteger(prev.pt.x) && Number.isSafeInteger(op2.pt.x)) {
+        const sumBig = BigInt(prev.pt.y) + BigInt(op2.pt.y);
+        const diffBig = BigInt(prev.pt.x) - BigInt(op2.pt.x);
+        areaBig += sumBig * diffBig;
+      } else {
+        const sum = prev.pt.y + op2.pt.y;
+        const diff = prev.pt.x - op2.pt.x;
+        areaBig += BigInt(Math.round(sum * diff));
+      }
+      op2 = op2.next;
+    } while (op2 !== op);
+    return areaBig;
+  }
+  areaTriangle(pt1, pt2, pt3) {
+    const maxCoord = InternalClipper.maxCoordForSafeAreaProduct;
+    if (Math.abs(pt1.x) < maxCoord && Math.abs(pt1.y) < maxCoord && Math.abs(pt2.x) < maxCoord && Math.abs(pt2.y) < maxCoord && Math.abs(pt3.x) < maxCoord && Math.abs(pt3.y) < maxCoord) {
+      const area3 = (pt3.y + pt1.y) * (pt3.x - pt1.x) + (pt1.y + pt2.y) * (pt1.x - pt2.x) + (pt2.y + pt3.y) * (pt2.x - pt3.x);
+      return BigInt(Math.round(area3));
+    }
+    if (Number.isSafeInteger(pt1.x) && Number.isSafeInteger(pt1.y) && Number.isSafeInteger(pt2.x) && Number.isSafeInteger(pt2.y) && Number.isSafeInteger(pt3.x) && Number.isSafeInteger(pt3.y)) {
+      const term1 = (BigInt(pt3.y) + BigInt(pt1.y)) * (BigInt(pt3.x) - BigInt(pt1.x));
+      const term2 = (BigInt(pt1.y) + BigInt(pt2.y)) * (BigInt(pt1.x) - BigInt(pt2.x));
+      const term3 = (BigInt(pt2.y) + BigInt(pt3.y)) * (BigInt(pt2.x) - BigInt(pt3.x));
+      return term1 + term2 + term3;
+    }
+    const area2 = (pt3.y + pt1.y) * (pt3.x - pt1.x) + (pt1.y + pt2.y) * (pt1.x - pt2.x) + (pt2.y + pt3.y) * (pt2.x - pt3.x);
+    return BigInt(Math.round(area2));
+  }
+  isValidOwner(outRec, testOwner) {
+    while (testOwner !== null && testOwner !== outRec) {
+      testOwner = testOwner.owner;
+    }
+    return testOwner === null;
+  }
+  containsRect(rect, rec) {
+    return rec.left >= rect.left && rec.right <= rect.right && rec.top >= rect.top && rec.bottom <= rect.bottom;
+  }
+  checkSplitOwner(outrec, splits, skipOwner) {
+    let waiting = null;
+    let idx = 0;
+    let split = outrec;
+    let step = 0;
+    for (; ; ) {
+      if (step === 0) {
+        if (idx >= splits.length) {
+          if (waiting === null)
+            return false;
+          splits = waiting.splits;
+          idx = waiting.idx;
+          split = waiting.split;
+          step = waiting.step;
+          waiting = waiting.prev;
+          continue;
+        }
+        split = this.outrecList[splits[idx]];
+        step = 1;
+        if (split.pts === null && split.splits !== null) {
+          if (split.recursiveSplit === outrec) {
+            ++idx;
+            step = 0;
+            continue;
+          }
+          split.recursiveSplit = outrec;
+          waiting = { splits, idx, split, step, prev: waiting };
+          splits = split.splits;
+          idx = 0;
+          step = 0;
+          continue;
+        }
+      }
+      if (step === 1) {
+        const disposed = split.isDisposed;
+        const real = this.getRealOutRec(split);
+        if (real === null || real === outrec || disposed && real === skipOwner || real.recursiveSplit === outrec) {
+          ++idx;
+          step = 0;
+          continue;
+        }
+        real.recursiveSplit = outrec;
+        split = real;
+        step = 2;
+        if (real.splits !== null) {
+          waiting = { splits, idx, split, step, prev: waiting };
+          splits = real.splits;
+          idx = 0;
+          step = 0;
+          continue;
+        }
+      }
+      ++idx;
+      step = 0;
+      if (!this.checkBounds(split) || !this.containsRect(split.bounds, outrec.bounds) || !this.path1InsideOwner(outrec.pts, split))
+        continue;
+      if (!this.isValidOwner(outrec, split)) {
+        split.owner = outrec.owner;
+        split.isSweepRing = false;
+      }
+      outrec.owner = split;
+      return true;
+    }
+  }
+};
+var Clipper64 = class extends ClipperBase {
+  zCallback;
+  getZCallback() {
+    return this.zCallback;
+  }
+  addPath(path, polytype, isOpen = false) {
+    super.addPath(path, polytype, isOpen);
+  }
+  addReuseableData(reuseableData) {
+    super.addReuseableData(reuseableData);
+  }
+  addPaths(paths, polytype, isOpen = false) {
+    super.addPaths(paths, polytype, isOpen);
+  }
+  addSubject(paths) {
+    this.addPaths(paths, PathType.Subject);
+  }
+  addOpenSubject(paths) {
+    this.addPaths(paths, PathType.Subject, true);
+  }
+  addClip(paths) {
+    this.addPaths(paths, PathType.Clip);
+  }
+  execute(clipType, fillRule, solutionOrTree, openPathsOrSolutionOpen) {
+    if (Array.isArray(solutionOrTree)) {
+      const solutionClosed = solutionOrTree;
+      const solutionOpen = openPathsOrSolutionOpen;
+      solutionClosed.length = 0;
+      if (solutionOpen)
+        solutionOpen.length = 0;
+      this.usingPolytree = false;
+      try {
+        this.executeInternal(clipType, fillRule);
+        if (this.succeeded)
+          this.buildPaths(solutionClosed, solutionOpen || []);
+      } finally {
+        this.clearSolutionOnly();
+      }
+      return this.succeeded;
+    } else {
+      const polytree = solutionOrTree;
+      const openPaths = openPathsOrSolutionOpen;
+      polytree.clear();
+      if (openPaths)
+        openPaths.length = 0;
+      this.usingPolytree = true;
+      try {
+        this.executeInternal(clipType, fillRule);
+        if (this.succeeded)
+          this.buildTree(polytree, openPaths || []);
+      } finally {
+        this.clearSolutionOnly();
+      }
+      return this.succeeded;
+    }
+  }
+};
+var ClipperD = class extends ClipperBase {
+  zCallback;
+  scale;
+  invScale;
+  constructor(roundingDecimalPrecision = 2) {
+    super();
+    InternalClipper.checkPrecision(roundingDecimalPrecision);
+    this.scale = Math.pow(10, roundingDecimalPrecision);
+    this.invScale = 1 / this.scale;
+  }
+  // TS: the callback is given the scaled integer points, as in C#; C++ scales them back
+  // to PointD first. Z values of the input paths are not carried through ClipperD.
+  getZCallback() {
+    return this.zCallback;
+  }
+  scalePathDFromInt(path, scale) {
+    const result = [];
+    for (const pt of path) {
+      result.push({
+        x: pt.x * scale,
+        y: pt.y * scale,
+        z: pt.z || 0
+      });
+    }
+    return result;
+  }
+  buildPathsD(solutionClosed, solutionOpen) {
+    solutionClosed.length = 0;
+    solutionOpen.length = 0;
+    let i = 0;
+    while (i < this.outrecList.length) {
+      const outrec = this.outrecList[i++];
+      if (outrec.pts === null)
+        continue;
+      const path = [];
+      if (outrec.isOpen) {
+        if (ClipperBase.buildPath(outrec.pts, this.reverseSolution, true, path)) {
+          solutionOpen.push(this.scalePathDFromInt(path, this.invScale));
+        }
+      } else {
+        this.cleanCollinear(outrec);
+        if (ClipperBase.buildPath(outrec.pts, this.reverseSolution, false, path)) {
+          solutionClosed.push(this.scalePathDFromInt(path, this.invScale));
+        }
+      }
+    }
+    return true;
+  }
+  buildTreeD(polytree, solutionOpen) {
+    polytree.clear();
+    solutionOpen.length = 0;
+    let i = 0;
+    while (i < this.outrecList.length) {
+      const outrec = this.outrecList[i++];
+      if (outrec.pts === null)
+        continue;
+      if (outrec.isOpen) {
+        const openPath = [];
+        if (ClipperBase.buildPath(outrec.pts, this.reverseSolution, true, openPath)) {
+          solutionOpen.push(this.scalePathDFromInt(openPath, this.invScale));
+        }
+        continue;
+      }
+      if (this.checkBounds(outrec)) {
+        this.recursiveCheckOwners(outrec, polytree);
+      }
+    }
+  }
+  addPath(path, polytype, isOpen = false) {
+    const tmp = [path];
+    this.addPaths(tmp, polytype, isOpen);
+  }
+  addPaths(paths, polytype, isOpen = false) {
+    super.addPaths(Clipper.scalePaths64(paths, this.scale), polytype, isOpen);
+  }
+  addSubject(path) {
+    this.addPath(path, PathType.Subject);
+  }
+  addOpenSubject(path) {
+    this.addPath(path, PathType.Subject, true);
+  }
+  addClip(path) {
+    this.addPath(path, PathType.Clip);
+  }
+  addSubjectPaths(paths) {
+    this.addPaths(paths, PathType.Subject);
+  }
+  addOpenSubjectPaths(paths) {
+    this.addPaths(paths, PathType.Subject, true);
+  }
+  addClipPaths(paths) {
+    this.addPaths(paths, PathType.Clip);
+  }
+  execute(clipType, fillRule, solutionOrTree, openPathsOrSolutionOpen) {
+    if (Array.isArray(solutionOrTree)) {
+      const solutionClosed = solutionOrTree;
+      const solutionOpen = openPathsOrSolutionOpen;
+      const solClosed64 = [];
+      const solOpen64 = [];
+      solutionClosed.length = 0;
+      if (solutionOpen)
+        solutionOpen.length = 0;
+      this.usingPolytree = false;
+      try {
+        this.executeInternal(clipType, fillRule);
+        if (this.succeeded)
+          this.buildPaths(solClosed64, solOpen64);
+      } finally {
+        this.clearSolutionOnly();
+      }
+      for (const path of solClosed64) {
+        solutionClosed.push(this.scalePathDFromInt(path, this.invScale));
+      }
+      if (solutionOpen) {
+        for (const path of solOpen64) {
+          solutionOpen.push(this.scalePathDFromInt(path, this.invScale));
+        }
+      }
+      return this.succeeded;
+    } else {
+      const polytree = solutionOrTree;
+      const openPaths = openPathsOrSolutionOpen;
+      polytree.clear();
+      if (openPaths)
+        openPaths.length = 0;
+      this.usingPolytree = true;
+      polytree.scale = this.scale;
+      try {
+        this.executeInternal(clipType, fillRule);
+        if (this.succeeded)
+          this.buildTreeD(polytree, openPaths || []);
+      } finally {
+        this.clearSolutionOnly();
+      }
+      return this.succeeded;
+    }
+  }
+};
+var Clipper = {
+  area(path) {
+    return InternalClipper.area(path);
+  },
+  areaD(path) {
+    let a = 0;
+    const cnt = path.length;
+    if (cnt < 3)
+      return 0;
+    let prevPt = path[cnt - 1];
+    for (const pt of path) {
+      a += (prevPt.y + pt.y) * (prevPt.x - pt.x);
+      prevPt = pt;
+    }
+    return a * 0.5;
+  },
+  scalePath64(path, scale) {
+    return scalePathDTo64(path, scale);
+  },
+  scalePaths64(paths, scale) {
+    const result = [];
+    for (const path of paths) {
+      result.push(Clipper.scalePath64(path, scale));
+    }
+    return result;
+  },
+  scalePathD(path, scale) {
+    const result = [];
+    for (const pt of path) {
+      result.push({
+        x: pt.x * scale,
+        y: pt.y * scale
+      });
+    }
+    return result;
+  },
+  scalePathsD(paths, scale) {
+    const result = [];
+    for (const path of paths) {
+      result.push(Clipper.scalePathD(path, scale));
+    }
+    return result;
+  }
+};
+
+// frontend/node_modules/clipper2-ts/dist/Offset.js
+var JoinType;
+(function(JoinType2) {
+  JoinType2[JoinType2["Miter"] = 0] = "Miter";
+  JoinType2[JoinType2["Square"] = 1] = "Square";
+  JoinType2[JoinType2["Bevel"] = 2] = "Bevel";
+  JoinType2[JoinType2["Round"] = 3] = "Round";
+})(JoinType || (JoinType = {}));
+var EndType;
+(function(EndType2) {
+  EndType2[EndType2["Polygon"] = 0] = "Polygon";
+  EndType2[EndType2["Joined"] = 1] = "Joined";
+  EndType2[EndType2["Butt"] = 2] = "Butt";
+  EndType2[EndType2["Square"] = 3] = "Square";
+  EndType2[EndType2["Round"] = 4] = "Round";
+})(EndType || (EndType = {}));
+function exactMagnitude(value) {
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value;
+}
+function exactArea(path) {
+  const cnt = path.length;
+  let minX = path[0].x, maxX = minX, minY = path[0].y, maxY = minY;
+  let allSafe = true;
+  for (let i = 0; i < cnt; i++) {
+    const pt = path[i];
+    if (pt.x < minX)
+      minX = pt.x;
+    else if (pt.x > maxX)
+      maxX = pt.x;
+    if (pt.y < minY)
+      minY = pt.y;
+    else if (pt.y > maxY)
+      maxY = pt.y;
+    if (allSafe && !(Number.isSafeInteger(pt.x) && Number.isSafeInteger(pt.y)))
+      allSafe = false;
+  }
+  const span = Math.max(maxX - minX, maxY - minY);
+  if (!allSafe || span < 67108864) {
+    const limit = allSafe ? Number.MAX_SAFE_INTEGER : Infinity;
+    let sum = 0;
+    let px = path[cnt - 1].x - minX, py = path[cnt - 1].y - minY;
+    let i = 0;
+    for (; i < cnt; i++) {
+      const x = path[i].x - minX, y = path[i].y - minY;
+      sum += px * y - x * py;
+      if (sum > limit || sum < -limit)
+        break;
+      px = x;
+      py = y;
+    }
+    if (i === cnt) {
+      if (sum < 0)
+        return { sign: -1, twiceMagnitude: -sum };
+      return { sign: sum > 0 ? 1 : 0, twiceMagnitude: sum };
+    }
+  }
+  if (allSafe && span <= Number.MAX_SAFE_INTEGER) {
+    const limit = Number.MAX_SAFE_INTEGER;
+    let sum = 0, err = 0;
+    let px = path[cnt - 1].x - minX, py = path[cnt - 1].y - minY;
+    let i = 0;
+    for (; i < cnt; i++) {
+      const x = path[i].x - minX, y = path[i].y - minY;
+      const p = px * y, q = x * py;
+      const d = p - q;
+      let bv = p - d;
+      err += InternalClipper.productError(px, y, p) - InternalClipper.productError(x, py, q) + (p - (d + bv) + (bv - q));
+      if (err > limit || err < -limit)
+        break;
+      const s = sum + d;
+      bv = s - sum;
+      err += sum - (s - bv) + (d - bv);
+      sum = s;
+      if (err > limit || err < -limit)
+        break;
+      px = x;
+      py = y;
+    }
+    if (i === cnt) {
+      const twice2 = BigInt(sum) + BigInt(err);
+      if (twice2 < 0)
+        return { sign: -1, twiceMagnitude: exactMagnitude(-twice2) };
+      return { sign: twice2 > 0 ? 1 : 0, twiceMagnitude: exactMagnitude(twice2) };
+    }
+  }
+  let twice = BigInt(0);
+  for (let i = 0, j = cnt - 1; i < cnt; j = i++) {
+    twice += BigInt(path[j].x) * BigInt(path[i].y) - BigInt(path[i].x) * BigInt(path[j].y);
+  }
+  if (twice < 0)
+    return { sign: -1, twiceMagnitude: exactMagnitude(-twice) };
+  return { sign: twice > 0 ? 1 : 0, twiceMagnitude: exactMagnitude(twice) };
+}
+function isInside(path, locate) {
+  for (const pt of path) {
+    const pip = locate(pt);
+    if (pip !== PointInPolygonResult.IsOn)
+      return pip === PointInPolygonResult.IsInside;
+  }
+  return true;
+}
+function hasVertexInside(path, locate) {
+  let allOn = true;
+  for (const pt of path) {
+    const pip = locate(pt);
+    if (pip === PointInPolygonResult.IsInside)
+      return true;
+    if (pip === PointInPolygonResult.IsOutside)
+      allOn = false;
+  }
+  return allOn;
+}
+function isFlat(path) {
+  const cnt = path.length;
+  const pt0 = path[0];
+  let i = 1;
+  while (i < cnt && path[i].x === pt0.x && path[i].y === pt0.y)
+    i++;
+  if (i === cnt)
+    return true;
+  const pt1 = path[i];
+  for (i++; i < cnt; i++) {
+    if (InternalClipper.crossProductSign(pt0, pt1, path[i]) !== 0)
+      return false;
+  }
+  return true;
+}
+var BoundsTree = class _BoundsTree {
+  static nodeSize = 16;
+  boxes;
+  isActive;
+  levels = [];
+  constructor(boxes) {
+    this.boxes = boxes;
+    this.isActive = new Array(boxes.length).fill(false);
+    const nodeSize = _BoundsTree.nodeSize;
+    let rects = boxes;
+    while (rects.length > 0) {
+      const items = _BoundsTree.tileOrder(rects);
+      const parents = new Array(rects.length);
+      const nodes = [];
+      for (let first = 0; first < items.length; first += nodeSize) {
+        const count = Math.min(nodeSize, items.length - first);
+        const node = {
+          left: Infinity,
+          top: Infinity,
+          right: -Infinity,
+          bottom: -Infinity,
+          first,
+          count,
+          activeCount: 0
+        };
+        for (let i = first; i < first + count; i++) {
+          const r = rects[items[i]];
+          if (r.left < node.left)
+            node.left = r.left;
+          if (r.top < node.top)
+            node.top = r.top;
+          if (r.right > node.right)
+            node.right = r.right;
+          if (r.bottom > node.bottom)
+            node.bottom = r.bottom;
+          parents[items[i]] = nodes.length;
+        }
+        nodes.push(node);
+      }
+      this.levels.push({ items, parents, nodes });
+      if (nodes.length === 1)
+        break;
+      rects = nodes;
+    }
+  }
+  setActive(box, isActive) {
+    if (this.isActive[box] === isActive)
+      return;
+    this.isActive[box] = isActive;
+    let item = box;
+    for (const level of this.levels) {
+      item = level.parents[item];
+      level.nodes[item].activeCount += isActive ? 1 : -1;
+    }
+  }
+  // calls fn with the index of every box that meets, or of every active one, where meets must
+  // also hold for every box enclosing one that it holds for
+  query(meets, fn, activeOnly = false) {
+    const levels = this.levels;
+    if (levels.length === 0)
+      return;
+    const stackLevel = [];
+    const stackNode = [];
+    const top = levels.length - 1;
+    for (let i = 0; i < levels[top].nodes.length; i++) {
+      stackLevel.push(top);
+      stackNode.push(i);
+    }
+    while (stackLevel.length > 0) {
+      const levelIdx = stackLevel.pop();
+      const level = levels[levelIdx];
+      const node = level.nodes[stackNode.pop()];
+      if (activeOnly && node.activeCount === 0 || !meets(node))
+        continue;
+      for (let i = node.first; i < node.first + node.count; i++) {
+        const item = level.items[i];
+        if (levelIdx > 0) {
+          stackLevel.push(levelIdx - 1);
+          stackNode.push(item);
+        } else if ((!activeOnly || this.isActive[item]) && meets(this.boxes[item])) {
+          fn(item);
+        }
+      }
+    }
+  }
+  // sorts by x into vertical slices about as many as there are tiles per slice, then by y
+  static tileOrder(rects) {
+    const cnt = rects.length;
+    const nodeSize = _BoundsTree.nodeSize;
+    const midX = new Array(cnt);
+    const midY = new Array(cnt);
+    const order = new Array(cnt);
+    for (let i = 0; i < cnt; i++) {
+      midX[i] = rects[i].left / 2 + rects[i].right / 2;
+      midY[i] = rects[i].top / 2 + rects[i].bottom / 2;
+      order[i] = i;
+    }
+    order.sort((a, b) => midX[a] - midX[b]);
+    const tiles = Math.floor((cnt + nodeSize - 1) / nodeSize);
+    const slices = Math.ceil(Math.sqrt(tiles));
+    const sliceLen = Math.floor((tiles + slices - 1) / slices) * nodeSize;
+    if (sliceLen >= cnt)
+      return order.sort((a, b) => midY[a] - midY[b]);
+    const result = [];
+    for (let first = 0; first < cnt; first += sliceLen) {
+      const slice = order.slice(first, Math.min(first + sliceLen, cnt));
+      slice.sort((a, b) => midY[a] - midY[b]);
+      for (const i of slice)
+        result.push(i);
+    }
+    return result;
+  }
+};
+var PolygonLocator = class {
+  indexes;
+  constructor(count) {
+    this.indexes = new Array(count);
+  }
+  locate(pt, polygon, polygonIdx) {
+    if (polygon.length <= StripeIndex.defaultThreshold)
+      return InternalClipper.pointInPolygon(pt, polygon);
+    let index = this.indexes[polygonIdx];
+    if (index === void 0) {
+      index = new StripeIndex();
+      index.buildFromPath(polygon);
+      this.indexes[polygonIdx] = index;
+    }
+    return index.empty ? InternalClipper.pointInPolygon(pt, polygon) : index.pointInPolygon(pt);
+  }
+};
+var Group = class {
+  inPaths;
+  joinType;
+  endType;
+  areas = [];
+  // of each path in a polygon group
+  outerIdx = 0;
+  // the largest closed path
+  outerSign = 0;
+  // sign of the largest closed path's area, 0 if none
+  isStray = null;
+  // holes no outer encloses, null if there are none
+  pathsReversed = false;
+  constructor(paths, joinType, endType = EndType.Polygon) {
+    this.joinType = joinType;
+    this.endType = endType;
+    const isJoined = endType === EndType.Polygon || endType === EndType.Joined;
+    this.inPaths = [];
+    for (const path of paths) {
+      const stripped = ClipperOffset.stripDuplicates(path, isJoined);
+      for (const pt of stripped) {
+        if (!(Math.abs(pt.x) <= Number.MAX_SAFE_INTEGER && Math.abs(pt.y) <= Number.MAX_SAFE_INTEGER)) {
+          throw new RangeError("ClipperOffset: path coordinates must be finite and within Number.MAX_SAFE_INTEGER");
+        }
+      }
+      if (stripped.length > 0)
+        this.inPaths.push(stripped);
+    }
+    if (endType !== EndType.Polygon)
+      return;
+    let largest = 0;
+    for (let i = 0; i < this.inPaths.length; i++) {
+      const a = exactArea(this.inPaths[i]);
+      this.areas.push(a);
+      if (a.twiceMagnitude > largest) {
+        largest = a.twiceMagnitude;
+        this.outerSign = a.sign;
+        this.outerIdx = i;
+      }
+    }
+  }
+  isStrayPath(pathIdx) {
+    return this.isStray !== null && this.isStray[pathIdx];
+  }
+};
+var ClipperOffset = class _ClipperOffset {
+  static Tolerance = 1e-12;
+  // Clipper2 approximates arcs by using series of relatively short straight
+  //line segments. And logically, shorter line segments will produce better arc
+  // approximations. But very short segments can degrade performance, usually
+  // with little or no discernable improvement in curve quality. Very short
+  // segments can even detract from curve quality, due to the effects of integer
+  // rounding. Since there isn't an optimal number of line segments for any given
+  // arc radius (that perfectly balances curve approximation with performance),
+  // arc tolerance is user defined. Nevertheless, when the user doesn't define
+  // an arc tolerance (ie leaves alone the 0 default value), the calculated
+  // default arc tolerance (offset_radius / 500) generally produces good (smooth)
+  // arc approximations without producing excessively small segment lengths.
+  // See also: https://www.angusj.com/clipper2/Docs/Trigonometry.htm
+  static arc_const = 2e-3;
+  // <-- 1/500
+  // clamping caps a full circle's arc steps here, which still builds an arc of any delta
+  static clampedStepsPer360 = 1048576;
+  // 2^20
+  groupList = [];
+  pathOut = [];
+  normals = [];
+  solution = [];
+  solutionTree = null;
+  groupDelta = 0;
+  //*0.5 for open paths; *-1.0 for negative areas
+  delta = 0;
+  mitLimSqr = 0;
+  stepsPerRad = 0;
+  stepSin = 0;
+  stepCos = 0;
+  joinType = JoinType.Bevel;
+  arcTolerance = 0;
+  mergeGroups = true;
+  miterLimit = 2;
+  preserveCollinear = false;
+  reverseSolution = false;
+  // Enable only when the combined input winds nowhere negatively after group orientation, as for any boolean
+  // result. Growing round offsets then emit some concave joins as the single point where their offset edges
+  // cross. That rounds differently, so boundaries may move by about a unit and features narrower than that may
+  // open or close. Such a join keeps its vertex's z and skips the Z callback.
+  nonNegativeInput = false;
+  // Enable to clamp what would otherwise throw a RangeError. A delta beyond Number.MAX_SAFE_INTEGER, from execute
+  // or the delta callback, keeps its sign at that magnitude. Output coordinates beyond it saturate to it, which can
+  // cut across the region where an edge left the range. Arc steps are capped at a rate of 2^20 per full circle, so
+  // arcs can be coarser than arcTolerance asks. A NaN delta can't be clamped and still throws.
+  clampToRange = false;
+  // concave round joins are emitted as crossings in this execute
+  concaveCrossings = false;
+  zCallback;
+  deltaCallback = null;
+  constructor(miterLimit = 2, arcTolerance = 0, preserveCollinear = false, reverseSolution = false) {
+    this.miterLimit = miterLimit;
+    this.arcTolerance = arcTolerance;
+    this.mergeGroups = true;
+    this.preserveCollinear = preserveCollinear;
+    this.reverseSolution = reverseSolution;
+  }
+  clear() {
+    this.groupList.length = 0;
+  }
+  // Internal Z callback that implements default Z handling before calling user callback
+  ZCB = (bot1, top1, bot2, top2, intersectPt) => {
+    if ((bot1.z || 0) !== 0 && (bot1.z === bot2.z || bot1.z === top2.z)) {
+      intersectPt.z = bot1.z;
+    } else if ((bot2.z || 0) !== 0 && bot2.z === top1.z) {
+      intersectPt.z = bot2.z;
+    } else if ((top1.z || 0) !== 0 && top1.z === top2.z) {
+      intersectPt.z = top1.z;
+    } else if (this.zCallback) {
+      this.zCallback(bot1, top1, bot2, top2, intersectPt);
+    }
+  };
+  addPath(path, joinType, endType) {
+    if (path.length === 0)
+      return;
+    const pp = [path];
+    this.addPaths(pp, joinType, endType);
+  }
+  addPaths(paths, joinType, endType) {
+    if (paths.length === 0)
+      return;
+    this.groupList.push(new Group(paths, joinType, endType));
+  }
+  setGroupOrientations() {
+    const groups = this.groupList;
+    let hasCcw = false, hasCw = false, hasHoles = false;
+    for (const g of groups) {
+      g.pathsReversed = g.outerSign < 0;
+      g.isStray = null;
+      hasCcw = hasCcw || g.outerSign > 0;
+      hasCw = hasCw || g.outerSign < 0;
+      for (let j = 0; j < g.areas.length && !hasHoles; j++) {
+        const sign = g.areas[j].sign;
+        hasHoles = sign !== 0 && sign !== g.outerSign;
+      }
+    }
+    const isMixed = hasCcw && hasCw;
+    if (!isMixed && !hasHoles)
+      return;
+    const sizes = [];
+    const groupIdxs = [];
+    const pathIdxs = [];
+    const bounds = [];
+    const groupEnds = [];
+    const outerRefs = new Array(groups.length).fill(0);
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      for (let j = 0; j < g.areas.length; j++) {
+        if (g.areas[j].sign === 0)
+          continue;
+        if (j === g.outerIdx)
+          outerRefs[i] = sizes.length;
+        sizes.push(g.areas[j].twiceMagnitude);
+        groupIdxs.push(i);
+        pathIdxs.push(j);
+        bounds.push(InternalClipper.getBounds(g.inPaths[j]));
+      }
+      groupEnds.push(sizes.length);
+    }
+    const cnt = sizes.length;
+    const order = new Array(cnt);
+    for (let i = 0; i < cnt; i++)
+      order[i] = i;
+    const isGroupOuter = (i) => pathIdxs[i] === groups[groupIdxs[i]].outerIdx;
+    if (isMixed) {
+      order.sort((a, b) => {
+        if (sizes[a] > sizes[b])
+          return -1;
+        if (sizes[a] < sizes[b])
+          return 1;
+        const oa = isGroupOuter(a), ob = isGroupOuter(b);
+        return oa === ob ? 0 : oa ? -1 : 1;
+      });
+    }
+    const pathOf = (i) => groups[groupIdxs[i]].inPaths[pathIdxs[i]];
+    const signOf = (i) => groups[groupIdxs[i]].areas[pathIdxs[i]].sign;
+    const isOuter = (i) => signOf(i) < 0 === groups[groupIdxs[i]].pathsReversed;
+    let tree = null;
+    const getTree = () => {
+      if (tree !== null)
+        return tree;
+      tree = new BoundsTree(bounds);
+      for (let i = 0; i < cnt; i++)
+        tree.setActive(i, isOuter(i));
+      return tree;
+    };
+    const locator = new PolygonLocator(cnt);
+    const locateIn = (i) => (pt) => locator.locate(pt, pathOf(i), i);
+    for (const k of order) {
+      const groupIdx = groupIdxs[k];
+      const g = groups[groupIdx];
+      const path = pathOf(k);
+      const pb = bounds[k];
+      if (pathIdxs[k] === g.outerIdx) {
+        if (!isMixed)
+          continue;
+        const enclosers = [];
+        getTree().query((r) => pb.left >= r.left && pb.right <= r.right && pb.top >= r.top && pb.bottom <= r.bottom, (i) => {
+          if (groupIdxs[i] !== groupIdx && sizes[i] > sizes[k] && !groups[groupIdxs[i]].isStrayPath(pathIdxs[i]))
+            enclosers.push(i);
+        });
+        enclosers.sort((a, b) => sizes[a] < sizes[b] ? -1 : sizes[a] > sizes[b] ? 1 : 0);
+        let innermost = cnt;
+        let isHole = false;
+        for (const i of enclosers) {
+          if (innermost < cnt && sizes[i] > sizes[innermost])
+            break;
+          if (!isInside(path, locateIn(i)))
+            continue;
+          innermost = i;
+          if (isOuter(i) && signOf(i) !== g.outerSign)
+            isHole = true;
+        }
+        if (!isHole)
+          continue;
+        g.pathsReversed = !g.pathsReversed;
+        const t = getTree();
+        for (let i = groupIdx > 0 ? groupEnds[groupIdx - 1] : 0; i < groupEnds[groupIdx]; i++) {
+          t.setActive(i, isOuter(i));
+        }
+        continue;
+      }
+      if (isOuter(k))
+        continue;
+      const ownOuter = outerRefs[groupIdx];
+      const ob = bounds[ownOuter];
+      let isEnclosed = isOuter(ownOuter) && Math.max(ob.left, pb.left) <= Math.min(ob.right, pb.right) && Math.max(ob.top, pb.top) <= Math.min(ob.bottom, pb.bottom) && hasVertexInside(path, locateIn(ownOuter));
+      if (!isEnclosed) {
+        getTree().query((r) => !isEnclosed && Math.max(r.left, pb.left) <= Math.min(r.right, pb.right) && Math.max(r.top, pb.top) <= Math.min(r.bottom, pb.bottom), (i) => {
+          if (sizes[i] >= sizes[k])
+            isEnclosed = hasVertexInside(path, locateIn(i));
+        }, true);
+      }
+      if (isEnclosed)
+        continue;
+      if (g.isStray === null)
+        g.isStray = new Array(g.inPaths.length).fill(false);
+      g.isStray[pathIdxs[k]] = true;
+    }
+  }
+  initClipper(c) {
+    c.preserveCollinear = this.preserveCollinear;
+    c.zCallback = this.ZCB;
+  }
+  // TS: a failed offset throws, where C++ sets an error code, and leaves its solution empty
+  fail(message) {
+    this.solution.length = 0;
+    throw new RangeError(message);
+  }
+  // a delta that isn't finite, or that passes the safe integer limit, has no offset. Clamping keeps its sign at the
+  // largest valid magnitude, but a NaN has no magnitude to clamp, so it fails either way
+  checkDelta(delta) {
+    if (Math.abs(delta) <= Number.MAX_SAFE_INTEGER)
+      return delta;
+    if (this.clampToRange && !Number.isNaN(delta)) {
+      return delta < 0 ? -Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+    }
+    return this.fail("ClipperOffset: delta must be finite and within Number.MAX_SAFE_INTEGER");
+  }
+  // TS: an arc of more steps than InternalClipper.maxArcSteps fails the offset
+  checkArcSteps(steps) {
+    if (!(steps <= InternalClipper.maxArcSteps)) {
+      this.fail("ClipperOffset: arcTolerance is too small for this delta, an arc would need more than 2^22 steps");
+    }
+    return steps;
+  }
+  // the unions that tidy an offset need its points within the safe integer limit,
+  // which a large delta or miter can carry them past. Clamping saturates each coordinate beyond it instead.
+  // Only points the offset made can be out of range, so no point of the input is changed
+  checkCoordRange(paths, from) {
+    const limit = Number.MAX_SAFE_INTEGER;
+    for (let i = from; i < paths.length; i++) {
+      const path = paths[i];
+      for (let j = 0; j < path.length; j++) {
+        const pt = path[j];
+        if (Math.abs(pt.x) <= limit && Math.abs(pt.y) <= limit)
+          continue;
+        if (!this.clampToRange || Number.isNaN(pt.x) || Number.isNaN(pt.y)) {
+          this.fail("ClipperOffset: the offset passes Number.MAX_SAFE_INTEGER");
+        }
+        pt.x = _ClipperOffset.clampCoord(pt.x);
+        pt.y = _ClipperOffset.clampCoord(pt.y);
+      }
+    }
+  }
+  static clampCoord(v) {
+    return v > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : v < -Number.MAX_SAFE_INTEGER ? -Number.MAX_SAFE_INTEGER : v;
+  }
+  keepGrownRegions() {
+    this.checkCoordRange(this.solution, this.solution.length - 1);
+    const c = new Clipper64();
+    this.initClipper(c);
+    c.addSubject([this.solution.pop()]);
+    const grown = [];
+    c.execute(ClipType.Union, FillRule.Positive, grown);
+    for (const path of grown)
+      this.solution.push(path);
+  }
+  executeInternal(delta) {
+    delta = this.checkDelta(delta);
+    if (this.groupList.length === 0)
+      return;
+    this.setGroupOrientations();
+    const openPaths = [];
+    if (Math.abs(delta) < 0.5) {
+      for (const group of this.groupList) {
+        if (group.endType !== EndType.Polygon) {
+          for (const path of group.inPaths)
+            openPaths.push(path);
+          continue;
+        }
+        for (let i = 0; i < group.inPaths.length; i++) {
+          if (group.isStrayPath(i))
+            continue;
+          const path = group.inPaths[i];
+          this.solution.push(group.pathsReversed ? [...path].reverse() : path);
+        }
+      }
+    } else {
+      this.delta = delta;
+      this.concaveCrossings = this.nonNegativeInput && delta > 0 && delta < 17592186044416 && // 2^44
+      this.deltaCallback === null && this.groupList.every((g) => g.joinType === JoinType.Round && g.endType === EndType.Polygon);
+      this.mitLimSqr = this.miterLimit <= 1 ? 2 : 2 / _ClipperOffset.sqr(this.miterLimit);
+      for (const group of this.groupList) {
+        this.doGroupOffset(group);
+      }
+      this.checkCoordRange(this.solution, 0);
+    }
+    if (this.solution.length > 0) {
+      const c = new Clipper64();
+      this.initClipper(c);
+      c.reverseSolution = this.reverseSolution;
+      c.addSubject(this.solution);
+      if (this.solutionTree !== null) {
+        c.execute(ClipType.Union, FillRule.Positive, this.solutionTree);
+      } else {
+        c.execute(ClipType.Union, FillRule.Positive, this.solution);
+      }
+    }
+    if (this.solutionTree === null) {
+      for (const path of openPaths)
+        this.solution.push(path);
+    }
+  }
+  execute(delta, solutionOrTree) {
+    if (Array.isArray(solutionOrTree)) {
+      const solution = solutionOrTree;
+      solution.length = 0;
+      this.solution = solution;
+      this.solutionTree = null;
+      this.executeInternal(delta);
+    } else {
+      const solutionTree = solutionOrTree;
+      solutionTree.clear();
+      this.solutionTree = solutionTree;
+      this.solution = [];
+      this.executeInternal(delta);
+    }
+  }
+  executeWithCallback(deltaCallback, solution) {
+    this.deltaCallback = deltaCallback;
+    this.execute(1, solution);
+  }
+  static getUnitNormal(pt1, pt2) {
+    const dx = pt2.x - pt1.x;
+    const dy = pt2.y - pt1.y;
+    if (dx === 0 && dy === 0)
+      return { x: 0, y: 0 };
+    const f = 1 / Math.sqrt(dx * dx + dy * dy);
+    return {
+      x: dy * f,
+      y: -dx * f
+    };
+  }
+  static translatePoint(pt, dx, dy) {
+    return { x: pt.x + dx, y: pt.y + dy, z: pt.z };
+  }
+  static reflectPoint(pt, pivot) {
+    return { x: pivot.x + (pivot.x - pt.x), y: pivot.y + (pivot.y - pt.y), z: pt.z };
+  }
+  static almostZero(value, epsilon = 1e-3) {
+    return Math.abs(value) < epsilon;
+  }
+  static hypotenuse(x, y) {
+    return Math.sqrt(x * x + y * y);
+  }
+  static normalizeVector(vec) {
+    const h = _ClipperOffset.hypotenuse(vec.x, vec.y);
+    if (_ClipperOffset.almostZero(h))
+      return { x: 0, y: 0 };
+    const inverseHypot = 1 / h;
+    return { x: vec.x * inverseHypot, y: vec.y * inverseHypot };
+  }
+  static getAvgUnitVector(vec1, vec2) {
+    return _ClipperOffset.normalizeVector({ x: vec1.x + vec2.x, y: vec1.y + vec2.y });
+  }
+  // Intersection of the cap segment pt1..pt2 with the line through pt3 and pt4,
+  // clamped to the cap segment as in C++ (GetLineIntersectPt).
+  // The lines are only parallel for collinear edges, which offsetPoint
+  // sends to doMiter, so the ptQ fallback is a safeguard.
+  static squareIntersect(pt1, pt2, pt3, pt4, ptQ) {
+    const res = InternalClipper.getLineIntersectPtD(pt1, pt2, pt3, pt4);
+    const pt = res.success ? res.ip : { x: ptQ.x, y: ptQ.y };
+    pt.z = ptQ.z;
+    return pt;
+  }
+  getPerpendic(pt, norm) {
+    return {
+      x: InternalClipper.roundAwayFromZero(pt.x + norm.x * this.groupDelta),
+      y: InternalClipper.roundAwayFromZero(pt.y + norm.y * this.groupDelta),
+      z: pt.z || 0
+    };
+  }
+  getPerpendicD(pt, norm) {
+    return {
+      x: pt.x + norm.x * this.groupDelta,
+      y: pt.y + norm.y * this.groupDelta,
+      z: pt.z || 0
+    };
+  }
+  doBevel(path, j, k) {
+    let pt1, pt2;
+    const pjz = path[j].z || 0;
+    if (j === k) {
+      const absDelta = Math.abs(this.groupDelta);
+      pt1 = {
+        x: InternalClipper.roundAwayFromZero(path[j].x - absDelta * this.normals[j].x),
+        y: InternalClipper.roundAwayFromZero(path[j].y - absDelta * this.normals[j].y),
+        z: pjz
+      };
+      pt2 = {
+        x: InternalClipper.roundAwayFromZero(path[j].x + absDelta * this.normals[j].x),
+        y: InternalClipper.roundAwayFromZero(path[j].y + absDelta * this.normals[j].y),
+        z: pjz
+      };
+    } else {
+      pt1 = {
+        x: InternalClipper.roundAwayFromZero(path[j].x + this.groupDelta * this.normals[k].x),
+        y: InternalClipper.roundAwayFromZero(path[j].y + this.groupDelta * this.normals[k].y),
+        z: pjz
+      };
+      pt2 = {
+        x: InternalClipper.roundAwayFromZero(path[j].x + this.groupDelta * this.normals[j].x),
+        y: InternalClipper.roundAwayFromZero(path[j].y + this.groupDelta * this.normals[j].y),
+        z: pjz
+      };
+    }
+    this.pathOut.push(pt1);
+    this.pathOut.push(pt2);
+  }
+  // (rounded as the other joins round, without the range check of Point64Utils.fromPointD,
+  // so a square join doesn't throw where the others carry on, and as in C++)
+  static roundPoint(pt) {
+    return Point64Utils.create(pt.x, pt.y, pt.z || 0);
+  }
+  doSquare(path, j, k) {
+    let vec;
+    if (j === k) {
+      vec = { x: this.normals[j].y, y: -this.normals[j].x };
+    } else {
+      vec = _ClipperOffset.getAvgUnitVector({ x: -this.normals[k].y, y: this.normals[k].x }, { x: this.normals[j].y, y: -this.normals[j].x });
+    }
+    const absDelta = Math.abs(this.groupDelta);
+    let ptQ = { x: path[j].x, y: path[j].y, z: path[j].z || 0 };
+    ptQ = _ClipperOffset.translatePoint(ptQ, absDelta * vec.x, absDelta * vec.y);
+    const pt1 = _ClipperOffset.translatePoint(ptQ, this.groupDelta * vec.y, this.groupDelta * -vec.x);
+    const pt2 = _ClipperOffset.translatePoint(ptQ, this.groupDelta * -vec.y, this.groupDelta * vec.x);
+    const pt3 = this.getPerpendicD(path[k], this.normals[k]);
+    if (j === k) {
+      const pt4 = {
+        x: pt3.x + vec.x * this.groupDelta,
+        y: pt3.y + vec.y * this.groupDelta
+      };
+      const pt = _ClipperOffset.squareIntersect(pt1, pt2, pt3, pt4, ptQ);
+      this.pathOut.push(_ClipperOffset.roundPoint(_ClipperOffset.reflectPoint(pt, ptQ)));
+      this.pathOut.push(_ClipperOffset.roundPoint(pt));
+    } else {
+      const pt4 = this.getPerpendicD(path[j], this.normals[k]);
+      const pt = _ClipperOffset.squareIntersect(pt1, pt2, pt3, pt4, ptQ);
+      this.pathOut.push(_ClipperOffset.roundPoint(pt));
+      this.pathOut.push(_ClipperOffset.roundPoint(_ClipperOffset.reflectPoint(pt, ptQ)));
+    }
+  }
+  doMiter(path, j, k, cosA) {
+    const q = this.groupDelta / (cosA + 1);
+    this.pathOut.push({
+      x: InternalClipper.roundAwayFromZero(path[j].x + (this.normals[k].x + this.normals[j].x) * q),
+      y: InternalClipper.roundAwayFromZero(path[j].y + (this.normals[k].y + this.normals[j].y) * q),
+      z: path[j].z || 0
+    });
+  }
+  setArcSteps(delta) {
+    const absDelta = Math.abs(delta);
+    const arcTol = this.arcTolerance > _ClipperOffset.Tolerance ? Math.min(absDelta, this.arcTolerance) : absDelta * _ClipperOffset.arc_const;
+    let stepsPer360 = Math.min(Math.PI / Math.acos(1 - arcTol / absDelta), absDelta * Math.PI);
+    if (this.clampToRange && stepsPer360 > _ClipperOffset.clampedStepsPer360)
+      stepsPer360 = _ClipperOffset.clampedStepsPer360;
+    this.stepSin = Math.sin(2 * Math.PI / stepsPer360);
+    this.stepCos = Math.cos(2 * Math.PI / stepsPer360);
+    if (delta < 0)
+      this.stepSin = -this.stepSin;
+    this.stepsPerRad = stepsPer360 / (2 * Math.PI);
+  }
+  doRound(path, j, k, angle) {
+    if (this.deltaCallback !== null)
+      this.setArcSteps(this.groupDelta);
+    const steps = this.checkArcSteps(Math.ceil(this.stepsPerRad * Math.abs(angle)));
+    const pt = path[j];
+    const ptz = pt.z || 0;
+    let offsetVec = { x: this.normals[k].x * this.groupDelta, y: this.normals[k].y * this.groupDelta };
+    if (j === k)
+      PointDUtils.negate(offsetVec);
+    this.pathOut.push({
+      x: InternalClipper.roundAwayFromZero(pt.x + offsetVec.x),
+      y: InternalClipper.roundAwayFromZero(pt.y + offsetVec.y),
+      z: ptz
+    });
+    for (let i = 1; i < steps; i++) {
+      offsetVec = {
+        x: offsetVec.x * this.stepCos - this.stepSin * offsetVec.y,
+        y: offsetVec.x * this.stepSin + offsetVec.y * this.stepCos
+      };
+      this.pathOut.push({
+        x: InternalClipper.roundAwayFromZero(pt.x + offsetVec.x),
+        y: InternalClipper.roundAwayFromZero(pt.y + offsetVec.y),
+        z: ptz
+      });
+    }
+    this.pathOut.push(this.getPerpendic(path[j], this.normals[j]));
+  }
+  buildNormals(path) {
+    const cnt = path.length;
+    this.normals.length = 0;
+    if (cnt === 0)
+      return;
+    for (let i = 0; i < cnt - 1; i++) {
+      this.normals.push(_ClipperOffset.getUnitNormal(path[i], path[i + 1]));
+    }
+    this.normals.push(_ClipperOffset.getUnitNormal(path[cnt - 1], path[0]));
+  }
+  offsetPoint(group, path, j, k) {
+    if (Point64Utils.equals(path[j], path[k]))
+      return;
+    let sinA = InternalClipper.crossProductD(this.normals[j], this.normals[k]);
+    const cosA = InternalClipper.dotProductD(this.normals[j], this.normals[k]);
+    if (sinA > 1)
+      sinA = 1;
+    else if (sinA < -1)
+      sinA = -1;
+    if (this.deltaCallback !== null) {
+      this.groupDelta = this.checkDelta(this.deltaCallback(path, this.normals, j, k));
+      if (group.pathsReversed)
+        this.groupDelta = -this.groupDelta;
+    }
+    if (Math.abs(this.groupDelta) <= _ClipperOffset.Tolerance) {
+      this.pathOut.push(path[j]);
+      return;
+    }
+    const concave = cosA > -0.999 ? sinA * this.groupDelta < 0 : group.endType === EndType.Polygon && InternalClipper.crossProductSign(path[k], path[j], path[j + 1 === path.length ? 0 : j + 1]) * this.groupDelta < 0;
+    if (concave) {
+      this.pathOut.push(this.getPerpendic(path[j], this.normals[k]));
+      this.pathOut.push(path[j]);
+      this.pathOut.push(this.getPerpendic(path[j], this.normals[j]));
+    } else if (cosA > 0.999 && this.joinType !== JoinType.Round) {
+      this.doMiter(path, j, k, cosA);
+    } else {
+      switch (this.joinType) {
+        // miter unless the angle is sufficiently acute to exceed ML
+        case JoinType.Miter:
+          if (cosA > this.mitLimSqr - 1) {
+            this.doMiter(path, j, k, cosA);
+          } else {
+            this.doSquare(path, j, k);
+          }
+          break;
+        case JoinType.Round:
+          this.doRound(path, j, k, Math.atan2(sinA, cosA));
+          break;
+        case JoinType.Bevel:
+          this.doBevel(path, j, k);
+          break;
+        default:
+          this.doSquare(path, j, k);
+          break;
+      }
+    }
+  }
+  offsetPolygon(group, path) {
+    this.pathOut = [];
+    const cnt = path.length;
+    const shrinking = group.outerSign !== 0 && this.delta < 0 && this.delta > -17592186044416 && // -2^44
+    this.deltaCallback === null;
+    if ((shrinking || this.concaveCrossings) && cnt >= 3) {
+      this.offsetPolygonCrossings(group, path);
+    } else {
+      let prev = cnt - 1;
+      for (let i = 0; i < cnt; i++) {
+        this.offsetPoint(group, path, i, prev);
+        prev = i;
+      }
+    }
+    if (group.pathsReversed)
+      this.pathOut.reverse();
+    this.solution.push(this.pathOut);
+  }
+  // how far each edge must reach past vertex j for its concave join to become the crossing
+  // of the two offset edges, 0 if it can't
+  crossingReach(path, j, k) {
+    const sinA = InternalClipper.crossProductD(this.normals[j], this.normals[k]);
+    const cosA = InternalClipper.dotProductD(this.normals[j], this.normals[k]);
+    if (sinA * this.groupDelta >= 0 || cosA < 0)
+      return 0;
+    const absDelta = Math.abs(this.groupDelta);
+    if (!this.concaveCrossings && absDelta * (1 - cosA) >= 2)
+      return 0;
+    const limit = 4503599627370496 - 2 * absDelta;
+    const next = path[j + 1 === path.length ? 0 : j + 1];
+    const pj = path[j];
+    const pk = path[k];
+    if (!(Math.abs(pk.x) < limit && Math.abs(pk.y) < limit && Math.abs(pj.x) < limit && Math.abs(pj.y) < limit && Math.abs(next.x) < limit && Math.abs(next.y) < limit))
+      return 0;
+    return Math.abs(this.groupDelta * sinA) + 1;
+  }
+  // Before rounding, both incident strips cover a concave join's loop, so dropping it leaves the region unchanged
+  // unless another path's offset winds there. The reach sums stop two dropped loops relying on one strip.
+  offsetPolygonCrossings(group, path) {
+    const n = path.length;
+    const reachFirst = this.crossingReach(path, 0, n - 1);
+    let reachK = this.crossingReach(path, n - 1, n - 2);
+    let reachJ = reachFirst;
+    for (let j = 0, k = n - 1; j < n; k = j, j++) {
+      const next = j + 1 === n ? 0 : j + 1;
+      const reachNext = next !== 0 ? this.crossingReach(path, next, j) : reachFirst;
+      const kx = path[j].x - path[k].x;
+      const ky = path[j].y - path[k].y;
+      const nx = path[next].x - path[j].x;
+      const ny = path[next].y - path[j].y;
+      if (reachJ > 0 && reachK + reachJ <= Math.sqrt(kx * kx + ky * ky) && reachJ + reachNext <= Math.sqrt(nx * nx + ny * ny)) {
+        this.doMiter(path, j, k, InternalClipper.dotProductD(this.normals[j], this.normals[k]));
+      } else {
+        this.offsetPoint(group, path, j, k);
+      }
+      reachK = reachJ;
+      reachJ = reachNext;
+    }
+  }
+  offsetOpenJoined(group, path) {
+    this.offsetPolygon(group, path);
+    const reversePath2 = [...path].reverse();
+    this.buildNormals(reversePath2);
+    this.offsetPolygon(group, reversePath2);
+  }
+  offsetOpenPath(group, path, endType) {
+    this.pathOut = [];
+    const highI = path.length - 1;
+    if (this.deltaCallback !== null) {
+      this.groupDelta = this.checkDelta(this.deltaCallback(path, this.normals, 0, 0));
+    }
+    if (Math.abs(this.groupDelta) <= _ClipperOffset.Tolerance) {
+      this.pathOut.push(path[0]);
+    } else {
+      switch (endType) {
+        case EndType.Butt:
+          this.doBevel(path, 0, 0);
+          break;
+        case EndType.Round:
+          this.doRound(path, 0, 0, Math.PI);
+          break;
+        default:
+          this.doSquare(path, 0, 0);
+          break;
+      }
+    }
+    for (let i = 1, k = 0; i < highI; i++) {
+      this.offsetPoint(group, path, i, k);
+      k = i;
+    }
+    for (let i = highI; i > 0; i--) {
+      this.normals[i] = { x: -this.normals[i - 1].x, y: -this.normals[i - 1].y };
+    }
+    this.normals[0] = this.normals[highI];
+    if (this.deltaCallback !== null) {
+      this.groupDelta = this.checkDelta(this.deltaCallback(path, this.normals, highI, highI));
+    }
+    if (Math.abs(this.groupDelta) <= _ClipperOffset.Tolerance) {
+      this.pathOut.push(path[highI]);
+    } else {
+      switch (endType) {
+        case EndType.Butt:
+          this.doBevel(path, highI, highI);
+          break;
+        case EndType.Round:
+          this.doRound(path, highI, highI, Math.PI);
+          break;
+        default:
+          this.doSquare(path, highI, highI);
+          break;
+      }
+    }
+    for (let i = highI - 1, k = highI; i > 0; i--) {
+      this.offsetPoint(group, path, i, k);
+      k = i;
+    }
+    this.solution.push(this.pathOut);
+  }
+  doGroupOffset(group) {
+    if (group.endType === EndType.Polygon) {
+      const delta = group.outerSign !== 0 ? this.delta : Math.abs(this.delta);
+      this.groupDelta = group.pathsReversed ? -delta : delta;
+    } else {
+      this.groupDelta = Math.abs(this.delta);
+    }
+    this.joinType = group.joinType;
+    if (group.joinType === JoinType.Round || group.endType === EndType.Round) {
+      this.setArcSteps(this.groupDelta);
+    }
+    this.concaveCrossings = this.concaveCrossings && this.stepsPerRad * Math.PI >= 2;
+    for (let pathIdx = 0; pathIdx < group.inPaths.length; pathIdx++) {
+      if (group.isStrayPath(pathIdx))
+        continue;
+      const pathIn = group.inPaths[pathIdx];
+      this.pathOut = [];
+      const cnt = pathIn.length;
+      if (cnt === 0)
+        continue;
+      this.buildNormals(pathIn);
+      if (cnt === 1) {
+        const pt = pathIn[0];
+        let pointDelta = group.endType === EndType.Polygon ? this.delta : Math.abs(this.delta);
+        if (this.deltaCallback !== null) {
+          pointDelta = this.checkDelta(this.deltaCallback(pathIn, this.normals, 0, 0));
+          this.groupDelta = group.pathsReversed ? -pointDelta : pointDelta;
+        }
+        if (pointDelta < 1)
+          continue;
+        const ptz = pt.z || 0;
+        if (group.joinType === JoinType.Round) {
+          if (this.deltaCallback !== null)
+            this.setArcSteps(this.groupDelta);
+          const radius = Math.abs(this.groupDelta);
+          let steps = this.checkArcSteps(Math.ceil(this.stepsPerRad * 2 * Math.PI));
+          if (this.clampToRange) {
+            steps = Math.min(steps > 2 ? steps : Math.max(3, Math.trunc(Math.PI * Math.sqrt(radius))), _ClipperOffset.clampedStepsPer360);
+          }
+          this.pathOut = _ClipperOffset.ellipse(pt, radius, radius, steps);
+          if (this.pathOut.length === 0) {
+            if (!this.clampToRange)
+              this.fail("ClipperOffset: the offset passes Number.MAX_SAFE_INTEGER");
+            for (const p of _ClipperOffset.ellipse({ x: 0, y: 0 }, radius, radius, steps)) {
+              this.pathOut.push({
+                x: _ClipperOffset.clampCoord(InternalClipper.roundAwayFromZero(pt.x + p.x)),
+                y: _ClipperOffset.clampCoord(InternalClipper.roundAwayFromZero(pt.y + p.y))
+              });
+            }
+          }
+          if (ptz !== 0)
+            for (let i = 0; i < this.pathOut.length; i++)
+              this.pathOut[i].z = ptz;
+        } else {
+          const d = Math.ceil(Math.abs(this.groupDelta));
+          const r = { left: pt.x - d, top: pt.y - d, right: pt.x + d, bottom: pt.y + d };
+          this.pathOut = [
+            { x: r.left, y: r.top, z: ptz },
+            { x: r.right, y: r.top, z: ptz },
+            { x: r.right, y: r.bottom, z: ptz },
+            { x: r.left, y: r.bottom, z: ptz }
+          ];
+        }
+        this.solution.push(this.pathOut);
+        continue;
+      }
+      let endType = group.endType;
+      if (cnt === 2 && endType === EndType.Joined) {
+        endType = group.joinType === JoinType.Round ? EndType.Round : EndType.Square;
+      }
+      switch (endType) {
+        case EndType.Polygon: {
+          const flat = group.areas[pathIdx].sign === 0 && isFlat(pathIn);
+          if (flat && this.deltaCallback === null && this.delta < 0)
+            break;
+          this.offsetPolygon(group, pathIn);
+          if (flat && this.deltaCallback !== null)
+            this.keepGrownRegions();
+          break;
+        }
+        case EndType.Joined:
+          this.offsetOpenJoined(group, pathIn);
+          break;
+        default:
+          this.offsetOpenPath(group, pathIn, endType);
+          break;
+      }
+    }
+  }
+  static stripDuplicates(path, isClosedPath) {
+    return stripDuplicates64(path, isClosedPath);
+  }
+  static sqr(val) {
+    return val * val;
+  }
+  static ellipse(center, radiusX, radiusY = 0, steps = 0) {
+    return ellipse64(center, radiusX, radiusY, steps);
+  }
+};
+
+// frontend/node_modules/clipper2-ts/dist/Clipper.js
+var B22 = BigInt(2);
+function intersectD(subject, clip, fillRule, precision = 2) {
+  return booleanOpD(ClipType.Intersection, subject, clip, fillRule, precision);
+}
+function unionD(subject, clipOrFillRule, fillRuleOrPrecision, precision) {
+  if (typeof clipOrFillRule === "number") {
+    return booleanOpD(ClipType.Union, subject, null, clipOrFillRule, fillRuleOrPrecision ?? 2);
+  } else {
+    return booleanOpD(ClipType.Union, subject, clipOrFillRule, fillRuleOrPrecision, precision ?? 2);
+  }
+}
+function differenceD(subject, clip, fillRule, precision = 2) {
+  return booleanOpD(ClipType.Difference, subject, clip, fillRule, precision);
+}
+function xorD(subject, clip, fillRule, precision = 2) {
+  return booleanOpD(ClipType.Xor, subject, clip, fillRule, precision);
+}
+function booleanOpD(clipType, subject, clip, fillRule, precision = 2) {
+  const solution = [];
+  const c = new ClipperD(precision);
+  c.addSubjectPaths(subject);
+  if (clip !== null) {
+    c.addClipPaths(clip);
+  }
+  c.execute(clipType, fillRule, solution);
+  return solution;
+}
+function inflatePathsD(paths, delta, joinType, endType, miterLimit = 2, precision = 2, arcTolerance = 0) {
+  InternalClipper.checkPrecision(precision);
+  const scale = Math.pow(10, precision);
+  const tmp = scalePaths64(paths, scale);
+  const co = new ClipperOffset(miterLimit, scale * arcTolerance);
+  co.addPaths(tmp, joinType, endType);
+  const solution = [];
+  co.execute(delta * scale, solution);
+  return scalePathsD(solution, 1 / scale);
+}
+function areaD(path) {
+  let a = 0;
+  const cnt = path.length;
+  if (cnt < 3)
+    return 0;
+  let prevPt = path[cnt - 1];
+  for (const pt of path) {
+    a += (prevPt.y + pt.y) * (prevPt.x - pt.x);
+    prevPt = pt;
+  }
+  return a * 0.5;
+}
+function scalePathD(path, scale) {
+  if (InternalClipper.isAlmostZero(scale - 1))
+    return path;
+  const result = [];
+  for (const pt of path) {
+    result.push(PointDUtils.scale(pt, scale));
+  }
+  return result;
+}
+function scalePathsD(paths, scale) {
+  if (InternalClipper.isAlmostZero(scale - 1))
+    return paths;
+  const result = [];
+  for (const path of paths) {
+    result.push(scalePathD(path, scale));
+  }
+  return result;
+}
+function scalePath64(path, scale) {
+  return scalePathDTo64(path, scale);
+}
+function scalePaths64(paths, scale) {
+  const result = [];
+  for (const path of paths) {
+    result.push(scalePath64(path, scale));
+  }
+  return result;
+}
+function getBoundsPathsD(paths) {
+  const result = RectDUtils.createInvalid();
+  for (const path of paths) {
+    for (const pt of path) {
+      if (pt.x < result.left)
+        result.left = pt.x;
+      if (pt.x > result.right)
+        result.right = pt.x;
+      if (pt.y < result.top)
+        result.top = pt.y;
+      if (pt.y > result.bottom)
+        result.bottom = pt.y;
+    }
+  }
+  return Math.abs(result.left - Number.MAX_VALUE) < InternalClipper.floatingPointTolerance ? { left: 0, top: 0, right: 0, bottom: 0 } : result;
+}
+
+// frontend/src/features/profile/geometry/engine.ts
+var PRECISION = 4;
+function isFinitePoint(p) {
+  return Number.isFinite(p.x) && Number.isFinite(p.y);
+}
+function polygonArea(poly) {
+  if (poly.length < 3) return 0;
+  return Math.abs(areaD(poly));
+}
+function getPolygonsBBox(polys) {
+  if (!polys.length || !polys[0]?.length) return { x: 0, y: 0, w: 0, h: 0 };
+  const r = getBoundsPathsD(polys);
+  return { x: r.left, y: r.top, w: Math.max(0, r.right - r.left), h: Math.max(0, r.bottom - r.top) };
+}
+function orient2d(a, b, c) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+function segmentsProperlyIntersect(a, b, c, d) {
+  const o1 = orient2d(a, b, c);
+  const o2 = orient2d(a, b, d);
+  const o3 = orient2d(c, d, a);
+  const o4 = orient2d(c, d, b);
+  if (o1 > 1e-6 && o2 < -1e-6 || o1 < -1e-6 && o2 > 1e-6) {
+    if (o3 > 1e-6 && o4 < -1e-6 || o3 < -1e-6 && o4 > 1e-6) {
+      const denom = (a.x - b.x) * (c.y - d.y) - (a.y - b.y) * (c.x - d.x);
+      if (Math.abs(denom) < 1e-9) return null;
+      const t = ((a.x - c.x) * (c.y - d.y) - (a.y - c.y) * (c.x - d.x)) / denom;
+      return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+    }
+  }
+  return null;
+}
+function findSelfIntersection(poly) {
+  const n = poly.length;
+  if (n < 4) return null;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const c = poly[j];
+      const d = poly[(j + 1) % n];
+      const hit = segmentsProperlyIntersect(a, b, c, d);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+function validatePolygon(poly, targetId) {
+  if (poly.length < 3 || !poly.every(isFinitePoint)) {
+    return { ok: false, code: "INVALID_NUMERIC", targetId, reason: "\u8F2A\u5ED3\u9EDE\u6578\u4E0D\u8DB3\u6216\u5305\u542B\u975E\u6709\u9650\u6578\u503C" };
+  }
+  const hit = findSelfIntersection(poly);
+  if (hit) {
+    return {
+      ok: false,
+      code: "SELF_INTERSECTION",
+      targetId,
+      conflictPoint: hit,
+      reason: `\u5075\u6E2C\u5230\u8F2A\u5ED3\u81EA\u4EA4\u65BC (${hit.x.toFixed(1)}, ${hit.y.toFixed(1)})\uFF0C\u5DF2\u6514\u622A\u4E26\u4FDD\u7559\u4E0A\u4E00\u6709\u6548\u72C0\u614B`
+    };
+  }
+  if (polygonArea(poly) < 1e-4) {
+    return { ok: false, code: "EMPTY_GEOMETRY", targetId, reason: "\u8F2A\u5ED3\u9762\u7A4D\u8DA8\u8FD1\u65BC\u96F6" };
+  }
+  return { ok: true, data: poly };
+}
+function normalizePolygon(poly) {
+  if (poly.length < 3) return poly;
+  return areaD(poly) < 0 ? [...poly].reverse() : poly;
+}
+function normalizeMulti(polys) {
+  return polys.map(normalizePolygon);
+}
+function booleanUnion(a, b) {
+  const all = normalizeMulti(b ? [...a, ...b] : a);
+  if (!all.length) return [];
+  return unionD(all, FillRule.NonZero, PRECISION);
+}
+function booleanDifference(subject, clip) {
+  if (!subject.length) return [];
+  if (!clip.length) return normalizeMulti(subject);
+  return differenceD(normalizeMulti(subject), normalizeMulti(clip), FillRule.NonZero, PRECISION);
+}
+function booleanIntersect(subject, clip) {
+  if (!subject.length || !clip.length) return [];
+  return intersectD(normalizeMulti(subject), normalizeMulti(clip), FillRule.NonZero, PRECISION);
+}
+function booleanXor(subject, clip) {
+  return xorD(normalizeMulti(subject), normalizeMulti(clip), FillRule.NonZero, PRECISION);
+}
+function offsetPolygons(polys, delta, joinType = "round", miterLimit = 2) {
+  if (!polys.length) return [];
+  const jt = joinType === "miter" ? JoinType.Miter : joinType === "bevel" ? JoinType.Bevel : JoinType.Round;
+  return inflatePathsD(normalizeMulti(polys), delta, jt, EndType.Polygon, miterLimit, PRECISION, 0.25);
+}
+function extendTopOpening(poly, topY, extra) {
+  return poly.map((p) => Math.abs(p.y - topY) <= 0.5 ? { x: p.x, y: p.y - extra } : { ...p });
+}
+function buildBottomEtchBox(cavity, thickness, topY) {
+  const box = getPolygonsBBox([cavity]);
+  const bottomY = box.y + box.h;
+  const cutTop = Math.max(topY + 1, bottomY - thickness * 1.45);
+  return [
+    { x: box.x + thickness * 0.95, y: cutTop },
+    { x: box.x + box.w - thickness * 0.95, y: cutTop },
+    { x: box.x + box.w - thickness * 0.95, y: bottomY + 2 },
+    { x: box.x + thickness * 0.95, y: bottomY + 2 }
+  ];
+}
+function buildConformalFilm(cavity, thickness, options = {}) {
+  const valid = validatePolygon(cavity, options.targetId);
+  if (!valid.ok) return valid;
+  if (!Number.isFinite(thickness) || thickness < 0) {
+    return { ok: false, code: "INVALID_NUMERIC", targetId: options.targetId, reason: "\u819C\u539A\u5FC5\u9808\u70BA\u975E\u8CA0\u6709\u9650\u6578\u503C" };
+  }
+  if (thickness === 0) {
+    return {
+      ok: true,
+      data: { outerCavity: cavity, innerCavity: cavity, filmPolygons: [], remainingRegions: [] }
+    };
+  }
+  const bbox = getPolygonsBBox([cavity]);
+  const openTop = options.openTop !== false;
+  const working = openTop ? extendTopOpening(cavity, bbox.y, thickness * 2.2) : cavity;
+  const shrunk = offsetPolygons([working], -thickness, options.joinType ?? "round", options.miterLimit ?? 2);
+  const clipRect = [
+    { x: bbox.x - 10, y: bbox.y },
+    { x: bbox.x + bbox.w + 10, y: bbox.y },
+    { x: bbox.x + bbox.w + 10, y: bbox.y + bbox.h + 10 },
+    { x: bbox.x - 10, y: bbox.y + bbox.h + 10 }
+  ];
+  const innerList = openTop ? booleanIntersect(shrunk, [clipRect]) : shrunk;
+  const positiveInner = innerList.filter((p) => polygonArea(p) > 0.5);
+  if (positiveInner.length === 0) {
+    return {
+      ok: false,
+      code: "FILM_PINCH_OFF",
+      targetId: options.targetId,
+      maxValidThickness: Number(Math.max(0, bbox.w * 0.45).toFixed(2)),
+      reason: `\u819C\u539A ${thickness} \u8D85\u904E\u7A7A\u8154\u6700\u5C0F\u534A\u5BEC\uFF0C\u5C07\u5C0E\u81F4\u7A84\u9838\u5C01\u53E3\u6216\u8CA0\u5BEC\u5EA6`
+    };
+  }
+  if (positiveInner.length > 1) {
+    return {
+      ok: false,
+      code: "CAVITY_SPLIT",
+      targetId: options.targetId,
+      maxValidThickness: Number(Math.max(0, thickness * 0.8).toFixed(2)),
+      reason: `\u5167\u7E2E\u819C\u539A ${thickness} \u5C0E\u81F4\u5167\u90E8\u7A7A\u8154\u5206\u88C2\u70BA ${positiveInner.length} \u500B\u5B64\u7ACB\u5340\u57DF`
+    };
+  }
+  const innerCavity = positiveInner[0];
+  let filmPolygons = booleanDifference([cavity], [innerCavity]);
+  const remainingRegions = ["left", "right", "bottom"];
+  if (options.removeBottom) {
+    const etchBox = buildBottomEtchBox(cavity, thickness, bbox.y);
+    filmPolygons = booleanDifference(filmPolygons, [etchBox]);
+    remainingRegions.splice(remainingRegions.indexOf("bottom"), 1);
+  }
+  return {
+    ok: true,
+    data: { outerCavity: cavity, innerCavity, filmPolygons, remainingRegions }
+  };
+}
+
+// frontend/src/features/profile/geometry/primitives.ts
+function rectPolygon(x, y, w, h) {
+  return [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h }
+  ];
+}
+function sampleQuad(p0, p1, p2, steps) {
+  const pts = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    pts.push({
+      x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
+      y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y
+    });
+  }
+  return pts;
+}
+function buildTrenchPolygon(spec, arcSteps = 8) {
+  const { x, y, w, h, taper, radius, stepped } = spec;
+  if (![x, y, w, h, taper, radius].every(Number.isFinite) || w <= 0 || h <= 0) {
+    return { ok: false, code: "INVALID_NUMERIC", reason: "\u6E9D\u69FD\u5C3A\u5BF8\u5FC5\u9808\u70BA\u6B63\u6709\u9650\u6578\u503C" };
+  }
+  if (taper * 2 >= w - 1) {
+    return { ok: false, code: "NEGATIVE_WIDTH", reason: "\u659C\u58C1\u5167\u7E2E\u904E\u5927\u5C0E\u81F4\u6E9D\u69FD\u5E95\u90E8\u5BEC\u5EA6\u70BA\u8CA0" };
+  }
+  if (stepped && stepped.inset > 0 && stepped.depthRatio > 0.1 && stepped.depthRatio < 0.9) {
+    const stepY = y + h * stepped.depthRatio;
+    const xL1 = x + taper * stepped.depthRatio;
+    const xR1 = x + w - taper * stepped.depthRatio;
+    const xL2 = xL1 + stepped.inset;
+    const xR2 = xR1 - stepped.inset;
+    if (xR2 - xL2 <= 2) {
+      return { ok: false, code: "NEGATIVE_WIDTH", reason: "\u968E\u68AF\u5167\u7E2E\u5C0E\u81F4\u4E0B\u6BB5\u6E9D\u69FD\u5BEC\u5EA6\u4E0D\u8DB3" };
+    }
+    return {
+      ok: true,
+      data: [
+        { x, y },
+        { x: x + w, y },
+        { x: xR1, y: stepY },
+        { x: xR2, y: stepY },
+        { x: xR2, y: y + h },
+        { x: xL2, y: y + h },
+        { x: xL2, y: stepY },
+        { x: xL1, y: stepY }
+      ]
+    };
+  }
+  const xLTop = x;
+  const xRTop = x + w;
+  const xLBot = x + taper;
+  const xRBot = x + w - taper;
+  const yBot = y + h;
+  const botW = xRBot - xLBot;
+  const cr = Math.max(0, Math.min(radius, botW * 0.48, h * 0.45));
+  if (cr <= 0.5) {
+    return {
+      ok: true,
+      data: [
+        { x: xLTop, y },
+        { x: xRTop, y },
+        { x: xRBot, y: yBot },
+        { x: xLBot, y: yBot }
+      ]
+    };
+  }
+  const pts = [
+    { x: xLTop, y },
+    { x: xRTop, y },
+    { x: xRBot, y: yBot - cr },
+    ...sampleQuad({ x: xRBot, y: yBot - cr }, { x: xRBot, y: yBot }, { x: xRBot - cr, y: yBot }, arcSteps),
+    { x: xLBot + cr, y: yBot },
+    ...sampleQuad({ x: xLBot + cr, y: yBot }, { x: xLBot, y: yBot }, { x: xLBot, y: yBot - cr }, arcSteps)
+  ];
+  return { ok: true, data: pts };
+}
+function solveBranchGeometry(spec, dragTarget) {
+  if (![spec.originX, spec.originY, spec.angleDeg, spec.length, spec.entryW, spec.tipW].every(Number.isFinite)) {
+    return { ok: false, code: "INVALID_NUMERIC", reason: "Branch \u53C3\u6578\u5305\u542B\u975E\u6709\u9650\u6578\u503C" };
+  }
+  if (spec.entryW <= 0 || spec.tipW <= 0 || spec.length <= 0) {
+    return { ok: false, code: "NEGATIVE_WIDTH", reason: "Branch \u5BEC\u5EA6\u8207\u9577\u5EA6\u5FC5\u9808\u5927\u65BC 0" };
+  }
+  const rad = spec.angleDeg * Math.PI / 180;
+  if (!dragTarget) {
+    return {
+      ok: true,
+      data: {
+        angleDeg: spec.angleDeg,
+        length: spec.length,
+        tipX: spec.originX + Math.cos(rad) * spec.length,
+        tipY: spec.originY + Math.sin(rad) * spec.length
+      }
+    };
+  }
+  const dx = dragTarget.x - spec.originX;
+  const dy = dragTarget.y - spec.originY;
+  const mode = spec.lockMode;
+  if (mode === "free") {
+    const len = Math.max(8, Math.hypot(dx, dy));
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    return { ok: true, data: { angleDeg: ang, length: len, tipX: spec.originX + dx, tipY: spec.originY + dy } };
+  }
+  if (mode === "fixed_length") {
+    const angRad = Math.atan2(dy, dx);
+    const ang = angRad * 180 / Math.PI;
+    return {
+      ok: true,
+      data: {
+        angleDeg: ang,
+        length: spec.length,
+        tipX: spec.originX + Math.cos(angRad) * spec.length,
+        tipY: spec.originY + Math.sin(angRad) * spec.length
+      }
+    };
+  }
+  if (mode === "fixed_tip_depth") {
+    const targetDy = Math.sin(rad) * spec.length;
+    const newAngleRad2 = Math.atan2(dy, dx);
+    if (Math.abs(targetDy) > 1e-3 && Math.abs(Math.sin(newAngleRad2)) < 0.08) {
+      return {
+        ok: false,
+        code: "BRANCH_NO_SOLUTION",
+        reason: "\u56FA\u5B9A\u672B\u7AEF\u6DF1\u5EA6\u975E\u96F6\u6642\uFF0C\u7121\u6CD5\u5C07 Branch \u8ABF\u6574\u70BA\u63A5\u8FD1\u6C34\u5E73\u65B9\u5411\uFF08\u7121\u89E3\uFF09\uFF0C\u5DF2\u4FDD\u7559\u4E0A\u4E00\u6709\u6548\u503C"
+      };
+    }
+    const newLen2 = Math.abs(targetDy) < 1e-3 ? Math.max(8, Math.hypot(dx, dy)) : targetDy / Math.sin(newAngleRad2);
+    if (newLen2 <= 4 || newLen2 > 2e3) {
+      return {
+        ok: false,
+        code: "BRANCH_NO_SOLUTION",
+        reason: "\u56FA\u5B9A\u672B\u7AEF\u6DF1\u5EA6\u4E0B\u8A72\u89D2\u5EA6\u5C0E\u81F4\u5206\u652F\u9577\u5EA6\u8D85\u51FA\u6709\u6548\u7BC4\u570D\uFF0C\u5DF2\u4FDD\u7559\u4E0A\u4E00\u6709\u6548\u503C"
+      };
+    }
+    return {
+      ok: true,
+      data: {
+        angleDeg: newAngleRad2 * 180 / Math.PI,
+        length: newLen2,
+        tipX: spec.originX + Math.cos(newAngleRad2) * newLen2,
+        tipY: spec.originY + targetDy
+      }
+    };
+  }
+  const targetDx = Math.cos(rad) * spec.length;
+  const newAngleRad = Math.atan2(dy, dx);
+  if (Math.abs(targetDx) > 1e-3 && Math.abs(Math.cos(newAngleRad)) < 0.08) {
+    return {
+      ok: false,
+      code: "BRANCH_NO_SOLUTION",
+      reason: "\u56FA\u5B9A\u6C34\u5E73\u5EF6\u4F38\u975E\u96F6\u6642\uFF0C\u7121\u6CD5\u5C07 Branch \u8ABF\u6574\u70BA\u63A5\u8FD1\u5782\u76F4\u65B9\u5411\uFF08\u7121\u89E3\uFF09\uFF0C\u5DF2\u4FDD\u7559\u4E0A\u4E00\u6709\u6548\u503C"
+    };
+  }
+  const newLen = Math.abs(targetDx) < 1e-3 ? Math.max(8, Math.hypot(dx, dy)) : targetDx / Math.cos(newAngleRad);
+  if (newLen <= 4 || newLen > 2e3) {
+    return { ok: false, code: "BRANCH_NO_SOLUTION", reason: "\u56FA\u5B9A\u6C34\u5E73\u5EF6\u4F38\u4E0B\u8A72\u89D2\u5EA6\u8D85\u51FA\u6709\u6548\u7BC4\u570D" };
+  }
+  return {
+    ok: true,
+    data: {
+      angleDeg: newAngleRad * 180 / Math.PI,
+      length: newLen,
+      tipX: spec.originX + targetDx,
+      tipY: spec.originY + Math.sin(newAngleRad) * newLen
+    }
+  };
+}
+function buildBranchPolygon(spec) {
+  const solved = solveBranchGeometry(spec);
+  if (!solved.ok) return solved;
+  const rad = solved.data.angleDeg * Math.PI / 180;
+  const nx = -Math.sin(rad);
+  const ny = Math.cos(rad);
+  const { originX: ox, originY: oy, entryW, tipW } = spec;
+  const { tipX: tx, tipY: ty } = solved.data;
+  const p0 = { x: ox + nx * (entryW / 2), y: oy + ny * (entryW / 2) };
+  const p1 = { x: tx + nx * (tipW / 2), y: ty + ny * (tipW / 2) };
+  const p2 = { x: tx - nx * (tipW / 2), y: ty - ny * (tipW / 2) };
+  const p3 = { x: ox - nx * (entryW / 2), y: oy - ny * (entryW / 2) };
+  return { ok: true, data: [p0, p1, p2, p3] };
+}
+function sampleCubic(p0, p1, p2, p3, steps = 10) {
+  const pts = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    pts.push({
+      x: mt ** 3 * p0.x + 3 * mt ** 2 * t * p1.x + 3 * mt * t ** 2 * p2.x + t ** 3 * p3.x,
+      y: mt ** 3 * p0.y + 3 * mt ** 2 * t * p1.y + 3 * mt * t ** 2 * p2.y + t ** 3 * p3.y
+    });
+  }
+  return pts;
+}
+function discretizeBezierPath(anchors, closed, steps = 10) {
+  if (!anchors.length) return [];
+  const pts = [{ x: anchors[0].x, y: anchors[0].y }];
+  const count = closed ? anchors.length : anchors.length - 1;
+  for (let i = 0; i < count; i++) {
+    const a = anchors[i];
+    const b = anchors[(i + 1) % anchors.length];
+    if (a.outHandle || b.inHandle) {
+      const c1 = a.outHandle ?? { x: a.x, y: a.y };
+      const c2 = b.inHandle ?? { x: b.x, y: b.y };
+      pts.push(...sampleCubic(a, c1, c2, b, steps));
+    } else {
+      pts.push({ x: b.x, y: b.y });
+    }
+  }
+  return pts;
+}
+
+// frontend/src/features/profile/commands/operations.ts
+var seq = 1;
+function nextUid(prefix) {
+  return `${prefix}_${Date.now().toString(36).slice(-4)}_${seq++}`;
+}
+function deepClone(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+function getActiveArtboard(doc, artboardId) {
+  const id = artboardId ?? doc.activeArtboardId;
+  return doc.artboards.find((a) => a.id === id) ?? doc.artboards[0];
+}
+function getNodeBounds(n) {
+  if (n.type === "dimension" || n.type === "breakLine" || n.type === "sectionLine") {
+    return {
+      x: Math.min(n.x1, n.x2),
+      y: Math.min(n.y1, n.y2) - 8,
+      w: Math.max(10, Math.abs(n.x2 - n.x1)),
+      h: Math.max(16, Math.abs(n.y2 - n.y1) + 16)
+    };
+  }
+  if (n.type === "insetZoom") {
+    const x1 = Math.min(n.x, n.viewX);
+    const y1 = Math.min(n.y, n.viewY);
+    const x2 = Math.max(n.x + n.w, n.viewX + n.viewW);
+    const y2 = Math.max(n.y + n.h, n.viewY + n.viewH);
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  if (n.type === "callout") {
+    const x1 = Math.min(n.x, n.tx);
+    const y1 = Math.min(n.y, n.ty - 12);
+    const x2 = Math.max(n.x, n.tx + Math.max(82, n.text.length * 6.8 + 14));
+    const y2 = Math.max(n.y, n.ty + 12);
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  if (n.type === "branch") {
+    const poly = buildBranchPolygon(n);
+    if (poly.ok && poly.data.length) {
+      const xs = poly.data.map((p) => p.x);
+      const ys = poly.data.map((p) => p.y);
+      return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    }
+    return { x: n.originX - 20, y: n.originY - 20, w: 40, h: 40 };
+  }
+  if (n.type === "path") {
+    if (!n.anchors.length) return { x: 0, y: 0, w: 0, h: 0 };
+    const xs = n.anchors.map((a) => a.x);
+    const ys = n.anchors.map((a) => a.y);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(4, Math.max(...xs) - Math.min(...xs)), h: Math.max(4, Math.max(...ys) - Math.min(...ys)) };
+  }
+  if (n.type === "group") return { x: 0, y: 0, w: 0, h: 0 };
+  return { x: n.x, y: n.y, w: n.w, h: n.h };
+}
+function validateNodeGeometry(node) {
+  if (node.type === "trench") {
+    const poly = buildTrenchPolygon(node);
+    if (!poly.ok) return { ok: false, code: poly.code, reason: poly.reason, targetId: node.id };
+    if (node.oxideThick > 0) {
+      const film = buildConformalFilm(poly.data, node.oxideThick, {
+        openTop: true,
+        removeBottom: node.bottomEtch,
+        targetId: node.id
+      });
+      if (!film.ok) {
+        return {
+          ok: false,
+          code: film.code,
+          reason: film.reason,
+          targetId: node.id,
+          maxValidThickness: film.maxValidThickness
+        };
+      }
+    }
+  }
+  if (node.type === "branch") {
+    const poly = buildBranchPolygon(node);
+    if (!poly.ok) return { ok: false, code: poly.code, reason: poly.reason, targetId: node.id };
+  }
+  return { ok: true };
+}
+function shiftNode(node, dx, dy) {
+  const c = deepClone(node);
+  if (c.type === "dimension" || c.type === "breakLine" || c.type === "sectionLine") {
+    c.x1 += dx;
+    c.x2 += dx;
+    c.y1 += dy;
+    c.y2 += dy;
+  } else if (c.type === "insetZoom") {
+    c.x += dx;
+    c.y += dy;
+    c.viewX += dx;
+    c.viewY += dy;
+  } else if (c.type === "callout") {
+    c.x += dx;
+    c.tx += dx;
+    c.y += dy;
+    c.ty += dy;
+  } else if (c.type === "branch") {
+    c.originX += dx;
+    c.originY += dy;
+  } else if (c.type === "path") {
+    c.anchors = c.anchors.map((a) => ({
+      ...a,
+      x: a.x + dx,
+      y: a.y + dy,
+      inHandle: a.inHandle ? { x: a.inHandle.x + dx, y: a.inHandle.y + dy } : a.inHandle,
+      outHandle: a.outHandle ? { x: a.outHandle.x + dx, y: a.outHandle.y + dy } : a.outHandle
+    }));
+  } else if (c.type !== "group") {
+    c.x += dx;
+    c.y += dy;
+  }
+  return c;
+}
+function mirrorNodeX(node, axisX) {
+  const c = deepClone(node);
+  const mx = (v) => 2 * axisX - v;
+  if (c.type === "dimension" || c.type === "breakLine" || c.type === "sectionLine") {
+    c.x1 = mx(c.x1);
+    c.x2 = mx(c.x2);
+  } else if (c.type === "insetZoom") {
+    c.x = mx(c.x + c.w);
+    c.viewX = mx(c.viewX + c.viewW);
+  } else if (c.type === "callout") {
+    c.x = mx(c.x);
+    c.tx = mx(c.tx);
+  } else if (c.type === "branch") {
+    c.originX = mx(c.originX);
+    c.angleDeg = 180 - c.angleDeg;
+  } else if (c.type === "path") {
+    c.anchors = c.anchors.map((a) => ({
+      ...a,
+      x: mx(a.x),
+      inHandle: a.inHandle ? { x: mx(a.inHandle.x), y: a.inHandle.y } : a.inHandle,
+      outHandle: a.outHandle ? { x: mx(a.outHandle.x), y: a.outHandle.y } : a.outHandle
+    }));
+  } else if (c.type !== "group") {
+    c.x = mx(c.x + c.w);
+  }
+  return c;
+}
+function convertNodeToPath(node) {
+  let pts = [];
+  let mat = "n_drift";
+  if (node.type === "trench") {
+    const res = buildTrenchPolygon(node, 4);
+    if (!res.ok) return null;
+    pts = res.data;
+    mat = node.oxideThick > 0 ? node.oxideMat : node.fillMat;
+  } else if (node.type === "branch") {
+    const res = buildBranchPolygon(node);
+    if (!res.ok) return null;
+    pts = res.data;
+    mat = node.fillMat;
+  } else if (node.type === "layer" || node.type === "implant") {
+    pts = rectPolygon(node.x, node.y, node.w, node.h);
+    mat = node.mat;
+  } else {
+    return null;
+  }
+  return {
+    id: node.id,
+    type: "path",
+    name: `${node.name} (Path)`,
+    parentId: node.parentId,
+    visible: node.visible,
+    locked: node.locked,
+    roleTag: node.roleTag,
+    provenance: { source: "user_specified", note: `\u7531 ${node.type} \u8F49\u70BA\u81EA\u7531\u8DEF\u5F91` },
+    anchors: pts.map((p) => ({ x: p.x, y: p.y })),
+    closed: true,
+    mat,
+    convertedFrom: { type: node.type, params: deepClone(node) }
+  };
+}
+function nodeToPolygon(node) {
+  if (node.type === "layer" || node.type === "implant") return rectPolygon(node.x, node.y, node.w, node.h);
+  if (node.type === "trench") {
+    const r = buildTrenchPolygon(node, 6);
+    return r.ok ? r.data : null;
+  }
+  if (node.type === "branch") {
+    const r = buildBranchPolygon(node);
+    return r.ok ? r.data : null;
+  }
+  if (node.type === "path" && node.closed && node.anchors.length >= 3) {
+    return discretizeBezierPath(node.anchors, true, 8);
+  }
+  return null;
+}
+function getNodeMaterial(node) {
+  if ("mat" in node) return node.mat;
+  if ("fillMat" in node) return node.fillMat;
+  return "oxide";
+}
+function applyBooleanOp(doc, ids, op, provenance) {
+  const ab = getActiveArtboard(doc);
+  const nodes = ids.map((id) => doc.nodes[id]).filter((n) => Boolean(n && !n.locked));
+  if (nodes.length < 2) {
+    return { ok: false, code: "INVALID_COMMAND", reason: "Pathfinder \u5E03\u6797\u904B\u7B97\u81F3\u5C11\u9700\u8981\u9078\u53D6 2 \u500B\u672A\u9396\u5B9A\u5F62\u72C0" };
+  }
+  const polys = [];
+  for (const n of nodes) {
+    const p = nodeToPolygon(n);
+    if (!p) return { ok: false, code: "INVALID_COMMAND", reason: `\u7BC0\u9EDE\u300C${n.name}\u300D\u7121\u6CD5\u8F49\u70BA\u5C01\u9589\u591A\u908A\u5F62\u9032\u884C\u5E03\u6797\u904B\u7B97` };
+    polys.push(p);
+  }
+  let result = [];
+  if (op === "union") result = booleanUnion(polys);
+  else if (op === "subtract") result = booleanDifference([polys[0]], polys.slice(1));
+  else if (op === "intersect") {
+    result = [polys[0]];
+    for (let i = 1; i < polys.length; i++) result = booleanIntersect(result, [polys[i]]);
+  } else {
+    result = [polys[0]];
+    for (let i = 1; i < polys.length; i++) result = booleanXor(result, [polys[i]]);
+  }
+  if (!result.length) return { ok: false, code: "EMPTY_GEOMETRY", reason: "\u5E03\u6797\u904B\u7B97\u7D50\u679C\u70BA\u7A7A\u96C6\u5408\uFF0C\u5DF2\u4FDD\u7559\u539F\u672C\u5716\u5F62" };
+  const baseMat = getNodeMaterial(nodes[0]);
+  const opLabel = { union: "Union", subtract: "Subtract", intersect: "Intersect", exclude: "Exclude" };
+  const createdIds = [];
+  for (let i = 0; i < result.length; i++) {
+    const pid = nextUid("bool");
+    doc.nodes[pid] = {
+      id: pid,
+      type: "path",
+      name: `${nodes[0].name} [${opLabel[op]}${result.length > 1 ? ` #${i + 1}` : ""}]`,
+      anchors: result[i].map((pt) => ({ x: Number(pt.x.toFixed(2)), y: Number(pt.y.toFixed(2)) })),
+      closed: true,
+      mat: baseMat,
+      visible: true,
+      locked: false,
+      roleTag: opLabel[op],
+      provenance: { source: provenance, note: `Pathfinder ${opLabel[op]} (${nodes.length} shapes)` }
+    };
+    ab.nodeIds.push(pid);
+    createdIds.push(pid);
+  }
+  for (const n of nodes) {
+    if (n.parentId && doc.nodes[n.parentId]?.type === "group") {
+      const g = doc.nodes[n.parentId];
+      g.childIds = g.childIds.filter((c) => c !== n.id);
+    }
+    delete doc.nodes[n.id];
+    ab.nodeIds = ab.nodeIds.filter((x) => x !== n.id);
+  }
+  return { ok: true, createdIds, affectedIds: ids };
+}
+function applyZOrder(ab, ids, direction) {
+  const idSet = new Set(ids);
+  const arr = [...ab.nodeIds];
+  if (direction === "top") {
+    ab.nodeIds = [...arr.filter((x) => !idSet.has(x)), ...arr.filter((x) => idSet.has(x))];
+  } else if (direction === "bottom") {
+    ab.nodeIds = [...arr.filter((x) => idSet.has(x)), ...arr.filter((x) => !idSet.has(x))];
+  } else if (direction === "up") {
+    for (let i = arr.length - 2; i >= 0; i--) {
+      if (idSet.has(arr[i]) && !idSet.has(arr[i + 1])) [arr[i], arr[i + 1]] = [arr[i + 1], arr[i]];
+    }
+    ab.nodeIds = arr;
+  } else {
+    for (let i = 1; i < arr.length; i++) {
+      if (idSet.has(arr[i]) && !idSet.has(arr[i - 1])) [arr[i], arr[i - 1]] = [arr[i - 1], arr[i]];
+    }
+    ab.nodeIds = arr;
+  }
+  return { ok: true, affectedIds: ids };
+}
+function applyAlignment(doc, ids, mode) {
+  const nodes = ids.map((id) => doc.nodes[id]).filter((n) => Boolean(n && !n.locked && n.type !== "group"));
+  if (nodes.length < 2) return { ok: true, affectedIds: [] };
+  const boxes = nodes.map((n) => ({ n, b: getNodeBounds(n) }));
+  if (mode === "left") {
+    const minX = Math.min(...boxes.map((x) => x.b.x));
+    boxes.forEach(({ n, b }) => {
+      doc.nodes[n.id] = shiftNode(n, minX - b.x, 0);
+    });
+  } else if (mode === "centerX") {
+    const avg = boxes.reduce((s, x) => s + x.b.x + x.b.w / 2, 0) / boxes.length;
+    boxes.forEach(({ n, b }) => {
+      doc.nodes[n.id] = shiftNode(n, Math.round(avg - (b.x + b.w / 2)), 0);
+    });
+  } else if (mode === "top") {
+    const minY = Math.min(...boxes.map((x) => x.b.y));
+    boxes.forEach(({ n, b }) => {
+      doc.nodes[n.id] = shiftNode(n, 0, minY - b.y);
+    });
+  } else if (mode === "distributeH" && boxes.length >= 3) {
+    const sorted = [...boxes].sort((a, b) => a.b.x - b.b.x);
+    const first = sorted[0].b.x;
+    const step = (sorted[sorted.length - 1].b.x - first) / (sorted.length - 1);
+    sorted.forEach(({ n, b }, i) => {
+      doc.nodes[n.id] = shiftNode(n, Math.round(first + i * step - b.x), 0);
+    });
+  }
+  return { ok: true, affectedIds: nodes.map((n) => n.id) };
+}
+function applyAutoTidy(doc, artboardId) {
+  const ab = getActiveArtboard(doc, artboardId);
+  const callouts = ab.nodeIds.map((id) => doc.nodes[id]).filter((n) => Boolean(n && n.type === "callout" && n.visible && !n.locked)).sort((a, b) => a.ty - b.ty);
+  const affected = [];
+  for (let i = 0; i < callouts.length; i++) {
+    const c = callouts[i];
+    const nextTx = Math.round(c.tx / 2) * 2;
+    let nextTy = Math.round(c.ty / 2) * 2;
+    if (i > 0 && Math.abs(nextTx - callouts[i - 1].tx) < 110 && nextTy - callouts[i - 1].ty < 28) {
+      nextTy = callouts[i - 1].ty + 28;
+    }
+    const clampedTx = Math.min(nextTx, Math.max(80, ab.width - 210));
+    const clampedTy = Math.max(36, Math.min(ab.height - 24, nextTy));
+    if (clampedTx !== c.tx || clampedTy !== c.ty) {
+      c.tx = clampedTx;
+      c.ty = clampedTy;
+      affected.push(c.id);
+    }
+  }
+  for (const id of ab.nodeIds) {
+    const n = doc.nodes[id];
+    if (n && !n.locked && n.type === "dimension") {
+      n.x1 = Math.round(n.x1);
+      n.y1 = Math.round(n.y1);
+      n.x2 = Math.round(n.x2);
+      n.y2 = Math.round(n.y2);
+      affected.push(n.id);
+    }
+  }
+  return { ok: true, affectedIds: affected };
+}
+function isDescendantOf(doc, candidateId, ancestorId) {
+  let cur = doc.nodes[candidateId]?.parentId;
+  const seen = /* @__PURE__ */ new Set();
+  while (cur) {
+    if (cur === ancestorId || seen.has(cur)) return true;
+    seen.add(cur);
+    cur = doc.nodes[cur]?.parentId;
+  }
+  return false;
+}
+
+// frontend/src/features/profile/commands/cloneHelper.ts
+function expandWithGroupDescendants(doc, ids) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  const visit = (id) => {
+    if (seen.has(id)) return;
+    const node = doc.nodes[id];
+    if (!node) return;
+    seen.add(id);
+    result.push(node);
+    if (node.type === "group") {
+      for (const cid of node.childIds) visit(cid);
+    }
+  };
+  for (const id of ids) visit(id);
+  return result;
+}
+function cloneSubgraph(sourceNodes, sourceBindings, transform = (n) => deepClone(n), overrideProvenance) {
+  const idMap = /* @__PURE__ */ new Map();
+  for (const orig of sourceNodes) {
+    idMap.set(orig.id, nextUid(orig.type.slice(0, 2)));
+  }
+  const nodes = [];
+  for (const orig of sourceNodes) {
+    const copy = transform(orig);
+    copy.id = idMap.get(orig.id);
+    copy.parentId = orig.parentId && idMap.has(orig.parentId) ? idMap.get(orig.parentId) : null;
+    if (copy.type === "group") {
+      copy.childIds = copy.childIds.map((cid) => idMap.get(cid)).filter((cid) => Boolean(cid));
+    }
+    if (copy.type === "branch") {
+      copy.attachTrenchId = copy.attachTrenchId && idMap.has(copy.attachTrenchId) ? idMap.get(copy.attachTrenchId) : null;
+    }
+    if (copy.type === "callout") {
+      copy.targetNodeId = copy.targetNodeId && idMap.has(copy.targetNodeId) ? idMap.get(copy.targetNodeId) : void 0;
+    }
+    if (overrideProvenance) {
+      copy.provenance = { ...overrideProvenance };
+    }
+    nodes.push(copy);
+  }
+  const bindings = [];
+  for (const b of sourceBindings) {
+    const newSrc = idMap.get(b.sourceId);
+    const newTgt = idMap.get(b.targetId);
+    if (newSrc && newTgt) {
+      bindings.push({
+        ...deepClone(b),
+        id: nextUid("bind"),
+        sourceId: newSrc,
+        targetId: newTgt
+      });
+    }
+  }
+  return { nodes, bindings, idMap };
+}
+function extractInternalBindings(bindings, nodeIds) {
+  return bindings.filter((b) => nodeIds.has(b.sourceId) && nodeIds.has(b.targetId)).map((b) => deepClone(b));
+}
+
+// frontend/src/features/profile/commands/provenanceGuard.ts
+var PROTECTED_SOURCES = /* @__PURE__ */ new Set([
+  "user_specified",
+  "enterprise_spec",
+  "approved"
+]);
+function isNodeProtected(node) {
+  if (!node) return false;
+  if (node.provenance?.lockedByUser) return true;
+  const src = node.provenance?.source;
+  return Boolean(src && PROTECTED_SOURCES.has(src));
+}
+function protectErr(targetId, reason) {
+  return { ok: false, code: "PROVENANCE_PROTECTED", targetId, reason };
+}
+function checkIdsProtected(doc, ids, action) {
+  for (const id of ids) {
+    const node = doc.nodes[id];
+    if (!node) continue;
+    if (isNodeProtected(node)) {
+      return protectErr(id, `AI \u4E0D\u53EF${action}\u53D7\u4FDD\u8B77\u7684\u7BC0\u9EDE\u300C${node.name}\u300D(${node.provenance?.source ?? "locked"})`);
+    }
+    if (node.type === "group") {
+      const childErr = checkIdsProtected(doc, node.childIds, action);
+      if (childErr) return childErr;
+    }
+  }
+  return null;
+}
+function checkAiCommandGuard(doc, cmd, provenance) {
+  if (provenance !== "ai_candidate") return null;
+  if (cmd.type === "node.add") {
+    const claimed = cmd.node.provenance?.source;
+    if (claimed && claimed !== "ai_candidate") {
+      return protectErr(cmd.node.id, `AI \u4E0D\u53EF\u507D\u9020\u4F86\u6E90\u6A19\u8A18 (${claimed})\uFF0C\u50C5\u80FD\u5EFA\u7ACB ai_candidate`);
+    }
+    return null;
+  }
+  if (cmd.type === "node.update") {
+    const claimed = cmd.patch.provenance?.source;
+    if (claimed && claimed !== "ai_candidate") {
+      return protectErr(cmd.id, `AI \u4E0D\u53EF\u5C07\u7BC0\u9EDE\u4F86\u6E90\u4FEE\u6539\u70BA ${claimed}`);
+    }
+    return checkIdsProtected(doc, [cmd.id], "\u4FEE\u6539");
+  }
+  if (cmd.type === "node.delete") {
+    return checkIdsProtected(doc, cmd.ids, "\u522A\u9664");
+  }
+  if (cmd.type === "doc.delete_artboard") {
+    const ab = doc.artboards.find((a) => a.id === cmd.artboardId);
+    if (ab) return checkIdsProtected(doc, ab.nodeIds, "\u900F\u904E\u522A\u9664\u756B\u677F\u9593\u63A5\u79FB\u9664");
+    return null;
+  }
+  if (cmd.type === "node.boolean") {
+    return checkIdsProtected(doc, cmd.ids, "\u900F\u904E\u5E03\u6797\u904B\u7B97\u66FF\u63DB");
+  }
+  if (cmd.type === "node.convert_to_path") {
+    return checkIdsProtected(doc, [cmd.id], "\u8F49\u70BA\u81EA\u7531\u8DEF\u5F91\u4E26\u8986\u5BEB");
+  }
+  if (cmd.type === "trench.remove_film_region") {
+    return checkIdsProtected(doc, [cmd.id], "\u4FEE\u6539\u819C\u5C64\u5340\u57DF");
+  }
+  if (cmd.type === "node.align") {
+    return checkIdsProtected(doc, cmd.ids, "\u79FB\u52D5\u5C0D\u9F4A");
+  }
+  if (cmd.type === "node.set_parent" || cmd.type === "node.reorder") {
+    return checkIdsProtected(doc, [cmd.id], "\u8B8A\u66F4\u5C64\u7D1A\u6216\u9806\u5E8F");
+  }
+  if (cmd.type === "node.z_order") {
+    return checkIdsProtected(doc, cmd.ids, "\u8B8A\u66F4\u5716\u5C64\u9806\u5E8F");
+  }
+  if (cmd.type === "node.ungroup") {
+    return checkIdsProtected(doc, [cmd.groupId], "\u89E3\u6563\u7FA4\u7D44");
+  }
+  if (cmd.type === "doc.auto_tidy") {
+    const ab = doc.artboards.find((a) => a.id === (cmd.artboardId ?? doc.activeArtboardId));
+    if (ab) {
+      const calloutIds = ab.nodeIds.filter((id) => {
+        const t = doc.nodes[id]?.type;
+        return t === "callout" || t === "dimension";
+      });
+      return checkIdsProtected(doc, calloutIds, "\u81EA\u52D5\u6574\u7406\u79FB\u52D5");
+    }
+  }
+  return null;
+}
+
+// frontend/src/features/profile/commands/bus.ts
+function applySingleCommand(doc, cmd, provenance) {
+  const guardErr = checkAiCommandGuard(doc, cmd, provenance);
+  if (guardErr) return guardErr;
+  const ab = getActiveArtboard(doc);
+  if (cmd.type === "doc.rename") {
+    doc.name = cmd.name.trim() || doc.name;
+    return { ok: true };
+  }
+  if (cmd.type === "doc.set_scale_mode") {
+    getActiveArtboard(doc, cmd.artboardId).scaleMode = cmd.scaleMode;
+    return { ok: true };
+  }
+  if (cmd.type === "style.set_publication") {
+    doc.pubStyle = cmd.preset;
+    return { ok: true };
+  }
+  if (cmd.type === "doc.create_artboard") {
+    const src = cmd.copyFromId ? doc.artboards.find((a) => a.id === cmd.copyFromId) : null;
+    if (cmd.copyFromId && !src) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u8981\u8907\u88FD\u7684\u4F86\u6E90\u756B\u677F" };
+    const newAbId = nextUid("ab");
+    const newIds = [];
+    if (src) {
+      const srcNodes = src.nodeIds.map((nid) => doc.nodes[nid]).filter((n) => Boolean(n));
+      const cloned = cloneSubgraph(srcNodes, doc.bindings);
+      for (const copy of cloned.nodes) {
+        doc.nodes[copy.id] = copy;
+        newIds.push(copy.id);
+      }
+      doc.bindings.push(...cloned.bindings);
+    }
+    doc.artboards.push({
+      id: newAbId,
+      name: cmd.name,
+      subtitle: src?.subtitle ?? "",
+      width: src?.width ?? 840,
+      height: src?.height ?? 520,
+      scaleMode: cmd.scaleMode ?? src?.scaleMode ?? "schematic",
+      calibration: src?.calibration ? deepClone(src.calibration) : void 0,
+      referenceImage: src?.referenceImage ? deepClone(src.referenceImage) : void 0,
+      nodeIds: newIds
+    });
+    doc.activeArtboardId = newAbId;
+    return { ok: true, createdIds: [newAbId] };
+  }
+  if (cmd.type === "doc.rename_artboard") {
+    const target = doc.artboards.find((a) => a.id === cmd.artboardId);
+    if (!target) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u756B\u677F" };
+    if (cmd.name.trim()) target.name = cmd.name.trim();
+    if (cmd.subtitle !== void 0) target.subtitle = cmd.subtitle;
+    return { ok: true, affectedIds: [target.id] };
+  }
+  if (cmd.type === "doc.delete_artboard") {
+    if (doc.artboards.length <= 1) return { ok: false, code: "INVALID_COMMAND", reason: "\u81F3\u5C11\u9700\u4FDD\u7559\u4E00\u500B\u756B\u677F\uFF0C\u7121\u6CD5\u522A\u9664\u6700\u5F8C\u756B\u677F" };
+    const idx = doc.artboards.findIndex((a) => a.id === cmd.artboardId);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u756B\u677F" };
+    const removed = doc.artboards[idx];
+    const removedSet = new Set(removed.nodeIds);
+    for (const nid of removed.nodeIds) delete doc.nodes[nid];
+    doc.bindings = doc.bindings.filter((b) => !removedSet.has(b.sourceId) && !removedSet.has(b.targetId));
+    doc.artboards.splice(idx, 1);
+    if (doc.activeArtboardId === removed.id) doc.activeArtboardId = doc.artboards[Math.max(0, idx - 1)].id;
+    return { ok: true, affectedIds: [removed.id] };
+  }
+  if (cmd.type === "doc.auto_tidy") return applyAutoTidy(doc, cmd.artboardId);
+  if (cmd.type === "artboard.set_reference") {
+    const target = getActiveArtboard(doc, cmd.artboardId);
+    target.referenceImage = cmd.reference ? deepClone(cmd.reference) : null;
+    return { ok: true, affectedIds: [target.id] };
+  }
+  if (cmd.type === "artboard.update_reference") {
+    const target = getActiveArtboard(doc, cmd.artboardId);
+    if (!target.referenceImage) return { ok: false, code: "NOT_FOUND", reason: "\u76EE\u524D\u756B\u677F\u6C92\u6709\u53C3\u8003\u5E95\u5716" };
+    target.referenceImage = { ...target.referenceImage, ...cmd.patch };
+    return { ok: true, affectedIds: [target.id] };
+  }
+  if (cmd.type === "artboard.calibrate_scale") {
+    const target = getActiveArtboard(doc, cmd.artboardId);
+    if (!Number.isFinite(cmd.pxPerUm) || cmd.pxPerUm <= 0) {
+      return { ok: false, code: "INVALID_NUMERIC", reason: "\u6821\u6B63\u6BD4\u4F8B\u5FC5\u9808\u70BA\u6B63\u6709\u9650\u6578\u503C" };
+    }
+    target.calibration = { pxPerUm: Number(cmd.pxPerUm.toFixed(4)), unit: cmd.unit };
+    target.scaleMode = cmd.scaleMode;
+    return { ok: true, affectedIds: [target.id] };
+  }
+  if (cmd.type === "node.add") {
+    if (cmd.artboardId && !doc.artboards.some((a) => a.id === cmd.artboardId)) {
+      return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u6307\u5B9A\u756B\u677F ${cmd.artboardId}`, targetId: cmd.artboardId };
+    }
+    if (!cmd.node.id || doc.nodes[cmd.node.id]) {
+      return { ok: false, code: "DUPLICATE_ID", reason: `\u7BC0\u9EDE ID\u300C${cmd.node.id}\u300D\u7121\u6548\u6216\u5DF2\u5B58\u5728`, targetId: cmd.node.id };
+    }
+    const resolvedProv = provenance === "ai_candidate" ? { source: "ai_candidate", note: cmd.node.provenance?.note, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } : cmd.node.provenance ?? { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    const node = {
+      ...deepClone(cmd.node),
+      provenance: resolvedProv
+    };
+    const check = validateNodeGeometry(node);
+    if (!check.ok) return check;
+    doc.nodes[node.id] = node;
+    getActiveArtboard(doc, cmd.artboardId).nodeIds.push(node.id);
+    return { ok: true, createdIds: [node.id] };
+  }
+  if (cmd.type === "node.update") {
+    const cur = doc.nodes[cmd.id];
+    if (!cur) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7BC0\u9EDE ${cmd.id}`, targetId: cmd.id };
+    if (cur.locked && cmd.patch.locked === void 0) {
+      return { ok: false, code: "LOCKED", reason: `\u7BC0\u9EDE\u300C${cur.name}\u300D\u5DF2\u9396\u5B9A`, targetId: cmd.id };
+    }
+    const next = { ...cur, ...cmd.patch };
+    if (provenance === "ai_candidate") {
+      next.provenance = { source: "ai_candidate", note: cmd.patch.provenance?.note ?? cur.provenance?.note, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    }
+    const check = validateNodeGeometry(next);
+    if (!check.ok) return check;
+    doc.nodes[cmd.id] = next;
+    return { ok: true, affectedIds: [cmd.id] };
+  }
+  if (cmd.type === "node.delete") {
+    const deleted = [];
+    for (const id of cmd.ids) {
+      const n = doc.nodes[id];
+      if (!n) continue;
+      if (n.locked) {
+        if (provenance === "ai_candidate") return { ok: false, code: "LOCKED", reason: `\u7BC0\u9EDE\u300C${n.name}\u300D\u5DF2\u9396\u5B9A`, targetId: id };
+        continue;
+      }
+      if (n.type === "group") n.childIds.forEach((cid) => {
+        if (doc.nodes[cid]) doc.nodes[cid].parentId = null;
+      });
+      if (n.parentId && doc.nodes[n.parentId]?.type === "group") {
+        const p = doc.nodes[n.parentId];
+        p.childIds = p.childIds.filter((c) => c !== id);
+      }
+      delete doc.nodes[id];
+      for (const board of doc.artboards) board.nodeIds = board.nodeIds.filter((x) => x !== id);
+      deleted.push(id);
+    }
+    if (deleted.length) {
+      const delSet = new Set(deleted);
+      doc.bindings = doc.bindings.filter((b) => !delSet.has(b.sourceId) && !delSet.has(b.targetId));
+    }
+    return { ok: true, affectedIds: deleted };
+  }
+  if (cmd.type === "node.duplicate") {
+    const dx = cmd.offsetX ?? 24;
+    const dy = cmd.offsetY ?? 18;
+    const sourceNodes = expandWithGroupDescendants(doc, cmd.ids);
+    const cloned = cloneSubgraph(sourceNodes, doc.bindings, (orig) => {
+      const copy = shiftNode(orig, dx, dy);
+      copy.name = `${orig.name} \u8907\u88FD`;
+      return copy;
+    });
+    const created = [];
+    for (const copy of cloned.nodes) {
+      doc.nodes[copy.id] = copy;
+      ab.nodeIds.push(copy.id);
+      created.push(copy.id);
+    }
+    doc.bindings.push(...cloned.bindings);
+    return { ok: true, createdIds: created };
+  }
+  if (cmd.type === "node.array_horizontal") {
+    const count = Math.max(1, Math.min(20, Math.round(cmd.count)));
+    const sourceNodes = expandWithGroupDescendants(doc, cmd.ids);
+    const created = [];
+    for (let i = 1; i <= count; i++) {
+      const cloned = cloneSubgraph(sourceNodes, doc.bindings, (orig) => {
+        const copy = shiftNode(orig, cmd.pitch * i, 0);
+        copy.roleTag = `Array #${i + 1}`;
+        return copy;
+      });
+      for (const copy of cloned.nodes) {
+        doc.nodes[copy.id] = copy;
+        ab.nodeIds.push(copy.id);
+        created.push(copy.id);
+      }
+      doc.bindings.push(...cloned.bindings);
+    }
+    return { ok: true, createdIds: created };
+  }
+  if (cmd.type === "node.mirror_horizontal") {
+    const axis = cmd.axisX ?? ab.width / 2;
+    const sourceNodes = expandWithGroupDescendants(doc, cmd.ids);
+    const cloned = cloneSubgraph(sourceNodes, doc.bindings, (orig) => {
+      const mirrored = mirrorNodeX(orig, axis);
+      mirrored.roleTag = "Mirrored";
+      return mirrored;
+    });
+    const created = [];
+    for (const copy of cloned.nodes) {
+      doc.nodes[copy.id] = copy;
+      ab.nodeIds.push(copy.id);
+      created.push(copy.id);
+    }
+    doc.bindings.push(...cloned.bindings);
+    return { ok: true, createdIds: created };
+  }
+  if (cmd.type === "node.group") {
+    const validIds = cmd.ids.filter((id) => Boolean(doc.nodes[id]));
+    if (validIds.length < 2) return { ok: false, code: "INVALID_COMMAND", reason: "\u5EFA\u7ACB\u7FA4\u7D44\u81F3\u5C11\u9700\u8981\u9078\u53D6 2 \u500B\u7269\u4EF6" };
+    const gid = nextUid("grp");
+    doc.nodes[gid] = {
+      id: gid,
+      type: "group",
+      name: cmd.name ?? `\u5143\u4EF6\u7FA4\u7D44 (${validIds.length})`,
+      childIds: validIds,
+      visible: true,
+      locked: false,
+      provenance: { source: provenance }
+    };
+    validIds.forEach((cid) => {
+      doc.nodes[cid].parentId = gid;
+    });
+    ab.nodeIds.push(gid);
+    return { ok: true, createdIds: [gid] };
+  }
+  if (cmd.type === "node.create_group") {
+    const gid = nextUid("grp");
+    doc.nodes[gid] = {
+      id: gid,
+      type: "group",
+      name: cmd.name ?? "\u7A7A\u767D\u7FA4\u7D44\u8CC7\u6599\u593E",
+      childIds: [],
+      collapsed: false,
+      visible: true,
+      locked: false,
+      provenance: { source: provenance }
+    };
+    getActiveArtboard(doc, cmd.artboardId).nodeIds.push(gid);
+    return { ok: true, createdIds: [gid] };
+  }
+  if (cmd.type === "node.ungroup") {
+    const grp = doc.nodes[cmd.groupId];
+    if (!grp || grp.type !== "group") return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7FA4\u7D44" };
+    grp.childIds.forEach((cid) => {
+      if (doc.nodes[cid]) doc.nodes[cid].parentId = null;
+    });
+    delete doc.nodes[cmd.groupId];
+    ab.nodeIds = ab.nodeIds.filter((x) => x !== cmd.groupId);
+    return { ok: true, affectedIds: grp.childIds };
+  }
+  if (cmd.type === "node.set_parent") {
+    const node = doc.nodes[cmd.id];
+    if (!node) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7BC0\u9EDE" };
+    if (cmd.parentId === cmd.id) return { ok: false, code: "INVALID_COMMAND", reason: "\u7BC0\u9EDE\u4E0D\u53EF\u5C07\u81EA\u5DF1\u8A2D\u70BA\u7FA4\u7D44\u7236\u5C64" };
+    if (cmd.parentId) {
+      const targetGrp = doc.nodes[cmd.parentId];
+      if (!targetGrp || targetGrp.type !== "group") return { ok: false, code: "INVALID_COMMAND", reason: "\u76EE\u6A19\u7236\u5C64\u5FC5\u9808\u70BA\u7FA4\u7D44\u8CC7\u6599\u593E" };
+      if (isDescendantOf(doc, cmd.parentId, cmd.id)) return { ok: false, code: "INVALID_COMMAND", reason: "\u5075\u6E2C\u5230\u5FAA\u74B0\u7FA4\u7D44\u5D4C\u5957\uFF0C\u5DF2\u6514\u622A" };
+    }
+    if (node.parentId && doc.nodes[node.parentId]?.type === "group") {
+      const oldG = doc.nodes[node.parentId];
+      oldG.childIds = oldG.childIds.filter((c) => c !== cmd.id);
+    }
+    node.parentId = cmd.parentId;
+    if (cmd.parentId) {
+      const newG = doc.nodes[cmd.parentId];
+      if (!newG.childIds.includes(cmd.id)) newG.childIds.push(cmd.id);
+    }
+    return { ok: true, affectedIds: [cmd.id] };
+  }
+  if (cmd.type === "node.reorder") {
+    const targetAb = getActiveArtboard(doc, cmd.artboardId);
+    const curIdx = targetAb.nodeIds.indexOf(cmd.id);
+    if (curIdx < 0) return { ok: false, code: "NOT_FOUND", reason: "\u756B\u677F\u4E2D\u627E\u4E0D\u5230\u6307\u5B9A\u7BC0\u9EDE" };
+    const clamped = Math.max(0, Math.min(targetAb.nodeIds.length - 1, cmd.targetIndex));
+    targetAb.nodeIds.splice(curIdx, 1);
+    targetAb.nodeIds.splice(clamped, 0, cmd.id);
+    return { ok: true, affectedIds: [cmd.id] };
+  }
+  if (cmd.type === "node.z_order") return applyZOrder(getActiveArtboard(doc, cmd.artboardId), cmd.ids, cmd.direction);
+  if (cmd.type === "node.boolean") return applyBooleanOp(doc, cmd.ids, cmd.op, provenance);
+  if (cmd.type === "node.convert_to_path") {
+    const cur = doc.nodes[cmd.id];
+    if (!cur) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u7BC0\u9EDE" };
+    const converted = convertNodeToPath(cur);
+    if (!converted) return { ok: false, code: "INVALID_COMMAND", reason: "\u6B64\u985E\u578B\u7BC0\u9EDE\u7121\u6CD5\u8F49\u70BA\u81EA\u7531\u8DEF\u5F91" };
+    doc.nodes[cmd.id] = converted;
+    return { ok: true, affectedIds: [cmd.id] };
+  }
+  if (cmd.type === "trench.remove_film_region") {
+    const cur = doc.nodes[cmd.id];
+    if (!cur || cur.type !== "trench") return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u6E9D\u69FD" };
+    const next = { ...cur, bottomEtch: cmd.region === "bottom", removedFilmRegions: cmd.region === "bottom" ? ["bottom"] : [] };
+    const check = validateNodeGeometry(next);
+    if (!check.ok) return check;
+    doc.nodes[cmd.id] = next;
+    return { ok: true, affectedIds: [cmd.id] };
+  }
+  if (cmd.type === "node.align") return applyAlignment(doc, cmd.ids, cmd.mode);
+  if (cmd.type === "component.save") {
+    const valid = expandWithGroupDescendants(doc, cmd.ids);
+    if (!valid.length) return { ok: false, code: "INVALID_COMMAND", reason: "\u8ACB\u5148\u9078\u53D6\u81F3\u5C11\u4E00\u500B\u7269\u4EF6\u518D\u5B58\u70BA\u500B\u4EBA\u5143\u4EF6" };
+    const boxes = valid.filter((n) => n.type !== "group").map(getNodeBounds);
+    const minX = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0;
+    const minY = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
+    const compId = nextUid("comp");
+    const validIdSet = new Set(valid.map((n) => n.id));
+    const internalBindings = extractInternalBindings(doc.bindings, validIdSet);
+    const shifted = valid.map((n) => {
+      const c = shiftNode(n, -minX, -minY);
+      if (c.parentId && !validIdSet.has(c.parentId)) c.parentId = null;
+      if (c.type === "group") c.childIds = c.childIds.filter((cid) => validIdSet.has(cid));
+      if (c.type === "branch" && c.attachTrenchId && !validIdSet.has(c.attachTrenchId)) c.attachTrenchId = null;
+      if (c.type === "callout" && c.targetNodeId && !validIdSet.has(c.targetNodeId)) c.targetNodeId = void 0;
+      return c;
+    });
+    doc.components.push({
+      id: compId,
+      name: cmd.name.trim() || `\u6211\u7684\u5143\u4EF6 ${doc.components.length + 1}`,
+      nodes: shifted,
+      bindings: internalBindings
+    });
+    return { ok: true, createdIds: [compId] };
+  }
+  if (cmd.type === "component.insert") {
+    const comp = doc.components.find((c) => c.id === cmd.componentId);
+    if (!comp) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u500B\u4EBA\u5143\u4EF6" };
+    const targetAb = getActiveArtboard(doc, cmd.artboardId);
+    const ox = cmd.x ?? Math.round(targetAb.width * 0.35);
+    const oy = cmd.y ?? Math.round(targetAb.height * 0.3);
+    const cloned = cloneSubgraph(
+      comp.nodes,
+      comp.bindings ?? [],
+      (orig) => shiftNode(orig, ox, oy),
+      { source: provenance, note: `\u7531\u500B\u4EBA\u5143\u4EF6\u300C${comp.name}\u300D\u63D2\u5165` }
+    );
+    const created = [];
+    for (const copy of cloned.nodes) {
+      doc.nodes[copy.id] = copy;
+      targetAb.nodeIds.push(copy.id);
+      created.push(copy.id);
+    }
+    doc.bindings.push(...cloned.bindings);
+    return { ok: true, createdIds: created };
+  }
+  if (cmd.type === "component.delete") {
+    const idx = doc.components.findIndex((c) => c.id === cmd.componentId);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u500B\u4EBA\u5143\u4EF6" };
+    doc.components.splice(idx, 1);
+    return { ok: true, affectedIds: [cmd.componentId] };
+  }
+  return { ok: false, code: "INVALID_COMMAND", reason: "\u672A\u652F\u63F4\u7684\u547D\u4EE4\u985E\u578B" };
+}
+var ProfileCommandBus = class {
+  doc;
+  undoStack = [];
+  redoStack = [];
+  dirtyFlag = false;
+  constructor(initialDoc) {
+    this.doc = deepClone(initialDoc);
+  }
+  getDocument() {
+    return this.doc;
+  }
+  isDirty() {
+    return this.dirtyFlag;
+  }
+  markSaved() {
+    this.dirtyFlag = false;
+  }
+  canUndo() {
+    return this.undoStack.length > 0;
+  }
+  canRedo() {
+    return this.redoStack.length > 0;
+  }
+  replaceDocument(nextDoc, dirty = false) {
+    this.doc = deepClone(nextDoc);
+    this.undoStack = [];
+    this.redoStack = [];
+    this.dirtyFlag = dirty;
+  }
+  setActiveArtboard(id) {
+    if (!this.doc.artboards.some((a) => a.id === id)) return false;
+    if (this.doc.activeArtboardId === id) return true;
+    this.doc = { ...this.doc, activeArtboardId: id };
+    return true;
+  }
+  dispatch(cmd, opts = {}) {
+    return this.dispatchBatch([cmd], opts);
+  }
+  dispatchBatch(cmds, opts = {}) {
+    const snapshot = deepClone(this.doc);
+    const working = deepClone(this.doc);
+    const provenance = opts.provenance ?? "user_specified";
+    const createdIds = [];
+    const affectedIds = [];
+    for (let i = 0; i < cmds.length; i++) {
+      const res = applySingleCommand(working, cmds[i], provenance);
+      if (!res.ok) return { ...res, commandIndex: i };
+      if (res.createdIds) createdIds.push(...res.createdIds);
+      if (res.affectedIds) affectedIds.push(...res.affectedIds);
+    }
+    if (!opts.skipHistory) {
+      this.undoStack.push(snapshot);
+      if (this.undoStack.length > 60) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    this.doc = working;
+    this.doc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    this.dirtyFlag = true;
+    return { ok: true, createdIds, affectedIds };
+  }
+  undo() {
+    const prev = this.undoStack.pop();
+    if (!prev) return false;
+    const redoEntry = deepClone(this.doc);
+    if (redoEntry.artboards.some((a) => a.id === prev.activeArtboardId)) {
+      redoEntry.activeArtboardId = prev.activeArtboardId;
+    }
+    this.redoStack.push(redoEntry);
+    this.doc = prev;
+    this.dirtyFlag = true;
+    return true;
+  }
+  redo() {
+    const next = this.redoStack.pop();
+    if (!next) return false;
+    const undoEntry = deepClone(this.doc);
+    if (undoEntry.artboards.some((a) => a.id === next.activeArtboardId)) {
+      undoEntry.activeArtboardId = next.activeArtboardId;
+    }
+    this.undoStack.push(undoEntry);
+    this.doc = next;
+    this.dirtyFlag = true;
+    return true;
+  }
+};
+
+// frontend/src/features/profile/document/types.ts
+var SPROFILE_SCHEMA_VERSION = "1.0.0";
+
+// frontend/src/features/profile/document/validator.ts
+function isObject(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function hasOnlyFiniteNumbers(obj, seen = /* @__PURE__ */ new Set()) {
+  if (typeof obj === "number") return Number.isFinite(obj);
+  if (typeof obj !== "object" || obj === null) return true;
+  if (seen.has(obj)) return false;
+  seen.add(obj);
+  const values = Array.isArray(obj) ? obj : Object.values(obj);
+  return values.every((v) => hasOnlyFiniteNumbers(v, seen));
+}
+function hasDangerousString(obj) {
+  if (typeof obj === "string") {
+    const lower = obj.trim().toLowerCase();
+    return lower.startsWith("javascript:") || lower.includes("<script") || lower.startsWith("data:text/html");
+  }
+  if (typeof obj !== "object" || obj === null) return false;
+  const values = Array.isArray(obj) ? obj : Object.values(obj);
+  return values.some(hasDangerousString);
+}
+function hasBindingCycle(bindings) {
+  const adj = /* @__PURE__ */ new Map();
+  for (const b of bindings) {
+    if (b.detached) continue;
+    const list = adj.get(b.sourceId) ?? [];
+    list.push(b.targetId);
+    adj.set(b.sourceId, list);
+  }
+  const visited = /* @__PURE__ */ new Set();
+  const stack = /* @__PURE__ */ new Set();
+  const dfs = (id) => {
+    if (stack.has(id)) return true;
+    if (visited.has(id)) return false;
+    visited.add(id);
+    stack.add(id);
+    for (const next of adj.get(id) ?? []) {
+      if (dfs(next)) return true;
+    }
+    stack.delete(id);
+    return false;
+  };
+  for (const key of adj.keys()) {
+    if (dfs(key)) return true;
+  }
+  return false;
+}
+function parseMajorVersion(ver) {
+  const m = /^(\d+)\.\d+\.\d+$/.exec(ver);
+  return m ? Number(m[1]) : -1;
+}
+function validateDocument(raw) {
+  const errors = [];
+  const warnings = [];
+  if (!isObject(raw)) return { ok: false, errors: ["\u6A94\u6848\u6839\u7BC0\u9EDE\u5FC5\u9808\u70BA JSON \u7269\u4EF6"], warnings };
+  if (hasDangerousString(raw)) return { ok: false, errors: ["\u5075\u6E2C\u5230\u4E0D\u5B89\u5168\u7684\u8173\u672C\u6216\u5371\u96AA URL\uFF0C\u5DF2\u62D2\u7D55\u532F\u5165"], warnings };
+  if (!hasOnlyFiniteNumbers(raw)) return { ok: false, errors: ["\u6A94\u6848\u5305\u542B NaN \u6216 Infinity \u975E\u6CD5\u6578\u503C"], warnings };
+  if (raw.format === "profile-studio-demo-v1" || Array.isArray(raw.nodes) && isObject(raw.artboard)) {
+    return convertLegacyDemoV1(raw);
+  }
+  const ver = typeof raw.schemaVersion === "string" ? raw.schemaVersion : "";
+  const major = parseMajorVersion(ver);
+  if (major < 1 || major > 1) {
+    return { ok: false, errors: [`\u4E0D\u652F\u63F4\u7684 schemaVersion: "${ver || "\u672A\u6307\u5B9A"}"\uFF08\u76EE\u524D\u50C5\u652F\u63F4 1.x\uFF09`], warnings };
+  }
+  if (!Array.isArray(raw.artboards) || raw.artboards.length === 0) {
+    errors.push("\u6587\u4EF6\u5FC5\u9808\u5305\u542B\u81F3\u5C11\u4E00\u500B\u756B\u677F (artboards)");
+  }
+  if (!isObject(raw.nodes)) {
+    errors.push("\u6587\u4EF6\u7F3A\u5C11 nodes \u5B57\u5178");
+  }
+  if (errors.length) return { ok: false, errors, warnings };
+  const doc = raw;
+  const idSet = /* @__PURE__ */ new Set();
+  for (const [key, node] of Object.entries(doc.nodes)) {
+    if (!node || node.id !== key) errors.push(`\u7BC0\u9EDE\u9375\u540D\u8207 id \u4E0D\u4E00\u81F4: ${key}`);
+    if (idSet.has(key)) errors.push(`\u91CD\u8907\u7684\u7BC0\u9EDE ID: ${key}`);
+    idSet.add(key);
+  }
+  for (const ab of doc.artboards) {
+    for (const nid of ab.nodeIds) {
+      if (!doc.nodes[nid]) warnings.push(`\u756B\u677F ${ab.name} \u53C3\u7167\u4E86\u4E0D\u5B58\u5728\u7684\u7BC0\u9EDE ${nid}`);
+    }
+  }
+  if (Array.isArray(doc.bindings) && hasBindingCycle(doc.bindings)) {
+    errors.push("\u4F9D\u9644\u95DC\u4FC2\u8868 (bindings) \u5B58\u5728\u5FAA\u74B0\u5F15\u7528");
+  }
+  if (errors.length) return { ok: false, errors, warnings };
+  return { ok: true, errors, warnings, document: doc };
+}
+function convertLegacyDemoV1(raw) {
+  const legacyNodes = Array.isArray(raw.nodes) ? raw.nodes : [];
+  const art = isObject(raw.artboard) ? raw.artboard : { w: 840, h: 520 };
+  const nodes = {};
+  const nodeIds = [];
+  for (let i = 0; i < legacyNodes.length; i++) {
+    const item = legacyNodes[i];
+    if (!isObject(item) || typeof item.type !== "string") continue;
+    const id = typeof item.id === "string" && !nodes[item.id] ? item.id : `legacy_${i + 1}`;
+    const node = {
+      ...item,
+      id,
+      name: typeof item.name === "string" ? item.name : `Legacy ${item.type}`,
+      visible: item.visible !== false,
+      locked: Boolean(item.locked),
+      provenance: { source: "manual_trace", note: "\u5F9E\u820A\u7248 profile-studio-demo-v1 \u532F\u5165\u8F49\u63DB" }
+    };
+    nodes[id] = node;
+    nodeIds.push(id);
+  }
+  const doc = {
+    schemaVersion: SPROFILE_SCHEMA_VERSION,
+    id: `doc_legacy_${Date.now().toString(36)}`,
+    name: typeof raw.name === "string" ? raw.name : "Imported_Legacy_Profile",
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    pubStyle: "corporate",
+    activeArtboardId: "ab_1",
+    artboards: [
+      {
+        id: "ab_1",
+        name: "Baseline (Imported)",
+        subtitle: typeof raw.subtitle === "string" ? raw.subtitle : "\u5F9E\u820A\u7248\u539F\u578B\u6A94\u6848\u532F\u5165",
+        width: typeof art.w === "number" && art.w > 100 ? art.w : 840,
+        height: typeof art.h === "number" && art.h > 100 ? art.h : 520,
+        scaleMode: "schematic",
+        nodeIds
+      }
+    ],
+    nodes,
+    bindings: [],
+    components: [],
+    provenance: { source: "manual_trace", note: "Legacy profile-studio-demo-v1 \u8F49\u63DB" }
+  };
+  return {
+    ok: true,
+    errors: [],
+    warnings: ["\u5DF2\u5C07\u820A\u7248 profile-studio-demo-v1 \u8F49\u63DB\u70BA *.sprofile v1.0.0\uFF08\u539F\u6A94\u7121\u4F9D\u9644\u95DC\u4FC2\u6B04\u4F4D\uFF0C\u5DF2\u7559\u7A7A\uFF09"],
+    document: doc
+  };
+}
+
+// frontend/src/features/profile/headless/schema.ts
+var COMMAND_SCHEMAS = [
+  {
+    type: "doc.rename",
+    description: "\u91CD\u65B0\u547D\u540D\u5256\u9762\u6587\u4EF6",
+    aiAllowed: true,
+    required: ["name"],
+    properties: { name: { type: "string", description: "\u65B0\u6587\u4EF6\u540D\u7A31" } }
+  },
+  {
+    type: "doc.set_scale_mode",
+    description: "\u5207\u63DB\u756B\u677F\u6BD4\u4F8B\u6A21\u5F0F (schematic | calibrated | engineering_schematic)",
+    aiAllowed: true,
+    required: ["scaleMode"],
+    properties: {
+      artboardId: { type: "string", description: "\u76EE\u6A19\u756B\u677F ID\uFF08\u7701\u7565\u5247\u70BA\u76EE\u524D\u756B\u677F\uFF09" },
+      scaleMode: { type: "string", description: "\u6BD4\u4F8B\u6A21\u5F0F" }
+    }
+  },
+  {
+    type: "doc.create_artboard",
+    description: "\u5EFA\u7ACB\u6216\u8907\u88FD\u756B\u677F\uFF08\u5B8C\u6574\u91CD\u5EFA\u5167\u90E8\u5F15\u7528\u8207 bindings\uFF09",
+    aiAllowed: true,
+    required: ["name"],
+    properties: {
+      name: { type: "string", description: "\u756B\u677F\u540D\u7A31" },
+      copyFromId: { type: "string", description: "\u4F86\u6E90\u756B\u677F ID\uFF08\u9078\u586B\uFF09" },
+      scaleMode: { type: "string", description: "\u6BD4\u4F8B\u6A21\u5F0F\uFF08\u9078\u586B\uFF09" }
+    }
+  },
+  {
+    type: "doc.rename_artboard",
+    description: "\u91CD\u65B0\u547D\u540D\u756B\u677F\u6216\u526F\u6A19",
+    aiAllowed: true,
+    required: ["artboardId", "name"],
+    properties: {
+      artboardId: { type: "string", description: "\u756B\u677F ID" },
+      name: { type: "string", description: "\u65B0\u540D\u7A31" },
+      subtitle: { type: "string", description: "\u526F\u6A19\u984C\uFF08\u9078\u586B\uFF09" }
+    }
+  },
+  {
+    type: "doc.delete_artboard",
+    description: "\u522A\u9664\u756B\u677F\uFF08\u4FDD\u8B77\u6700\u5F8C\u756B\u677F\u8207\u53D7\u4FDD\u8B77\u4F86\u6E90\u7BC0\u9EDE\uFF09",
+    aiAllowed: true,
+    required: ["artboardId"],
+    properties: { artboardId: { type: "string", description: "\u756B\u677F ID" } }
+  },
+  {
+    type: "doc.auto_tidy",
+    description: "\u6574\u7406\u5716\u9762\u6A19\u8A3B\u907F\u8B93\u8207\u5EA7\u6A19\u5C0D\u9F4A\uFF08\u4E0D\u6539\u5DE5\u7A0B\u5C3A\u5BF8\uFF09",
+    aiAllowed: true,
+    required: [],
+    properties: { artboardId: { type: "string", description: "\u76EE\u6A19\u756B\u677F ID\uFF08\u9078\u586B\uFF09" } }
+  },
+  {
+    type: "style.set_publication",
+    description: "\u5207\u63DB\u51FA\u7248\u98A8\u683C (corporate | ieee | cad | monochrome)",
+    aiAllowed: true,
+    required: ["preset"],
+    properties: { preset: { type: "string", description: "\u51FA\u7248\u98A8\u683C\u540D\u7A31" } }
+  },
+  {
+    type: "node.add",
+    description: "\u65B0\u589E\u53C3\u6578\u5316\u6216\u81EA\u7531\u8DEF\u5F91\u7BC0\u9EDE\uFF08\u62D2\u6536\u91CD\u8907 ID \u8207\u507D\u9020\u4F86\u6E90\uFF09",
+    aiAllowed: true,
+    required: ["node"],
+    properties: {
+      node: { type: "object", description: "\u5B8C\u6574 ProfileNode \u7269\u4EF6" },
+      artboardId: { type: "string", description: "\u76EE\u6A19\u756B\u677F ID\uFF08\u9078\u586B\uFF09" }
+    }
+  },
+  {
+    type: "node.update",
+    description: "\u5C40\u90E8\u66F4\u65B0\u7BC0\u9EDE\u5C6C\u6027\uFF08\u53D7\u4FDD\u8B77\u4F86\u6E90\u7BC0\u9EDE\u5C07\u56DE\u50B3 PROVENANCE_PROTECTED\uFF09",
+    aiAllowed: true,
+    required: ["id", "patch"],
+    properties: {
+      id: { type: "string", description: "\u7BC0\u9EDE ID" },
+      patch: { type: "object", description: "\u8981\u66F4\u65B0\u7684\u6B04\u4F4D" }
+    }
+  },
+  {
+    type: "node.delete",
+    description: "\u522A\u9664\u6307\u5B9A\u7BC0\u9EDE\u4E26\u6E05\u7406\u95DC\u806F bindings",
+    aiAllowed: true,
+    required: ["ids"],
+    properties: { ids: { type: "array", description: "\u7BC0\u9EDE ID \u9663\u5217" } }
+  },
+  {
+    type: "node.duplicate",
+    description: "\u8907\u88FD\u7BC0\u9EDE\u8207\u7FA4\u7D44\u5B50\u5716\u4E26\u5B8C\u6574\u91CD\u5EFA\u5167\u90E8\u5F15\u7528",
+    aiAllowed: true,
+    required: ["ids"],
+    properties: {
+      ids: { type: "array", description: "\u4F86\u6E90\u7BC0\u9EDE ID \u9663\u5217" },
+      offsetX: { type: "number", description: "X \u504F\u79FB\u91CF" },
+      offsetY: { type: "number", description: "Y \u504F\u79FB\u91CF" }
+    }
+  },
+  {
+    type: "node.array_horizontal",
+    description: "\u6C34\u5E73\u7B49\u8DDD\u9663\u5217\u8907\u88FD\u7D50\u69CB",
+    aiAllowed: true,
+    required: ["ids", "count", "pitch"],
+    properties: {
+      ids: { type: "array", description: "\u7BC0\u9EDE ID \u9663\u5217" },
+      count: { type: "number", description: "\u8907\u88FD\u7D44\u6578 (1..20)" },
+      pitch: { type: "number", description: "\u6C34\u5E73\u9593\u8DDD" }
+    }
+  },
+  {
+    type: "node.mirror_horizontal",
+    description: "\u6CBF\u8EF8\u7DDA\u6C34\u5E73\u93E1\u5C04\u7D50\u69CB",
+    aiAllowed: true,
+    required: ["ids"],
+    properties: {
+      ids: { type: "array", description: "\u7BC0\u9EDE ID \u9663\u5217" },
+      axisX: { type: "number", description: "\u93E1\u5C04\u8EF8 X \u5EA7\u6A19\uFF08\u9078\u586B\uFF09" }
+    }
+  },
+  {
+    type: "node.group",
+    description: "\u5C07\u591A\u500B\u7BC0\u9EDE\u7D44\u6210\u7FA4\u7D44",
+    aiAllowed: true,
+    required: ["ids"],
+    properties: {
+      ids: { type: "array", description: "\u81F3\u5C11 2 \u500B\u7BC0\u9EDE ID" },
+      name: { type: "string", description: "\u7FA4\u7D44\u540D\u7A31\uFF08\u9078\u586B\uFF09" }
+    }
+  },
+  {
+    type: "node.ungroup",
+    description: "\u89E3\u6563\u6307\u5B9A\u7FA4\u7D44",
+    aiAllowed: true,
+    required: ["groupId"],
+    properties: { groupId: { type: "string", description: "\u7FA4\u7D44 ID" } }
+  },
+  {
+    type: "node.boolean",
+    description: "Clipper2 \u5E03\u6797\u904B\u7B97 (union | subtract | intersect | exclude)",
+    aiAllowed: true,
+    required: ["ids", "op"],
+    properties: {
+      ids: { type: "array", description: "\u81F3\u5C11 2 \u500B\u5C01\u9589\u5F62\u72C0\u7BC0\u9EDE ID" },
+      op: { type: "string", description: "\u5E03\u6797\u904B\u7B97\u985E\u578B" }
+    }
+  },
+  {
+    type: "node.convert_to_path",
+    description: "\u5C07\u53C3\u6578\u5143\u4EF6\u8F49\u70BA\u81EA\u7531\u8DEF\u5F91\uFF08\u4FDD\u7559\u9084\u539F\u5FEB\u7167\uFF09",
+    aiAllowed: true,
+    required: ["id"],
+    properties: { id: { type: "string", description: "\u7BC0\u9EDE ID" } }
+  },
+  {
+    type: "trench.remove_film_region",
+    description: "\u6E9D\u69FD\u5E95\u90E8\u53BB\u819C\u6216\u6062\u5FA9\u5E95\u819C",
+    aiAllowed: true,
+    required: ["id", "region"],
+    properties: {
+      id: { type: "string", description: "\u6E9D\u69FD\u7BC0\u9EDE ID" },
+      region: { type: "string", description: "bottom | restore_bottom" }
+    }
+  },
+  {
+    type: "node.align",
+    description: "\u5C0D\u9F4A\u8207\u7B49\u8DDD\u6392\u5217\u591A\u500B\u7BC0\u9EDE",
+    aiAllowed: true,
+    required: ["ids", "mode"],
+    properties: {
+      ids: { type: "array", description: "\u7BC0\u9EDE ID \u9663\u5217" },
+      mode: { type: "string", description: "left | centerX | top | distributeH" }
+    }
+  },
+  {
+    type: "component.save",
+    description: "\u5C07\u9078\u53D6\u7D50\u69CB\u8207\u5167\u90E8\u7D81\u5B9A\u5B58\u70BA\u500B\u4EBA\u5143\u4EF6",
+    aiAllowed: false,
+    required: ["name", "ids"],
+    properties: {
+      name: { type: "string", description: "\u5143\u4EF6\u540D\u7A31" },
+      ids: { type: "array", description: "\u7BC0\u9EDE ID \u9663\u5217" }
+    }
+  },
+  {
+    type: "component.insert",
+    description: "\u63D2\u5165\u500B\u4EBA\u5143\u4EF6\uFF08\u81EA\u52D5\u914D\u767C\u7368\u7ACB ID \u8207\u5167\u90E8\u5F15\u7528\uFF09",
+    aiAllowed: true,
+    required: ["componentId"],
+    properties: {
+      componentId: { type: "string", description: "\u5143\u4EF6 ID" },
+      x: { type: "number", description: "\u843D\u9EDE X" },
+      y: { type: "number", description: "\u843D\u9EDE Y" }
+    }
+  }
+];
+
+// frontend/src/features/profile/headless/cli.ts
+function readStdin() {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+      data += chunk;
+    });
+    process.stdin.on("end", () => resolve(data));
+    process.stdin.on("error", reject);
+  });
+}
+function writeOut(payload) {
+  process.stdout.write(JSON.stringify(payload));
+}
+function handleRequest(req) {
+  if (req.action === "schema") {
+    return {
+      ok: true,
+      schemaVersion: SPROFILE_SCHEMA_VERSION,
+      commands: COMMAND_SCHEMAS
+    };
+  }
+  if (req.action === "validate") {
+    const res = validateDocument(req.document);
+    return {
+      ok: res.ok,
+      errors: res.errors,
+      warnings: res.warnings,
+      document: res.document ?? null
+    };
+  }
+  if (req.action === "dispatch") {
+    const valid = validateDocument(req.document);
+    if (!valid.ok || !valid.document) {
+      return {
+        ok: false,
+        error: { ok: false, code: "INVALID_COMMAND", reason: valid.errors.join("\uFF1B") || "\u7121\u6548\u7684\u57FA\u6E96\u6587\u4EF6" }
+      };
+    }
+    if (!Array.isArray(req.commands) || req.commands.length === 0) {
+      return {
+        ok: false,
+        error: { ok: false, code: "INVALID_COMMAND", reason: "commands \u5FC5\u9808\u70BA\u975E\u7A7A\u9663\u5217" }
+      };
+    }
+    const provenance = req.provenance ?? "ai_candidate";
+    const bus = new ProfileCommandBus(valid.document);
+    const res = bus.dispatchBatch(req.commands, { provenance });
+    if (!res.ok) {
+      return { ok: false, error: res };
+    }
+    const nextDoc = bus.getDocument();
+    return {
+      ok: true,
+      result: res,
+      document: nextDoc,
+      summary: {
+        commandCount: req.commands.length,
+        createdCount: res.createdIds?.length ?? 0,
+        affectedCount: res.affectedIds?.length ?? 0,
+        createdIds: res.createdIds ?? [],
+        affectedIds: res.affectedIds ?? [],
+        nodeCount: Object.keys(nextDoc.nodes).length,
+        artboardCount: nextDoc.artboards.length
+      }
+    };
+  }
+  return {
+    ok: false,
+    error: { ok: false, code: "INVALID_COMMAND", reason: `\u4E0D\u652F\u63F4\u7684 action: ${String(req.action)}` }
+  };
+}
+async function main() {
+  try {
+    const raw = await readStdin();
+    const parsed = JSON.parse(raw || "{}");
+    writeOut(handleRequest(parsed));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    writeOut({ ok: false, error: { ok: false, code: "INVALID_COMMAND", reason: `CLI \u89E3\u6790\u5931\u6557\uFF1A${msg}` } });
+    process.exitCode = 1;
+  }
+}
+void main();

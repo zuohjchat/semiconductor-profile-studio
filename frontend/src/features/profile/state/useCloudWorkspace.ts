@@ -1,0 +1,320 @@
+import { reactive, watch } from 'vue'
+import { identity, revision as workspaceRevision } from '../../../shared/workspace'
+import * as api from '../api'
+import type { DrawingRecord, DrawingSummary, ProjectSummary, RevisionRecord, RevisionSummary } from '../api'
+import type { StudioStore } from './studioStore'
+
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+
+export function createCloudWorkspace(store: StudioStore, getThumbnail: () => string) {
+  let editSeq = 0
+  let contextEpoch = 0
+
+  watch(() => store.doc.value.updatedAt, () => { editSeq++ })
+
+  const state = reactive({
+    drawingId: null as string | null,
+    projectId: null as string | null,
+    projectName: '' as string,
+    currentRevNum: null as number | null,
+    workingEtag: null as string | null,
+    saveStatus: 'idle' as SaveStatus,
+    saveError: '' as string,
+    hubOpen: false,
+    saveAsOpen: false,
+    revisionOpen: false,
+    focusNewRev: false,
+    conflict: { open: false, detail: '', serverDrawing: null as DrawingRecord | null },
+    projects: [] as ProjectSummary[],
+    drawings: [] as DrawingSummary[],
+    revisions: [] as RevisionSummary[],
+    previewRev: null as RevisionRecord | null,
+    loadingHub: false,
+    loadingRev: false,
+  })
+
+  function clearBinding() {
+    state.drawingId = null
+    state.projectId = null
+    state.projectName = ''
+    state.currentRevNum = null
+    state.workingEtag = null
+    state.saveStatus = 'idle'
+    state.saveError = ''
+    state.revisions = []
+    state.previewRev = null
+    state.conflict = { open: false, detail: '', serverDrawing: null }
+  }
+
+  function applyDrawingMeta(rec: DrawingRecord) {
+    state.drawingId = rec.id
+    state.projectId = rec.projectId
+    state.projectName = rec.projectName
+    state.currentRevNum = rec.currentRevNum
+    state.workingEtag = rec.workingEtag
+  }
+
+  // Isolate sensitive data on account switch or permission revocation
+  watch([() => identity.value?.owner, () => identity.value?.context, workspaceRevision], () => {
+    contextEpoch++
+    clearBinding()
+    state.projects = []
+    state.drawings = []
+    state.hubOpen = false
+    state.saveAsOpen = false
+    state.revisionOpen = false
+    store.loadTemplate('blank')
+  })
+
+  async function refreshHub(projectId?: string, query = '') {
+    const epoch = contextEpoch
+    state.loadingHub = true
+    try {
+      const [projs, drws] = await Promise.all([api.listProjects(), api.listDrawings(projectId, query)])
+      if (epoch !== contextEpoch) return
+      state.projects = projs
+      state.drawings = drws
+    } catch (err) {
+      if (epoch === contextEpoch) store.showToast(err instanceof Error ? err.message : '無法讀取專案列表', 'error')
+    } finally {
+      if (epoch === contextEpoch) state.loadingHub = false
+    }
+  }
+
+  async function openHub() {
+    state.hubOpen = true
+    await refreshHub()
+  }
+
+  async function openDrawingById(drawingId: string): Promise<boolean> {
+    if (store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要切換並放棄未存修改？')) return false
+    const epoch = contextEpoch
+    try {
+      const rec = await api.getDrawing(drawingId)
+      if (epoch !== contextEpoch) return false
+      store.loadDocument(rec.document, false)
+      applyDrawingMeta(rec)
+      state.saveStatus = 'saved'
+      state.saveError = ''
+      state.hubOpen = false
+      store.showToast(`已開啟「${rec.name}」(v${rec.currentRevNum})`)
+      return true
+    } catch (err) {
+      store.showToast(err instanceof Error ? err.message : '開啟圖面失敗', 'error')
+      return false
+    }
+  }
+
+  function startNewBlank() {
+    if (store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要建立新空白圖？')) return
+    clearBinding()
+    store.loadTemplate('blank')
+    state.hubOpen = false
+  }
+
+  async function saveWorking(): Promise<boolean> {
+    if (!state.drawingId || !state.workingEtag) {
+      state.saveAsOpen = true
+      await refreshHub()
+      return false
+    }
+    const epoch = contextEpoch
+    const sentSeq = editSeq
+    state.saveStatus = 'saving'
+    state.saveError = ''
+    try {
+      const rec = await api.saveDrawingWorking(state.drawingId, {
+        expectedEtag: state.workingEtag,
+        name: store.doc.value.name,
+        document: store.doc.value,
+        thumbnailSvg: getThumbnail(),
+      })
+      if (epoch !== contextEpoch) return false
+      applyDrawingMeta(rec)
+      // Late-response guard: only mark saved if user hasn't made newer edits while request was in flight
+      if (editSeq === sentSeq) {
+        store.markSaved()
+        state.saveStatus = 'saved'
+        store.showToast(`已原地儲存「${rec.name}」(v${rec.currentRevNum})`)
+      } else {
+        state.saveStatus = 'idle'
+        store.showToast('已儲存前一筆變更（偵測到仍有更新編輯待存）')
+      }
+      return true
+    } catch (err) {
+      if (epoch !== contextEpoch) return false
+      if (err instanceof api.VersionConflictError) {
+        state.saveStatus = 'error'
+        state.conflict = { open: true, detail: err.message, serverDrawing: err.current }
+        return false
+      }
+      state.saveStatus = 'error'
+      state.saveError = err instanceof Error ? err.message : '儲存失敗，請檢查連線後重試'
+      store.showToast(state.saveError, 'error')
+      return false
+    }
+  }
+
+  async function saveAsNewDrawing(projectId: string, name: string, note = ''): Promise<boolean> {
+    const epoch = contextEpoch
+    const sentSeq = editSeq
+    state.saveStatus = 'saving'
+    try {
+      const rec = await api.createDrawing({
+        projectId,
+        name,
+        document: { ...store.doc.value, name },
+        thumbnailSvg: getThumbnail(),
+        note,
+      })
+      if (epoch !== contextEpoch) return false
+      if (store.doc.value.name !== rec.name) {
+        store.dispatch({ type: 'doc.rename', name: rec.name }, { skipHistory: true })
+      }
+      applyDrawingMeta(rec)
+      if (editSeq <= sentSeq + 1) store.markSaved()
+      state.saveStatus = 'saved'
+      state.saveAsOpen = false
+      state.conflict.open = false
+      store.showToast(`已歸檔至專案「${rec.projectName}」(${rec.name} · v1)`)
+      return true
+    } catch (err) {
+      state.saveStatus = 'error'
+      store.showToast(err instanceof Error ? err.message : '歸檔儲存失敗', 'error')
+      return false
+    }
+  }
+
+  async function openRevisions(focusNew = false) {
+    if (!state.drawingId) {
+      state.saveAsOpen = true
+      await refreshHub()
+      store.showToast('請先將此圖歸檔至專案，即可建立與管理版本歷史')
+      return
+    }
+    state.focusNewRev = focusNew
+    state.revisionOpen = true
+    await refreshRevisions()
+  }
+
+  async function refreshRevisions() {
+    if (!state.drawingId) return
+    const epoch = contextEpoch
+    state.loadingRev = true
+    try {
+      const items = await api.listRevisions(state.drawingId)
+      if (epoch !== contextEpoch) return
+      state.revisions = items
+      if (items.length && !state.previewRev) await selectPreviewRevision(items[0].revNum)
+    } catch (err) {
+      store.showToast(err instanceof Error ? err.message : '無法讀取版本歷史', 'error')
+    } finally {
+      if (epoch === contextEpoch) state.loadingRev = false
+    }
+  }
+
+  async function selectPreviewRevision(revNum: number) {
+    if (!state.drawingId) return
+    const epoch = contextEpoch
+    try {
+      const rec = await api.getRevision(state.drawingId, revNum)
+      if (epoch === contextEpoch) state.previewRev = rec
+    } catch (err) {
+      store.showToast(err instanceof Error ? err.message : '讀取歷史快照失敗', 'error')
+    }
+  }
+
+  async function commitNewRevision(note: string): Promise<boolean> {
+    if (!state.drawingId || !state.workingEtag) return false
+    const epoch = contextEpoch
+    const sentSeq = editSeq
+    const reqId = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    try {
+      const res = await api.createRevision(state.drawingId, {
+        expectedEtag: state.workingEtag,
+        document: store.doc.value,
+        note,
+        thumbnailSvg: getThumbnail(),
+        requestId: reqId,
+      })
+      if (epoch !== contextEpoch) return false
+      applyDrawingMeta(res.drawing)
+      if (editSeq === sentSeq) store.markSaved()
+      state.saveStatus = 'saved'
+      await refreshRevisions()
+      store.showToast(`已建立新版本 v${res.revision.revNum}`)
+      return true
+    } catch (err) {
+      if (err instanceof api.VersionConflictError) {
+        state.revisionOpen = false
+        state.conflict = { open: true, detail: err.message, serverDrawing: err.current }
+        return false
+      }
+      store.showToast(err instanceof Error ? err.message : '建立新版本失敗', 'error')
+      return false
+    }
+  }
+
+  async function restoreFromRevision(revNum: number): Promise<boolean> {
+    if (!state.drawingId || !state.workingEtag) return false
+    const epoch = contextEpoch
+    const reqId = `rst_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    try {
+      const res = await api.restoreRevision(state.drawingId, revNum, {
+        expectedEtag: state.workingEtag,
+        note: `從 v${revNum} 快照回溯建立`,
+        requestId: reqId,
+      })
+      if (epoch !== contextEpoch) return false
+      store.loadDocument(res.drawing.document, false)
+      applyDrawingMeta(res.drawing)
+      state.saveStatus = 'saved'
+      state.revisionOpen = false
+      store.showToast(`已從 v${revNum} 真實還原並建立新版 v${res.revision.revNum}`)
+      return true
+    } catch (err) {
+      if (err instanceof api.VersionConflictError) {
+        state.revisionOpen = false
+        state.conflict = { open: true, detail: err.message, serverDrawing: err.current }
+        return false
+      }
+      store.showToast(err instanceof Error ? err.message : '回溯版本失敗', 'error')
+      return false
+    }
+  }
+
+  function resolveConflictLoadLatest() {
+    const srv = state.conflict.serverDrawing
+    if (!srv) return
+    store.loadDocument(srv.document, false)
+    applyDrawingMeta(srv)
+    state.conflict = { open: false, detail: '', serverDrawing: null }
+    state.saveStatus = 'saved'
+    store.showToast(`已載入伺服器最新版本 v${srv.currentRevNum}`)
+  }
+
+  function resolveConflictSaveCopy() {
+    state.conflict.open = false
+    state.saveAsOpen = true
+    void refreshHub()
+  }
+
+  return {
+    state,
+    clearBinding,
+    refreshHub,
+    openHub,
+    openDrawingById,
+    startNewBlank,
+    saveWorking,
+    saveAsNewDrawing,
+    openRevisions,
+    selectPreviewRevision,
+    commitNewRevision,
+    restoreFromRevision,
+    resolveConflictLoadLatest,
+    resolveConflictSaveCopy,
+  }
+}
+
+export type CloudWorkspace = ReturnType<typeof createCloudWorkspace>

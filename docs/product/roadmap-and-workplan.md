@@ -29,12 +29,12 @@
 
 各波以 [驗收旅程](acceptance.md) 和 [施工提示詞](HANDOFF_PROMPTS.md) 交接。K0～K8 描述知識關係，實際功能依當波需要提供。K3 可選，K8 隨授權內容衍生。
 
-### V1.1 · Wave 1｜儲存與歷史可用
+### V1.1 · Wave 1｜儲存與歷史可用（✅ 已完成）
 
-- 修正切畫板清 Undo、複製漏接依附、匯出誤清 dirty、命令來源保護缺口。保留舊檔、雙工作區、出版風格與既有操作。
-- SQLite 接既有身分，完成專案、圖面、工作稿、不可變快照、回溯、衝突及重送。頂列儲存與版本、Ctrl+S、Ctrl+Shift+S、檔案庫「我的專案」、基本搜尋、預覽、歷史與本機備援同波交付。
-- 共用 TypeScript 核心打包為無狀態 Node CLI。由 FastAPI 接 Schema、批次驗證與隔離候選，實測一致性。無需 LLM 或外部 MCP 才能驗收。
-- 不在本波建公版、模組管理、語意摘要、模型服務或站序。先驗 SQLite，PostgreSQL 待目標環境實測。
+- 已修正切畫板清 Undo、複製漏接依附、匯出誤清 dirty、命令來源保護缺口，並保留舊檔、雙工作區、出版風格與既有操作。
+- SQLite 接既有 Foundry 身分與授權，完成專案、圖面、工作稿、不可變快照、回溯、雙分頁 409 衝突保護及 `requestId` 重送冪等。頂列儲存與版本、Ctrl+S、Ctrl+Shift+S、檔案庫「我的專案」、基本搜尋、預覽、歷史與本機 `.sprofile` 備援已同波交付。
+- 共用 TypeScript 核心已正式打包為無狀態 Node CLI（`backend/app/profile/core/profile-core-cli.mjs`，268.7 KB）。由 FastAPI 接 Schema、批次原子驗證與隔離候選，實測逾時與並行回收。
+- 嚴格遵守邊界，未提前建置公版、模組管理、語意摘要、模型服務或製程站序。PostgreSQL 待目標企業環境實測。
 
 ### V1.1 · Wave 2｜重用、外部協作與簡報交付
 

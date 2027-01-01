@@ -7,6 +7,12 @@ import type {
   TrenchNode,
 } from '../document/types'
 import {
+  cloneSubgraph,
+  expandWithGroupDescendants,
+  extractInternalBindings,
+} from './cloneHelper'
+import { checkAiCommandGuard } from './provenanceGuard'
+import {
   applyAlignment,
   applyAutoTidy,
   applyBooleanOp,
@@ -26,6 +32,8 @@ import type { CommandResult, DispatchOptions, SemanticCommand } from './types'
 export { deepClone, getActiveArtboard, getNodeBounds, nextUid }
 
 function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenance: ProvenanceSource): CommandResult {
+  const guardErr = checkAiCommandGuard(doc, cmd, provenance)
+  if (guardErr) return guardErr
   const ab = getActiveArtboard(doc)
   if (cmd.type === 'doc.rename') {
     doc.name = cmd.name.trim() || doc.name
@@ -41,24 +49,17 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   }
   if (cmd.type === 'doc.create_artboard') {
     const src = cmd.copyFromId ? doc.artboards.find((a) => a.id === cmd.copyFromId) : null
+    if (cmd.copyFromId && !src) return { ok: false, code: 'NOT_FOUND', reason: '找不到要複製的來源畫板' }
     const newAbId = nextUid('ab')
     const newIds: string[] = []
-    const idMap = new Map<string, string>()
     if (src) {
-      for (const nid of src.nodeIds) {
-        const orig = doc.nodes[nid]
-        if (orig) idMap.set(nid, nextUid(orig.type.slice(0, 2)))
-      }
-      for (const nid of src.nodeIds) {
-        const orig = doc.nodes[nid]
-        if (!orig) continue
-        const copy = deepClone(orig)
-        copy.id = idMap.get(nid)!
-        if (copy.parentId && idMap.has(copy.parentId)) copy.parentId = idMap.get(copy.parentId)!
-        if (copy.type === 'group') copy.childIds = copy.childIds.map((c) => idMap.get(c) ?? c)
+      const srcNodes = src.nodeIds.map((nid) => doc.nodes[nid]).filter((n): n is ProfileNode => Boolean(n))
+      const cloned = cloneSubgraph(srcNodes, doc.bindings)
+      for (const copy of cloned.nodes) {
         doc.nodes[copy.id] = copy
         newIds.push(copy.id)
       }
+      doc.bindings.push(...cloned.bindings)
     }
     doc.artboards.push({
       id: newAbId,
@@ -86,7 +87,9 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     const idx = doc.artboards.findIndex((a) => a.id === cmd.artboardId)
     if (idx < 0) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定畫板' }
     const removed = doc.artboards[idx]
+    const removedSet = new Set(removed.nodeIds)
     for (const nid of removed.nodeIds) delete doc.nodes[nid]
+    doc.bindings = doc.bindings.filter((b) => !removedSet.has(b.sourceId) && !removedSet.has(b.targetId))
     doc.artboards.splice(idx, 1)
     if (doc.activeArtboardId === removed.id) doc.activeArtboardId = doc.artboards[Math.max(0, idx - 1)].id
     return { ok: true, affectedIds: [removed.id] }
@@ -113,9 +116,18 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     return { ok: true, affectedIds: [target.id] }
   }
   if (cmd.type === 'node.add') {
+    if (cmd.artboardId && !doc.artboards.some((a) => a.id === cmd.artboardId)) {
+      return { ok: false, code: 'NOT_FOUND', reason: `找不到指定畫板 ${cmd.artboardId}`, targetId: cmd.artboardId }
+    }
+    if (!cmd.node.id || doc.nodes[cmd.node.id]) {
+      return { ok: false, code: 'DUPLICATE_ID', reason: `節點 ID「${cmd.node.id}」無效或已存在`, targetId: cmd.node.id }
+    }
+    const resolvedProv = provenance === 'ai_candidate'
+      ? { source: 'ai_candidate' as const, note: cmd.node.provenance?.note, updatedAt: new Date().toISOString() }
+      : (cmd.node.provenance ?? { source: provenance, updatedAt: new Date().toISOString() })
     const node: ProfileNode = {
       ...deepClone(cmd.node),
-      provenance: cmd.node.provenance ?? { source: provenance, updatedAt: new Date().toISOString() },
+      provenance: resolvedProv,
     }
     const check = validateNodeGeometry(node)
     if (!check.ok) return check
@@ -129,10 +141,10 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     if (cur.locked && cmd.patch.locked === undefined) {
       return { ok: false, code: 'LOCKED', reason: `節點「${cur.name}」已鎖定`, targetId: cmd.id }
     }
-    if (provenance === 'ai_candidate' && (cur.provenance?.source === 'user_specified' || cur.provenance?.source === 'approved')) {
-      return { ok: false, code: 'PROVENANCE_PROTECTED', reason: 'AI 不可靜默覆蓋人工確認或核准的節點', targetId: cmd.id }
-    }
     const next = { ...cur, ...cmd.patch } as ProfileNode
+    if (provenance === 'ai_candidate') {
+      next.provenance = { source: 'ai_candidate', note: cmd.patch.provenance?.note ?? cur.provenance?.note, updatedAt: new Date().toISOString() }
+    }
     const check = validateNodeGeometry(next)
     if (!check.ok) return check
     doc.nodes[cmd.id] = next
@@ -142,64 +154,78 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     const deleted: string[] = []
     for (const id of cmd.ids) {
       const n = doc.nodes[id]
-      if (!n || n.locked) continue
+      if (!n) continue
+      if (n.locked) {
+        if (provenance === 'ai_candidate') return { ok: false, code: 'LOCKED', reason: `節點「${n.name}」已鎖定`, targetId: id }
+        continue
+      }
       if (n.type === 'group') n.childIds.forEach((cid) => { if (doc.nodes[cid]) doc.nodes[cid].parentId = null })
       if (n.parentId && doc.nodes[n.parentId]?.type === 'group') {
         const p = doc.nodes[n.parentId] as GroupNode
         p.childIds = p.childIds.filter((c) => c !== id)
       }
       delete doc.nodes[id]
-      ab.nodeIds = ab.nodeIds.filter((x) => x !== id)
+      for (const board of doc.artboards) board.nodeIds = board.nodeIds.filter((x) => x !== id)
       deleted.push(id)
+    }
+    if (deleted.length) {
+      const delSet = new Set(deleted)
+      doc.bindings = doc.bindings.filter((b) => !delSet.has(b.sourceId) && !delSet.has(b.targetId))
     }
     return { ok: true, affectedIds: deleted }
   }
   if (cmd.type === 'node.duplicate') {
     const dx = cmd.offsetX ?? 24
     const dy = cmd.offsetY ?? 18
-    const created: string[] = []
-    for (const id of cmd.ids) {
-      const orig = doc.nodes[id]
-      if (!orig) continue
+    const sourceNodes = expandWithGroupDescendants(doc, cmd.ids)
+    const cloned = cloneSubgraph(sourceNodes, doc.bindings, (orig) => {
       const copy = shiftNode(orig, dx, dy)
-      copy.id = nextUid(orig.type.slice(0, 2))
       copy.name = `${orig.name} 複製`
+      return copy
+    })
+    const created: string[] = []
+    for (const copy of cloned.nodes) {
       doc.nodes[copy.id] = copy
       ab.nodeIds.push(copy.id)
       created.push(copy.id)
     }
+    doc.bindings.push(...cloned.bindings)
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'node.array_horizontal') {
     const count = Math.max(1, Math.min(20, Math.round(cmd.count)))
+    const sourceNodes = expandWithGroupDescendants(doc, cmd.ids)
     const created: string[] = []
     for (let i = 1; i <= count; i++) {
-      for (const id of cmd.ids) {
-        const orig = doc.nodes[id]
-        if (!orig) continue
+      const cloned = cloneSubgraph(sourceNodes, doc.bindings, (orig) => {
         const copy = shiftNode(orig, cmd.pitch * i, 0)
-        copy.id = nextUid(orig.type.slice(0, 2))
         copy.roleTag = `Array #${i + 1}`
+        return copy
+      })
+      for (const copy of cloned.nodes) {
         doc.nodes[copy.id] = copy
         ab.nodeIds.push(copy.id)
         created.push(copy.id)
       }
+      doc.bindings.push(...cloned.bindings)
     }
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'node.mirror_horizontal') {
     const axis = cmd.axisX ?? ab.width / 2
-    const created: string[] = []
-    for (const id of cmd.ids) {
-      const orig = doc.nodes[id]
-      if (!orig) continue
+    const sourceNodes = expandWithGroupDescendants(doc, cmd.ids)
+    const cloned = cloneSubgraph(sourceNodes, doc.bindings, (orig) => {
       const mirrored = mirrorNodeX(orig, axis)
-      mirrored.id = nextUid(orig.type.slice(0, 2))
       mirrored.roleTag = 'Mirrored'
-      doc.nodes[mirrored.id] = mirrored
-      ab.nodeIds.push(mirrored.id)
-      created.push(mirrored.id)
+      return mirrored
+    })
+    const created: string[] = []
+    for (const copy of cloned.nodes) {
+      doc.nodes[copy.id] = copy
+      ab.nodeIds.push(copy.id)
+      created.push(copy.id)
     }
+    doc.bindings.push(...cloned.bindings)
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'node.group') {
@@ -281,17 +307,27 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   }
   if (cmd.type === 'node.align') return applyAlignment(doc, cmd.ids, cmd.mode)
   if (cmd.type === 'component.save') {
-    const valid = cmd.ids.map((id) => doc.nodes[id]).filter((n): n is ProfileNode => Boolean(n))
+    const valid = expandWithGroupDescendants(doc, cmd.ids)
     if (!valid.length) return { ok: false, code: 'INVALID_COMMAND', reason: '請先選取至少一個物件再存為個人元件' }
     const boxes = valid.filter((n) => n.type !== 'group').map(getNodeBounds)
     const minX = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0
     const minY = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0
     const compId = nextUid('comp')
+    const validIdSet = new Set(valid.map((n) => n.id))
+    const internalBindings = extractInternalBindings(doc.bindings, validIdSet)
+    const shifted = valid.map((n) => {
+      const c = shiftNode(n, -minX, -minY)
+      if (c.parentId && !validIdSet.has(c.parentId)) c.parentId = null
+      if (c.type === 'group') c.childIds = c.childIds.filter((cid) => validIdSet.has(cid))
+      if (c.type === 'branch' && c.attachTrenchId && !validIdSet.has(c.attachTrenchId)) c.attachTrenchId = null
+      if (c.type === 'callout' && c.targetNodeId && !validIdSet.has(c.targetNodeId)) c.targetNodeId = undefined
+      return c
+    })
     doc.components.push({
       id: compId,
       name: cmd.name.trim() || `我的元件 ${doc.components.length + 1}`,
-      nodes: valid.map((n) => shiftNode(n, -minX, -minY)),
-      bindings: [],
+      nodes: shifted,
+      bindings: internalBindings,
     })
     return { ok: true, createdIds: [compId] }
   }
@@ -301,19 +337,19 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     const targetAb = getActiveArtboard(doc, cmd.artboardId)
     const ox = cmd.x ?? Math.round(targetAb.width * 0.35)
     const oy = cmd.y ?? Math.round(targetAb.height * 0.3)
-    const idMap = new Map<string, string>()
-    for (const orig of comp.nodes) idMap.set(orig.id, nextUid(orig.type.slice(0, 2)))
+    const cloned = cloneSubgraph(
+      comp.nodes,
+      comp.bindings ?? [],
+      (orig) => shiftNode(orig, ox, oy),
+      { source: provenance, note: `由個人元件「${comp.name}」插入` },
+    )
     const created: string[] = []
-    for (const orig of comp.nodes) {
-      const copy = shiftNode(orig, ox, oy)
-      copy.id = idMap.get(orig.id)!
-      copy.parentId = orig.parentId && idMap.has(orig.parentId) ? idMap.get(orig.parentId)! : null
-      if (copy.type === 'group') copy.childIds = copy.childIds.map((c) => idMap.get(c) ?? c)
-      copy.provenance = { source: provenance, note: `由個人元件「${comp.name}」插入` }
+    for (const copy of cloned.nodes) {
       doc.nodes[copy.id] = copy
       targetAb.nodeIds.push(copy.id)
       created.push(copy.id)
     }
+    doc.bindings.push(...cloned.bindings)
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'component.delete') {
@@ -345,6 +381,13 @@ export class ProfileCommandBus {
     this.dirtyFlag = dirty
   }
 
+  setActiveArtboard(id: string): boolean {
+    if (!this.doc.artboards.some((a) => a.id === id)) return false
+    if (this.doc.activeArtboardId === id) return true
+    this.doc = { ...this.doc, activeArtboardId: id }
+    return true
+  }
+
   dispatch(cmd: SemanticCommand, opts: DispatchOptions = {}): CommandResult {
     return this.dispatchBatch([cmd], opts)
   }
@@ -356,9 +399,9 @@ export class ProfileCommandBus {
     const createdIds: string[] = []
     const affectedIds: string[] = []
 
-    for (const cmd of cmds) {
-      const res = applySingleCommand(working, cmd, provenance)
-      if (!res.ok) return res
+    for (let i = 0; i < cmds.length; i++) {
+      const res = applySingleCommand(working, cmds[i], provenance)
+      if (!res.ok) return { ...res, commandIndex: i }
       if (res.createdIds) createdIds.push(...res.createdIds)
       if (res.affectedIds) affectedIds.push(...res.affectedIds)
     }
@@ -377,7 +420,11 @@ export class ProfileCommandBus {
   undo(): boolean {
     const prev = this.undoStack.pop()
     if (!prev) return false
-    this.redoStack.push(deepClone(this.doc))
+    const redoEntry = deepClone(this.doc)
+    if (redoEntry.artboards.some((a) => a.id === prev.activeArtboardId)) {
+      redoEntry.activeArtboardId = prev.activeArtboardId
+    }
+    this.redoStack.push(redoEntry)
     this.doc = prev
     this.dirtyFlag = true
     return true
@@ -386,7 +433,11 @@ export class ProfileCommandBus {
   redo(): boolean {
     const next = this.redoStack.pop()
     if (!next) return false
-    this.undoStack.push(deepClone(this.doc))
+    const undoEntry = deepClone(this.doc)
+    if (undoEntry.artboards.some((a) => a.id === next.activeArtboardId)) {
+      undoEntry.activeArtboardId = next.activeArtboardId
+    }
+    this.undoStack.push(undoEntry)
     this.doc = next
     this.dirtyFlag = true
     return true

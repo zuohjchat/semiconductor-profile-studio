@@ -236,12 +236,12 @@ export function createStudioStore() {
     toastTone: 'info' as 'info' | 'warn' | 'error',
   })
 
-  let toastTimer: number | undefined
+  let toastTimer: ReturnType<typeof setTimeout> | undefined
   function showToast(msg: string, tone: 'info' | 'warn' | 'error' = 'info') {
     ui.toast = msg
     ui.toastTone = tone
-    window.clearTimeout(toastTimer)
-    toastTimer = window.setTimeout(() => { ui.toast = '' }, 2800)
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => { ui.toast = '' }, 2800)
   }
 
   const doc = computed<ProfileDocument>(() => {
@@ -326,9 +326,20 @@ export function createStudioStore() {
   }
 
   function exportSprofileText(): string {
+    // Exporting a local .sprofile copy must NOT clear server dirty state (HD-08 / acceptance 2.1)
+    return serializeDocument(bus.getDocument())
+  }
+
+  function markSaved() {
     bus.markSaved()
     version.value++
-    return serializeDocument(bus.getDocument())
+  }
+
+  function loadDocument(nextDoc: ProfileDocument, dirty = false) {
+    bus.replaceDocument(nextDoc, dirty)
+    version.value++
+    ui.selectedIds = []
+    ui.editingGroupId = null
   }
 
   function setTheme(theme: UiTheme) {
@@ -349,10 +360,7 @@ export function createStudioStore() {
   }
 
   function switchArtboard(id: string) {
-    const d = deepClone(bus.getDocument())
-    if (!d.artboards.some((a) => a.id === id)) return
-    d.activeArtboardId = id
-    bus.replaceDocument(d, bus.isDirty())
+    if (!bus.setActiveArtboard(id)) return
     version.value++
     ui.selectedIds = []
   }
@@ -376,8 +384,10 @@ export function createStudioStore() {
     undo,
     redo,
     loadTemplate,
+    loadDocument,
     importJsonText,
     exportSprofileText,
+    markSaved,
     setTheme,
     setWorkspace,
     setTool,

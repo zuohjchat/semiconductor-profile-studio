@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 1（V1.0 完整正式版）已完成**（Commit `f5f6471`；完成雙工作區、Clipper2 幾何核心、統一 Command Bus、類 Figma 結構樹、Pathfinder、4 套出版風格、多畫板、底圖比對、個人元件庫與純淨匯出）；第三輪設計已收斂，下一步依 [施工提示詞](HANDOFF_PROMPTS.md) 執行第一波，進入 **Phase 2（V1.1：專案多版本資產庫、站台範例庫與 AI Command Bridge）**。
+- **目前階段**：**Phase 2（V1.1）Wave 1 已完成**（已修正四項 V1 核心缺陷、落地 SQLite 個人專案／圖面／版本歷史與回溯、頂列儲存／`Ctrl+S`／`Ctrl+Shift+S`／我的專案檔案庫 UI、以及 268.7 KB 無狀態 Node Headless Core CLI ＋ FastAPI AI Command Bridge 隔離候選）；下一步依 [施工提示詞](HANDOFF_PROMPTS.md) 進入 **Phase 2（V1.1）Wave 2（重用、站台公版、外部最小 MCP 與 `.pptx` 交付）**。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準
