@@ -415,10 +415,11 @@ class ProfileRepository:
             ).fetchone()
             return "ok", dict(updated) if updated else None
 
-    def update_candidate_status(self, owner: str, candidate_id: str, status: str) -> bool:
+    def discard_pending_candidate(self, owner: str, drawing_id: str, candidate_id: str) -> bool:
         with self._connect(write=True) as conn:
             cur = conn.execute(
-                "UPDATE profile_candidates SET status = ? WHERE id = ? AND owner = ?",
-                (status, candidate_id, owner),
+                """UPDATE profile_candidates SET status = 'discarded'
+                   WHERE id = ? AND owner = ? AND drawing_id = ? AND status = 'pending'""",
+                (candidate_id, owner, drawing_id),
             )
             return cur.rowcount > 0

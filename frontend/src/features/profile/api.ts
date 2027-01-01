@@ -335,8 +335,10 @@ export async function submitCandidateCommands(
   })
 }
 
-export async function applyCandidateOnServer(drawingId: string, candidateId: string, expectedEtag: string): Promise<void> {
-  await callJson(`/api/profile/drawings/${encodeURIComponent(drawingId)}/candidates/${encodeURIComponent(candidateId)}/apply`, {
+export async function applyCandidateOnServer(
+  drawingId: string, candidateId: string, expectedEtag: string,
+): Promise<{ drawing: DrawingRecord; candidateId: string; status: 'applied' }> {
+  return callJson(`/api/profile/drawings/${encodeURIComponent(drawingId)}/candidates/${encodeURIComponent(candidateId)}/apply`, {
     method: 'POST',
     write: true,
     body: { expectedEtag },

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import * as apiW2 from '../apiWave2'
-import type { ProfileDocument } from '../document/types'
 import type { StudioStore } from '../state/studioStore'
 import type { CloudWorkspace } from '../state/useCloudWorkspace'
 
@@ -15,7 +14,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:showGhost', val: boolean): void
   (e: 'loaded', cand: apiW2.CandidateDetail | null): void
-  (e: 'adopted'): void
 }>()
 
 const busy = ref(false)
@@ -24,8 +22,9 @@ const jsonDraft = ref('')
 
 const isStale = computed(() => {
   if (!props.candidate) return false
-  if (!props.cloud.state.workingEtag) return false
-  return props.candidate.baseEtag !== props.cloud.state.workingEtag
+  return props.candidate.drawingId !== props.cloud.state.drawingId ||
+    props.candidate.baseEtag !== props.cloud.state.workingEtag ||
+    props.candidate.status !== 'pending'
 })
 
 const diffStats = computed(() => {
@@ -37,57 +36,27 @@ const diffStats = computed(() => {
   }
 })
 
-function applyCandidateToStore(candDoc: ProfileDocument) {
-  // Apply via real document node commands so a SINGLE Ctrl+Z undoes the entire AI adoption!
-  const curDoc = props.store.doc.value
-  const cmds: Parameters<StudioStore['dispatchBatch']>[0] = []
-  for (const [id, candNode] of Object.entries(candDoc.nodes)) {
-    const existing = curDoc.nodes[id]
-    if (!existing) {
-      const targetAb = candDoc.artboards.find((a) => a.nodeIds.includes(id))?.id
-      cmds.push({ type: 'node.add', node: candNode, artboardId: targetAb })
-    } else if (JSON.stringify(existing) !== JSON.stringify(candNode)) {
-      cmds.push({ type: 'node.update', id, patch: candNode })
-    }
-  }
-  if (!cmds.length) return { ok: true }
-  return props.store.dispatchBatch(cmds, { provenance: 'ai_candidate' })
-}
-
 async function onAdopt() {
-  if (!props.candidate) return
-  if (isStale.value) {
-    props.store.showToast('此候選的基準版本已過期，已保留目前工作內容，請重新產生候選', 'error')
-    return
-  }
-  busy.value = true
-  try {
-    const res = applyCandidateToStore(props.candidate.document)
-    if (!res.ok) return
-    if (props.cloud.state.drawingId && props.cloud.state.workingEtag && !props.candidate.id.startsWith('local_json_')) {
-      await apiW2.applyCandidateOnServer(props.cloud.state.drawingId, props.candidate.id, props.cloud.state.workingEtag)
-    }
+  const candidate = props.candidate
+  if (candidate && await props.cloud.adoptCandidate(candidate) && props.candidate?.id === candidate.id) {
     emit('loaded', null)
-    emit('adopted')
-    props.store.showToast('已整批採用 AI 候選（按一次 Ctrl+Z 即可完整復原）')
-  } catch (err) {
-    props.store.showToast(err instanceof Error ? err.message : '採用候選失敗', 'error')
-  } finally {
-    busy.value = false
   }
 }
 
 async function onDiscard() {
-  if (!props.candidate) return
+  const candidate = props.candidate
+  if (!candidate || candidate.drawingId !== props.cloud.state.drawingId) return
   busy.value = true
   try {
-    if (props.cloud.state.drawingId && !props.candidate.id.startsWith('local_json_')) {
-      await apiW2.discardCandidateOnServer(props.cloud.state.drawingId, props.candidate.id)
+    await apiW2.discardCandidateOnServer(candidate.drawingId, candidate.id)
+    if (props.candidate?.id === candidate.id) {
+      emit('loaded', null)
+      props.store.showToast('已捨棄 AI 候選，原圖內容維持不變')
     }
-    emit('loaded', null)
-    props.store.showToast('已捨棄 AI 候選，原圖內容維持不變')
   } catch (err) {
-    props.store.showToast(err instanceof Error ? err.message : '捨棄候選失敗', 'error')
+    if (props.candidate?.id === candidate.id) {
+      props.store.showToast(err instanceof Error ? err.message : '捨棄候選失敗', 'error')
+    }
   } finally {
     busy.value = false
   }
@@ -101,19 +70,13 @@ async function onImportJsonCandidate() {
       props.store.showToast('JSON 需包含非空 commands 陣列', 'error')
       return
     }
-    if (props.cloud.state.drawingId && props.cloud.state.workingEtag) {
-      const cand = await apiW2.submitCandidateCommands(props.cloud.state.drawingId, {
-        baseEtag: props.cloud.state.workingEtag,
-        commands,
-      })
-      emit('loaded', cand)
-      emit('update:showGhost', true)
-      jsonModalOpen.value = false
-      jsonDraft.value = ''
-      props.store.showToast('已驗證並載入 JSON 候選 Ghost 預覽')
-    } else {
-      props.store.showToast('請先將圖面歸檔至專案再匯入候選 JSON', 'error')
-    }
+    const candidate = await props.cloud.submitCandidate(commands)
+    if (!candidate) return
+    emit('loaded', candidate)
+    emit('update:showGhost', true)
+    jsonModalOpen.value = false
+    jsonDraft.value = ''
+    props.store.showToast('已驗證並載入 JSON 候選 Ghost 預覽')
   } catch (err) {
     props.store.showToast(err instanceof Error ? err.message : 'JSON 候選驗證失敗', 'error')
   }
@@ -136,10 +99,10 @@ defineExpose({ openJsonModal: () => { jsonModalOpen.value = true } })
     <button
       type="button"
       class="gb-btn adopt"
-      :disabled="busy || isStale"
+      :disabled="busy || isStale || cloud.state.candidateApplying || cloud.state.saveStatus === 'saving'"
       @click="onAdopt"
     >✓ 整批採用</button>
-    <button type="button" class="gb-btn" :disabled="busy" @click="onDiscard">✕ 捨棄</button>
+    <button type="button" class="gb-btn" :disabled="busy || cloud.state.candidateApplying" @click="onDiscard">✕ 捨棄</button>
   </div>
 
   <Teleport to="body">

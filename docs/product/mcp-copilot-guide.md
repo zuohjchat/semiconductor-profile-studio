@@ -1,4 +1,4 @@
-# External AI Agent & GitHub Copilot CLI MCP 操作指南
+# 外部 AI Agent 與 GitHub Copilot CLI 本機 MCP 操作指南
 
 本指南說明如何透過 Profile Studio 的 **薄型 MCP Server**（`backend/app/profile/mcp_server.py`）讓 **GitHub Copilot CLI** 或其他相容 MCP 的外部 Agent 讀取您授權的圖面、搜尋共用模組，並提交隔離的 **AI 候選（Ghost Candidate）** 供工程師審查採用。
 
@@ -40,7 +40,7 @@
 }
 ```
 
-> 若企業部署啟用 OIDC 登入，請透過核准的認證方式提供 `PROFILE_STUDIO_COOKIE` 與 `PROFILE_STUDIO_CONTEXT` 環境變數（切勿借用共用管理帳號或將金鑰寫入 Git）。
+> 此 stdio 橋接限本機示範的 loopback HTTP。企業環境使用已登入網站內的 JSON 候選匯入。企業 MCP 連線須等代理身分、工具授權範圍與稽核流程獲核准並驗收。
 
 ## 三、提供的最小 MCP 工具清單
 
@@ -57,7 +57,7 @@
 ## 四、用 Copilot CLI 嘗試第一張 AI 圖面（合成測試案例）
 
 1. 開啟瀏覽器連至 `http://127.0.0.1:8000/`，按左上角 **「⊞ 檔案庫」**，建立一個專案（例如 `SiC 650V Demo`）。
-2. 在 Copilot CLI 中輸入以下提示詞（可搭配您本機授權的 Excel 規格表）：
+2. 在 Copilot CLI 中輸入以下提示詞（請使用合成規格表）：
    > 「請先呼叫 `profile_list_capabilities` 與 `profile_list_drawings` 找到 `SiC 650V Demo` 專案，用 `profile_create_target_drawing` 建立一張名為 `SiC_Trench_AI_Draft` 的目標圖面，再呼叫 `profile_submit_candidate` 新增一層 N+ Substrate、一層 N- EPI（厚度規格 10 μm）、一個 Gate Trench（閘氧工程規格 50 ± 5 nm、視覺厚度 12 px）與對應標註。」
 3. 回到 Profile Studio 網頁，於檔案庫開啟 `SiC_Trench_AI_Draft`：
    - 畫布頂端自動浮現 **「✦ AI 候選」** 審查列，畫布以虛線半透明 Ghost 標出建議位置。

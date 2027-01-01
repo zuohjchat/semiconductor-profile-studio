@@ -33,14 +33,19 @@ const publishOpen = ref(false)
 
 watch(
   () => cloud.state.drawingId,
-  async (drwId) => {
+  async (drwId, _, onCleanup) => {
     activeCandidate.value = null
     if (!drwId) return
+    let current = true
+    onCleanup(() => { current = false })
     try {
       const list = await apiW2.listCandidates(drwId)
       const pending = list.find((c) => c.status === 'pending')
-      if (pending && cloud.state.drawingId === drwId) {
-        activeCandidate.value = await apiW2.getCandidate(drwId, pending.id)
+      if (!current || !pending || cloud.state.drawingId !== drwId) return
+      const candidate = await apiW2.getCandidate(drwId, pending.id)
+      if (current && cloud.state.drawingId === drwId && candidate.drawingId === drwId &&
+          candidate.status === 'pending' && !activeCandidate.value) {
+        activeCandidate.value = candidate
         showGhostPreview.value = true
       }
     } catch { /* non-blocking background candidate check */ }

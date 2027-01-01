@@ -2,6 +2,7 @@ import { reactive, watch } from 'vue'
 import { identity, revision as workspaceRevision } from '../../../shared/workspace'
 import * as api from '../api'
 import type { DrawingRecord, DrawingSummary, ProjectSummary, RevisionRecord, RevisionSummary } from '../api'
+import type { SemanticCommand } from '../commands/types'
 import type { StudioStore } from './studioStore'
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
@@ -14,7 +15,8 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
   let revListSeq = 0
   let previewSeq = 0
 
-  watch(() => store.doc.value.updatedAt, () => { editSeq++ }, { flush: 'sync' })
+  // Document edits replace the artboards array; switching the active view keeps it.
+  watch(() => store.doc.value.artboards, () => { editSeq++ }, { flush: 'sync' })
 
   const state = reactive({
     drawingId: null as string | null,
@@ -23,6 +25,7 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
     currentRevNum: null as number | null,
     workingEtag: null as string | null,
     saveStatus: 'idle' as SaveStatus,
+    candidateApplying: false,
     saveError: '' as string,
     hubOpen: false,
     saveAsOpen: false,
@@ -62,7 +65,8 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
   }
 
   // Isolate sensitive data on account switch or permission revocation
-  watch([() => identity.value?.owner, () => identity.value?.context, workspaceRevision], () => {
+  // Read the revision through a getter so Vue compares values after an identity refresh.
+  watch([() => identity.value?.owner, () => identity.value?.context, () => workspaceRevision.value], () => {
     contextEpoch++
     hubSeq++
     clearBinding()
@@ -133,6 +137,7 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
   }
 
   async function saveWorking(): Promise<boolean> {
+    if (state.candidateApplying) return false
     if (!state.drawingId || !state.workingEtag) {
       state.saveAsOpen = true
       await refreshHub()
@@ -278,6 +283,7 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
   }
 
   async function commitNewRevision(note: string): Promise<boolean> {
+    if (state.candidateApplying) return false
     if (!state.drawingId || !state.workingEtag) return false
     const ctx = contextEpoch
     const epoch = docEpoch
@@ -316,6 +322,7 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
   }
 
   async function restoreFromRevision(revNum: number): Promise<boolean> {
+    if (state.candidateApplying) return false
     if (!state.drawingId || !state.workingEtag) return false
     if (store.isDirty.value && !window.confirm(`目前畫布尚有未儲存修改，確定要放棄未存內容並從 v${revNum} 回溯建立新版本？`)) {
       return false
@@ -353,6 +360,68 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
     }
   }
 
+  async function submitCandidate(commands: SemanticCommand[]): Promise<api.CandidateDetail | null> {
+    const { drawingId, workingEtag } = state
+    if (!drawingId || !workingEtag) throw Error('請先將圖面歸檔至專案再匯入候選 JSON')
+    const epoch = docEpoch
+    const revision = workspaceRevision.value
+    const candidate = await api.submitCandidateCommands(drawingId, { baseEtag: workingEtag, commands })
+    if (epoch !== docEpoch || revision !== workspaceRevision.value ||
+        state.drawingId !== drawingId || candidate.drawingId !== drawingId) return null
+    return candidate
+  }
+
+  async function adoptCandidate(candidate: api.CandidateSummary): Promise<boolean> {
+    const { drawingId, workingEtag } = state
+    if (state.candidateApplying || state.saveStatus === 'saving') return false
+    if (!drawingId || !workingEtag || candidate.drawingId !== drawingId ||
+        candidate.baseEtag !== workingEtag || candidate.status !== 'pending') {
+      store.showToast('此候選的基準已過期，請重新產生候選', 'error')
+      return false
+    }
+    if (store.isDirty.value) {
+      store.showToast('請先儲存目前的編輯，再以新基準產生候選', 'warn')
+      return false
+    }
+
+    const sentSeq = editSeq
+    const epoch = docEpoch
+    const revision = workspaceRevision.value
+    const isCurrent = () => epoch === docEpoch && revision === workspaceRevision.value && state.drawingId === drawingId
+    state.candidateApplying = true
+    try {
+      const result = await api.applyCandidateOnServer(drawingId, candidate.id, workingEtag)
+      if (!isCurrent()) return false
+      const drawing = result?.drawing
+      if (result?.status !== 'applied' || result.candidateId !== candidate.id ||
+          drawing?.id !== drawingId || !drawing.document || !drawing.workingEtag ||
+          drawing.workingEtag === workingEtag) {
+        throw Error('採用回應不完整')
+      }
+      if (editSeq !== sentSeq || state.workingEtag !== workingEtag) {
+        const detail = '候選已儲存至伺服器。此分頁已有後續操作，請載入伺服器版或另存目前圖面。'
+        state.conflict = { open: true, detail, serverDrawing: drawing }
+        store.showToast(detail, 'warn')
+        return true
+      }
+      store.applySavedDocument(drawing.document)
+      applyDrawingMeta(drawing)
+      state.saveStatus = 'saved'
+      state.saveError = ''
+      state.conflict = { open: false, detail: '', serverDrawing: null }
+      store.showToast('已整批採用並儲存 AI 候選（Ctrl+Z 可復原）')
+      return true
+    } catch (err) {
+      if (isCurrent()) {
+        const detail = err instanceof Error ? err.message : '採用候選失敗'
+        store.showToast(detail + '。目前畫布已保留，請重新開啟圖面確認伺服器結果。', 'error')
+      }
+      return false
+    } finally {
+      state.candidateApplying = false
+    }
+  }
+
   function resolveConflictLoadLatest() {
     const srv = state.conflict.serverDrawing
     if (!srv) return
@@ -387,6 +456,8 @@ export function createCloudWorkspace(store: StudioStore, getThumbnail: () => str
     selectPreviewRevision,
     commitNewRevision,
     restoreFromRevision,
+    submitCandidate,
+    adoptCandidate,
     resolveConflictLoadLatest,
     resolveConflictSaveCopy,
   }

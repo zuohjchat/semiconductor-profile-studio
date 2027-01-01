@@ -315,7 +315,11 @@ class ProfileService:
         cand = self.repo.get_candidate(owner, drawing_id, candidate_id)
         if not cand:
             raise LookupError("candidate not found")
-        self.repo.update_candidate_status(owner, candidate_id, "discarded")
+        if not self.repo.discard_pending_candidate(owner, drawing_id, candidate_id):
+            current = self.repo.get_candidate(owner, drawing_id, candidate_id)
+            if current and current["status"] == "discarded":
+                return
+            raise CoreExecutionError("此候選已被處理，無法捨棄", code="CANDIDATE_NOT_PENDING", status_code=409)
 
     @staticmethod
     def _format_candidate(row: dict, elapsed_ms: float, deduplicated: bool) -> dict:

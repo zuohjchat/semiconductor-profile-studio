@@ -162,7 +162,10 @@ def build_router(service: ProfileService) -> APIRouter:
 
     @router.delete("/drawings/{drawing_id}/candidates/{candidate_id}", dependencies=write_guard)
     def discard_candidate(request: Request, drawing_id: str, candidate_id: str):
-        service.discard_candidate(_owner(request), drawing_id, candidate_id)
-        return {"ok": True}
+        def discard():
+            service.discard_candidate(_owner(request), drawing_id, candidate_id)
+            return {"ok": True}
+
+        return _wrap_errors(discard)
 
     return router

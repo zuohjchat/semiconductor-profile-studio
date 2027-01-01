@@ -7,6 +7,7 @@ from pptx import Presentation
 from pptx.oxml.ns import qn
 
 from app.profile.pptx_exporter import export_document_to_pptx
+from app.profile.pptx_materials import MATERIALS
 
 
 def _complex_test_doc(pub_style: str = "corporate") -> dict:
@@ -130,3 +131,35 @@ def test_artboard_filtering_and_legacy_material_aliases():
     assert len(prs.slides) == 1
     texts = [s.text_frame.text for s in prs.slides[0].shapes if s.has_text_frame]
     assert any("N+ Substrate" in t or "N⁺ Substrate" in t for t in texts)
+
+
+@pytest.mark.parametrize(("non_uniform", "scale_label"), [(True, "Not to Scale"), (False, "Calibrated Scale")])
+def test_calibrated_artboard_scale_label_respects_non_uniform_hint(non_uniform, scale_label):
+    doc = _complex_test_doc()
+    doc["artboards"][1]["styleOverrides"] = {"nonUniformHint": non_uniform}
+    data, _ = export_document_to_pptx(doc, artboard_ids=["ab_2"])
+    slide = Presentation(io.BytesIO(data)).slides[0]
+    texts = {shape.name: shape.text for shape in slide.shapes if shape.has_text_frame}
+    assert texts["Sidebar: Scale Meta"].startswith(f"Scale: {scale_label}")
+    if non_uniform:
+        assert "非等比例工程示意" in texts["Scale Warning Text"]
+        assert all("Calibrated Scale" not in text for text in texts.values())
+    else:
+        assert "Scale Warning Text" not in texts
+
+
+def test_legend_discloses_overflow_without_omitting_drawing_shapes():
+    doc = _complex_test_doc()
+    materials = [*MATERIALS, "legacy_custom_oxide"]
+    doc["nodes"] = {
+        mat: {**doc["nodes"]["l_sub"], "id": mat, "name": mat, "mat": mat, "y": 22 * index}
+        for index, mat in enumerate(materials)
+    }
+    doc["artboards"][0]["nodeIds"] = materials
+    data, _ = export_document_to_pptx(doc, artboard_ids=["ab_1"])
+    slide = Presentation(io.BytesIO(data)).slides[0]
+    names = [shape.name for shape in slide.shapes]
+    notice = next(shape for shape in slide.shapes if shape.name == "Sidebar: Legend Overflow")
+    assert len([name for name in names if name.startswith("Legend Swatch:")]) == 17
+    assert notice.text == "+1 not listed (圖例省略)"
+    assert any("legacy_custom_oxide" in name for name in names if not name.startswith("Legend"))

@@ -234,12 +234,34 @@ def test_native_editable_drawingml_pptx_export(tmp_path):
     assert not any("Customer XYZ" in t for t in texts)
 
 
+def test_mcp_rejects_enterprise_urls_and_does_not_forward_browser_session(monkeypatch):
+    import httpx
+    import pytest
+
+    with pytest.raises(ValueError, match="loopback"):
+        ProfileMcpBridge(base_url="https://studio.example.test")
+
+    monkeypatch.setenv("PROFILE_STUDIO_COOKIE", "demo-cookie=synthetic")
+    monkeypatch.setenv("PROFILE_STUDIO_CONTEXT", "synthetic")
+
+    def inspect(request):
+        assert "cookie" not in request.headers
+        assert "x-foundry-context" not in request.headers
+        return httpx.Response(401, json={"detail": "unauthenticated"})
+
+    with httpx.Client(base_url="http://127.0.0.1", transport=httpx.MockTransport(inspect)) as client:
+        result = ProfileMcpBridge(client=client).call_tool("profile_submit_candidate", {
+            "drawingId": "drw_target", "baseEtag": "demo-etag", "commands": [],
+        })
+    assert result["status"] == 401
+
+
 def test_mcp_stdio_protocol_and_isolated_candidate_flow(tmp_path):
     app = create_app(tmp_path / "mcp.db")
-    api = TestClient(app)
+    api = TestClient(app, base_url="http://127.0.0.1")
     proj = api.post("/api/profile/projects", json={"name": "MCP Copilot Project", "techTag": "SiC"}).json()
 
-    bridge = ProfileMcpBridge(base_url="http://testserver", client=api)
+    bridge = ProfileMcpBridge(base_url="http://127.0.0.1", client=api)
 
     # 1. MCP initialize & tools/list
     init_res = bridge.handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})

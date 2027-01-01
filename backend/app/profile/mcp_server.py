@@ -7,9 +7,9 @@ and isolated AI Candidate workflow — never directly mutating working drawings 
 Usage:
     uv run --directory backend python -m app.profile.mcp_server
 Environment variables:
-    PROFILE_STUDIO_URL     Base URL of Profile Studio (default: http://127.0.0.1:8000)
-    PROFILE_STUDIO_COOKIE  Optional Cookie header for authenticated enterprise sessions
-    PROFILE_STUDIO_CONTEXT Optional X-Foundry-Context header
+    PROFILE_STUDIO_URL     Loopback URL of a local demo (default: http://127.0.0.1:8000)
+
+Enterprise forwarding requires a separately approved delegated identity and is disabled.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import json
 import os
 import sys
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -134,20 +135,14 @@ def _blank_doc(name: str) -> dict[str, Any]:
 class ProfileMcpBridge:
     def __init__(self, base_url: str | None = None, client: httpx.Client | None = None):
         self.base_url = (base_url or os.getenv("PROFILE_STUDIO_URL", "http://127.0.0.1:8000")).rstrip("/")
-        self.cookie = os.getenv("PROFILE_STUDIO_COOKIE", "").strip()
-        self.context = os.getenv("PROFILE_STUDIO_CONTEXT", "").strip()
-        self._client = client or httpx.Client(base_url=self.base_url, timeout=30.0)
-
-    def _headers(self) -> dict[str, str]:
-        h: dict[str, str] = {"Origin": self.base_url}
-        if self.cookie:
-            h["Cookie"] = self.cookie
-        if self.context:
-            h["X-Foundry-Context"] = self.context
-        return h
+        url = urlsplit(self.base_url)
+        if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"}
+                or url.username is not None or url.password is not None or url.path or url.query or url.fragment):
+            raise ValueError("MCP supports only a loopback Profile Studio demo URL")
+        self._client = client or httpx.Client(base_url=self.base_url, timeout=30.0, trust_env=False)
 
     def _req(self, method: str, path: str, *, params: dict | None = None, body: dict | None = None) -> dict[str, Any]:
-        res = self._client.request(method, path, params=params, json=body, headers=self._headers())
+        res = self._client.request(method, path, params=params, json=body, headers={"Origin": self.base_url}, follow_redirects=False)
         data = res.json() if res.headers.get("content-type", "").startswith("application/json") else {"raw": res.text}
         if res.status_code >= 400:
             return {"ok": False, "status": res.status_code, "error": data}
@@ -164,7 +159,7 @@ class ProfileMcpBridge:
                 return drws
             return {"ok": True, "data": {"projects": projs.get("data", {}).get("items", []), "drawings": drws["data"].get("items", [])}}
         if name == "profile_get_drawing":
-            return self._req("GET", f"/api/profile/drawings/{args['drawingId']}")
+            return self._req("GET", f"/api/profile/drawings/{quote(args['drawingId'], safe='')}")
         if name == "profile_search_modules":
             q = str(args.get("query") or "")
             return self._req("GET", "/api/profile/modules", params={"q": q} if q else None)
@@ -182,9 +177,9 @@ class ProfileMcpBridge:
             }
             if args.get("requestId"):
                 payload["requestId"] = args["requestId"]
-            return self._req("POST", f"/api/profile/drawings/{args['drawingId']}/commands", body=payload)
+            return self._req("POST", f"/api/profile/drawings/{quote(args['drawingId'], safe='')}/commands", body=payload)
         if name == "profile_get_candidate_preview":
-            return self._req("GET", f"/api/profile/drawings/{args['drawingId']}/candidates/{args['candidateId']}")
+            return self._req("GET", f"/api/profile/drawings/{quote(args['drawingId'], safe='')}/candidates/{quote(args['candidateId'], safe='')}")
         return {"ok": False, "error": {"detail": f"Unknown tool: {name}"}}
 
     def handle_jsonrpc(self, msg: dict[str, Any]) -> dict[str, Any] | None:

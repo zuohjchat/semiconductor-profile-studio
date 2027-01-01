@@ -105,6 +105,64 @@ def build_trench_polygon(
     return pts
 
 
+def _compute_stepped_parts(
+    outer: Polygon, bounds: tuple[float, float, float, float], taper: float, radius: float,
+    ox_t: float, stepped: dict[str, Any], bottom_etch: bool, split_poly: bool, fill_ratio: float,
+) -> dict[str, Any]:
+    x, y, w, h = bounds
+    # Stepped trench: upper segment is wider, lower segment narrows by inset
+    depth_ratio = float(stepped["depthRatio"])
+    inset = float(stepped["inset"])
+    step_y = y + h * depth_ratio
+    xl1 = x + taper * depth_ratio
+    xr1 = x + w - taper * depth_ratio
+    xl2 = xl1 + inset
+    xr2 = xr1 - inset
+    inner_x = xl2 + min(ox_t, (xr2 - xl2) * 0.35) if ox_t > 0 else xl2
+    inner_r = xr2 - min(ox_t, (xr2 - xl2) * 0.35) if ox_t > 0 else xr2
+    # For stepped trench, upper gate sits in the upper wider cavity inside oxide
+    eff_ox = min(ox_t, (xr1 - xl1) * 0.32)
+    inner_y = y
+    inner_h = max(8.0, h - (0.0 if bottom_etch else eff_ox))
+    inner_box = (x + eff_ox, inner_y, max(8.0, w - 2.0 * eff_ox), inner_h)
+    oxide_poly = outer if ox_t > 0 else []
+
+    if split_poly and inner_h > 44.0:
+        sep_h = max(6.0, eff_ox * 0.7)
+        top_gap = max(0.0, inner_h * (1.0 - fill_ratio))
+        upper_y = y + top_gap
+        upper_h = max(10.0, step_y - sep_h - upper_y)
+        upper_w = max(8.0, (xr1 - xl1) - 2.0 * eff_ox)
+        upper_x = (x + w / 2.0) - upper_w / 2.0
+        lower_x = xl2
+        lower_w = max(8.0, xr2 - xl2)
+        lower_h = max(10.0, (y + h - (0.0 if bottom_etch else eff_ox)) - step_y)
+        lower_poly = build_trench_polygon(lower_x, step_y, lower_w, lower_h, taper=0.0, radius=max(0.0, radius - eff_ox * 0.6))
+        return {
+            "outer": outer,
+            "oxide": oxide_poly,
+            "fill": [],
+            "split": {
+                "upper_rect": (upper_x, upper_y, upper_w, upper_h),
+                "sep_rect": (lower_x, step_y - sep_h, lower_w, sep_h),
+                "lower_poly": lower_poly,
+                "lower_box": (lower_x, step_y, lower_w, lower_h),
+            },
+            "inner_box": (lower_x, y, lower_w, inner_h),
+            "bottom_etch": bottom_etch,
+        }
+
+    fill_poly = build_trench_polygon(
+        inner_x,
+        y + inner_h * (1.0 - fill_ratio),
+        max(6.0, inner_r - inner_x),
+        max(8.0, inner_h * fill_ratio),
+        taper=0.0,
+        radius=max(0.0, radius - ox_t * 0.6),
+    )
+    return {"outer": outer, "oxide": oxide_poly, "fill": fill_poly, "split": None, "inner_box": inner_box, "bottom_etch": bottom_etch}
+
+
 def compute_trench_parts(node: dict[str, Any]) -> dict[str, Any]:
     """Compute outer cavity, conformal oxide film, and inner poly/splitPoly parts matching CanvasNodes.vue."""
     x = float(node["x"])
@@ -125,57 +183,9 @@ def compute_trench_parts(node: dict[str, Any]) -> dict[str, Any]:
 
     # Inner cavity bounds after conformal oxide offset
     if stepped and float(stepped.get("inset", 0)) > 0 and 0.1 < float(stepped.get("depthRatio", 0)) < 0.9:
-        # Stepped trench: upper segment is wider, lower segment narrows by inset
-        depth_ratio = float(stepped["depthRatio"])
-        inset = float(stepped["inset"])
-        step_y = y + h * depth_ratio
-        xl1 = x + taper * depth_ratio
-        xr1 = x + w - taper * depth_ratio
-        xl2 = xl1 + inset
-        xr2 = xr1 - inset
-        inner_x = xl2 + min(ox_t, (xr2 - xl2) * 0.35) if ox_t > 0 else xl2
-        inner_r = xr2 - min(ox_t, (xr2 - xl2) * 0.35) if ox_t > 0 else xr2
-        # For stepped trench, upper gate sits in the upper wider cavity inside oxide
-        eff_ox = min(ox_t, (xr1 - xl1) * 0.32)
-        inner_y = y
-        inner_h = max(8.0, h - (0.0 if bottom_etch else eff_ox))
-        inner_box = (x + eff_ox, inner_y, max(8.0, w - 2.0 * eff_ox), inner_h)
-        oxide_poly = outer if ox_t > 0 else []
-
-        if split_poly and inner_h > 44.0:
-            sep_h = max(6.0, eff_ox * 0.7)
-            top_gap = max(0.0, inner_h * (1.0 - fill_ratio))
-            upper_y = y + top_gap
-            upper_h = max(10.0, step_y - sep_h - upper_y)
-            upper_w = max(8.0, (xr1 - xl1) - 2.0 * eff_ox)
-            upper_x = (x + w / 2.0) - upper_w / 2.0
-            lower_x = xl2
-            lower_w = max(8.0, xr2 - xl2)
-            lower_h = max(10.0, (y + h - (0.0 if bottom_etch else eff_ox)) - step_y)
-            lower_poly = build_trench_polygon(lower_x, step_y, lower_w, lower_h, taper=0.0, radius=max(0.0, radius - eff_ox * 0.6))
-            return {
-                "outer": outer,
-                "oxide": oxide_poly,
-                "fill": [],
-                "split": {
-                    "upper_rect": (upper_x, upper_y, upper_w, upper_h),
-                    "sep_rect": (lower_x, step_y - sep_h, lower_w, sep_h),
-                    "lower_poly": lower_poly,
-                    "lower_box": (lower_x, step_y, lower_w, lower_h),
-                },
-                "inner_box": (lower_x, y, lower_w, inner_h),
-                "bottom_etch": bottom_etch,
-            }
-
-        fill_poly = build_trench_polygon(
-            inner_x,
-            y + inner_h * (1.0 - fill_ratio),
-            max(6.0, inner_r - inner_x),
-            max(8.0, inner_h * fill_ratio),
-            taper=0.0,
-            radius=max(0.0, radius - ox_t * 0.6),
+        return _compute_stepped_parts(
+            outer, (x, y, w, h), taper, radius, ox_t, stepped, bottom_etch, split_poly, fill_ratio,
         )
-        return {"outer": outer, "oxide": oxide_poly, "fill": fill_poly, "split": None, "inner_box": inner_box, "bottom_etch": bottom_etch}
 
     # Standard U/V/Split-Gate Trench
     max_ox = max(0.0, (w - 2.0 * taper) * 0.42)

@@ -384,6 +384,19 @@ export class ProfileCommandBus {
     this.dirtyFlag = dirty
   }
 
+  applySavedDocument(nextDoc: ProfileDocument): void {
+    const snapshot = deepClone(this.doc)
+    this.doc = deepClone(nextDoc)
+    this.recordUndo(snapshot)
+    this.dirtyFlag = false
+  }
+
+  private recordUndo(snapshot: ProfileDocument): void {
+    this.undoStack.push(snapshot)
+    if (this.undoStack.length > 60) this.undoStack.shift()
+    this.redoStack = []
+  }
+
   setActiveArtboard(id: string): boolean {
     if (!this.doc.artboards.some((a) => a.id === id)) return false
     if (this.doc.activeArtboardId === id) return true
@@ -409,11 +422,7 @@ export class ProfileCommandBus {
       if (res.affectedIds) affectedIds.push(...res.affectedIds)
     }
 
-    if (!opts.skipHistory) {
-      this.undoStack.push(snapshot)
-      if (this.undoStack.length > 60) this.undoStack.shift()
-      this.redoStack = []
-    }
+    if (!opts.skipHistory) this.recordUndo(snapshot)
     this.doc = working
     this.doc.updatedAt = new Date().toISOString()
     this.dirtyFlag = true

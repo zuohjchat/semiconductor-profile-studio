@@ -342,6 +342,13 @@ export function createStudioStore() {
     ui.editingGroupId = null
   }
 
+  function applySavedDocument(nextDoc: ProfileDocument) {
+    bus.applySavedDocument(nextDoc)
+    version.value++
+    ui.selectedIds = []
+    ui.editingGroupId = null
+  }
+
   function setTheme(theme: UiTheme) {
     ui.theme = theme
     document.documentElement.dataset.theme = theme
@@ -385,6 +392,7 @@ export function createStudioStore() {
     redo,
     loadTemplate,
     loadDocument,
+    applySavedDocument,
     importJsonText,
     exportSprofileText,
     markSaved,

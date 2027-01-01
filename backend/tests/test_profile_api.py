@@ -259,7 +259,13 @@ def test_ai_command_bridge_isolation_and_atomic_errors(tmp_path):
         json={"expectedEtag": base_etag},
     )
     assert applied.status_code == 200
-    assert "ai_tr_new" in applied.json()["drawing"]["document"]["nodes"]
+    adopted = applied.json()["drawing"]
+    assert "ai_tr_new" in adopted["document"]["nodes"]
+    assert adopted["workingEtag"] != base_etag
+    rejected_discard = api.delete(f"/api/profile/drawings/{drw['id']}/candidates/{c_body['id']}")
+    assert rejected_discard.status_code == 409
+    assert api.get(f"/api/profile/drawings/{drw['id']}/candidates/{c_body['id']}").json()["status"] == "applied"
+    assert api.get(f"/api/profile/drawings/{drw['id']}").json()["workingEtag"] == adopted["workingEtag"]
 
 
 def test_cross_account_isolation_and_permissions(tmp_path, monkeypatch):
