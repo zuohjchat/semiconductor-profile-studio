@@ -29,6 +29,7 @@ const ghostBarRef = ref<InstanceType<typeof GhostCandidateBar>>()
 const cloud = createCloudWorkspace(store, () => buildThumbnailSvg())
 const activeCandidate = ref<apiW2.CandidateDetail | null>(null)
 const showGhostPreview = ref(true)
+const focusedGhostNodeId = ref<string | null>(null)
 const publishOpen = ref(false)
 
 watch(
@@ -371,6 +372,7 @@ onUnmounted(() => {
             :candidate-doc="activeCandidate?.document ?? null"
             :active-artboard-id="store.activeArtboard.value.id"
             :visible="showGhostPreview"
+            :focused-node-id="focusedGhostNodeId"
           />
         </template>
       </StudioCanvas>
@@ -381,7 +383,8 @@ onUnmounted(() => {
         :candidate="activeCandidate"
         :show-ghost="showGhostPreview"
         @update:show-ghost="showGhostPreview = $event"
-        @loaded="activeCandidate = $event"
+        @loaded="activeCandidate = $event; if (!$event) focusedGhostNodeId = null"
+        @focus-node="focusedGhostNodeId = $event"
       />
       <InspectorPanel :store="store" />
     </div>

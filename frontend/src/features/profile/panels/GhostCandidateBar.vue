@@ -16,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:showGhost', val: boolean): void
   (e: 'loaded', cand: apiW2.CandidateDetail | null): void
+  (e: 'focusNode', nodeId: string | null): void
 }>()
 
 const busy = ref(false)
@@ -94,8 +95,8 @@ defineExpose({
 </script>
 
 <template>
-  <StudioAi ref="ai" :store="store" :cloud="cloud" :candidate="candidate"
-    @loaded="emit('loaded', $event)" @preview="emit('update:showGhost', $event)" />
+  <StudioAi ref="ai" :store="store" :cloud="cloud" :candidate="candidate" :show-ghost="showGhost"
+    @loaded="emit('loaded', $event)" @preview="emit('update:showGhost', $event)" @focus-node="emit('focusNode', $event)" />
   <div v-if="candidate && !candidate.id.startsWith('studio-')" class="ghost-bar" title="外部候選缺少可驗證的依賴群組，須一起採用"  role="region" aria-label="AI 候選審查列">
     <span class="gb-badge">✦ AI 候選</span>
     <span class="gb-stat">+{{ diffStats.added }} 新增 · ~{{ diffStats.modified }} 修改</span>
@@ -137,26 +138,26 @@ defineExpose({
 .ghost-bar {
   position: absolute; top: 44px; left: 50%; transform: translateX(-50%); z-index: 25;
   display: flex; align-items: center; gap: 8px; padding: 5px 10px;
-  border-radius: 99px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16); font-size: 11.5px; color: var(--fg);
+  border-radius: 99px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  box-shadow: var(--shadow-md); font-size: 11.5px; color: var(--ink);
 }
 .gb-badge { font-weight: 700; color: var(--accent); }
 .gb-stat { color: var(--muted); }
-.gb-stale { padding: 1px 6px; border-radius: 99px; background: #fef3c7; color: #92400e; font-weight: 600; font-size: 11px; }
+.gb-stale { padding: 1px 6px; border-radius: 99px; background: var(--warning-soft); color: var(--warning); font-weight: 600; font-size: 11px; }
 .gb-btn {
-  height: 24px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border);
-  background: var(--bg); color: var(--fg); font-size: 11px; cursor: pointer;
+  height: 24px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--line-strong);
+  background: var(--surface-subtle); color: var(--ink); font-size: 11px; cursor: pointer;
 }
-.gb-btn.active { border-color: var(--accent); color: var(--accent); }
+.gb-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .gb-btn.adopt { background: #059669; border-color: #059669; color: #fff; font-weight: 600; }
 .gb-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .jm-backdrop {
-  position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, 0.45);
+  position: fixed; inset: 0; z-index: 80; background: var(--backdrop);
   display: grid; place-items: center; padding: 16px;
 }
 .jm-card {
-  width: min(560px, 100%); background: var(--surface); border: 1px solid var(--border);
-  border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; color: var(--fg);
+  width: min(560px, 100%); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; color: var(--ink);
 }
 .jm-hdr { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
 .jm-hint { margin: 0; font-size: 11.5px; color: var(--muted); }
