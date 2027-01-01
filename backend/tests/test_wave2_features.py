@@ -133,6 +133,19 @@ def test_public_publish_sanitizer_preview_and_cross_account_clone(tmp_path, monk
     assert pub.status_code == 201
     tpl_id = pub.json()["id"]
 
+    # 3b. Preview with drawingId must hash the saved server document, not a
+    # stale client document payload (frontend preview must pass drawingId,
+    # otherwise preview and confirm hash different documents -> 409).
+    stale_doc = _rich_doc()
+    stale_doc["nodes"]["gate_tr"]["name"] = "CHANGED_AFTER_SAVE"
+    prev_server = editor.post("/api/profile/templates/publish-preview", json={
+        "drawingId": drw["id"], "document": stale_doc,
+        "artboardIds": ["ab_1"], "publicName": "SiC_Public_Example",
+    })
+    assert prev_server.status_code == 200
+    assert prev_server.json()["previewHash"] == p_body["previewHash"]
+    assert "CHANGED_AFTER_SAVE" not in json.dumps(prev_server.json()["sanitizedDocument"])
+
     # 4. Another user (reader) can see Site Public Example, cannot see private drawing
     monkeypatch.setenv("FOUNDRY_DEMO", "reader")
     reader = TestClient(create_app(db))

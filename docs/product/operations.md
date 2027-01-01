@@ -62,7 +62,7 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 
 ### 外部 Excel Flow 本機解析與候選備援
 
-- 本機顯式解析器（不對 API / MCP 開放任意路徑）：`uv run --directory backend python -m app.profile.flow_import docs/product/examples/sic-flow.xlsx`（或 `.csv`）。同時支援列向與轉置表格，拒絕公式、NaN、非正數與超過 16×16 的試驗表。
+- 本機顯式解析器（不對 API / MCP 開放任意路徑）：`uv run --directory backend python -m app.profile.flow_import ../docs/product/examples/sic-flow.xlsx`（或 `../docs/product/examples/sic-flow.csv`，`--directory` 會切到 backend 目錄，故路徑須以 `../` 開頭）。同時支援列向與轉置表格，拒絕公式、NaN、非正數與超過 16×16 的試驗表。
 - 無 MCP 環境時，可將 [sic-flow.json](examples/sic-flow.json) 貼入頂列「匯出 ▾ → 匯入外部 AI 候選 JSON…」，於 Ghost 列點選「Flow 來源與補值」核對六站來源儲存格、補齊槽寬／開口位置／回蝕終點後重建並採用。
 
 ### Headless Core Bundle 同步檢查

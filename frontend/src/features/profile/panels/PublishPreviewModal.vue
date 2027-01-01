@@ -29,6 +29,7 @@ async function runPreview() {
   loading.value = true
   try {
     preview.value = await apiW2.previewPublicPublish({
+      drawingId: props.cloud.state.drawingId ?? undefined,
       document: props.store.doc.value,
       artboardIds: selectedAbIds.value,
       publicName: publicName.value || props.store.doc.value.name,
