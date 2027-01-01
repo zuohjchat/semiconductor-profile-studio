@@ -1,35 +1,39 @@
-# 交接提示詞
+# 反重力施工交接
 
-在產品倉根目錄選一段交辦。先讀 docs/product/README.md，依 decisions.md、roadmap-and-workplan.md 對照當波規格、工程案例與 acceptance.md。V1 基準 f5f6471。未經交辦不要提前開下一波。
+2027-01-01 第三輪審查已結束。從 Phase 2 Wave 1 開始，一次完成指定的一波。每段可獨立交辦。正式依據為 docs/product/README.md、decisions.md、當波 roadmap-and-workplan.md 與 acceptance.md。研究歸檔供參考。
 
-## 交叉審查｜反重力
+## Phase 2 Wave 1｜讓 RD 每天能存圖、找圖、還原
 
-> 請先看本次從 9b59561 到目前 main 的完整文件差異，特別是 HD-16 與九個知識概念的關係與 V1 實作。從 RD 趕簡報、重用別案結構、比較實驗三條路徑挑戰設計。哪些動作能省掉？哪些資訊應直接看見？用現有雙工作區實測；尚未實作的關鍵互動可做最小可操作原型，分開說明證據。試著推翻需要新服務或額外資料層的假設。指出最值得刪除、合併或改變的設計與理由。挑戰同目標多流程、跨目標重用與一模組多次使用是否有歧義。先回報，不開工。
+請在 zuohjchat/semiconductor-profile-studio 以最新 main 為基準，保留未提交工作。先讀 docs/product/README.md、HD-16～21、roadmap-and-workplan.md 和 acceptance.md 的 2.1，再依 UIUX、SASD、document-model、ai-control-architecture 對照 V1 實作。第三輪原型只借用互動設計，資料行為以正式文件為準。這輪直接施工，只做 Phase 2 Wave 1。
 
-## Phase 2 Wave 1｜安全保存與重用
+從 RD 臨時開圖到下次找回舊版，一次接通前後端。空白圖零必填，頂列提供儲存與版本。Ctrl+S 首次才選專案與圖名，之後更新工作稿。Ctrl+Shift+S 留新版。檔案庫先做我的專案、基本搜尋、縮圖、歷史預覽與回溯成新版。沿用雙工作區、既有快捷鍵、底圖保護、出版風格、舊檔及本機備援。實際操作兩種筆電尺寸與明暗主題，別讓新介面擠掉畫布。
 
-> 請依 docs/product/SASD.md、document-model.md 及 ai-control-architecture.md 完成 V1.1 第一波。從一張含貼膜、標註的舊圖出發，修好複製引用、未存與來源保護，讓 RD 可存回、另存新版、固定引用模組、局部覆寫、搜尋及安全分享副本。同一模組放兩次只改第二處，重開後確認互不影響。不要預建九套管理功能。用 SQLite 和現有身分權限做完當波 API。先在瀏覽器與無畫面環境驗證同一套命令與幾何，接通 Bridge 及 MCP 契約，AI 只寫候選。不要另寫幾何引擎。依 acceptance.md 驗證跨帳號、衝突、整批失敗與舊版重現。跑 python run.py check 及既有工作台回歸，列出實測與部署限制。新常駐服務另議。
+SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回覆、未存修改和換帳號。先重現並同輪修好切畫板清 Undo、複製引用斷裂、匯出誤清 dirty、來源保護缺口。回溯要真的還原內容，不能只改版號。
 
-## Phase 2 Wave 2｜從畫圖到交付
+沿用 TypeScript 核心，由 FastAPI 呼叫無狀態 Node CLI。提供 Schema 與命令批次驗證，成功只產生隔離候選，驗證錯誤、逾時與結果一致性。不新增常駐服務。本波不做外部 MCP、模型串接、公版、模組庫、Semantic Card 或製程時間軸。
 
-> 請依 docs/product/UIUX.md 與第一波實際 API 完成 V1.1 第二波。保留雙工作區的畫布面積與快捷鍵，讓 RD 能從空白直接開畫，在 Inspector 調外觀或規格，重用及升版模組，Ctrl+S 存工作稿、Ctrl+Shift+S 存新版，找回舊圖，處理 AI 候選，預覽並發布公版，Clone 後匯出可編輯 PPTX。保留本機備援。依 acceptance.md 實走大量圖面、雙分頁、斷線及跨帳號旅程，收斂同範圍的操作退化。跑 python run.py check 並交代實際簡報驗證結果。
+依 2.1 驗收完整操作與回歸，跑 python run.py check，收斂同範圍問題並更新實作狀態。回報 commit、操作路徑、實測證據與未驗企業條件。不要自動進入下一波。
 
-## Phase 3 Wave 1｜可採用的 AI 初稿
+## Phase 2 Wave 2｜重用與交付
 
-> 依 docs/product/ai-control-architecture.md 將自然語言或單站 Flow 編譯成可編輯候選，沿用 Bridge 與現有差異預覽。讓 RD 能逐項理解、微調、採用、拒絕並復原。測試有意封口、規格衝突與過期基準。依 roadmap-and-workplan.md、acceptance.md 實機驗收並跑 python run.py check，區分模型實測與替身測試。
+讀 docs/product 當波文件及上一波程式。依 HD-17～21 完成範本、公版白名單預覽與 Clone、固定版模組及升版覆寫、工程值和顯示分離、規格區間、文件共用變數、跨畫板樣式同步與可編輯 PPTX。用外部 Agent 透過最小 MCP 工具送候選，支援 JSON 備援及 Ghost 整批採用、捨棄與復原。實走 acceptance.md 2.2 與既有儲存旅程，跑 python run.py check，分開回報真實 Agent、PowerPoint 與替身測試。
 
-## Phase 3 Wave 2｜SEM 與局部精修
+## Phase 3 Wave 1｜網站局部精修
 
-> 依 docs/product/geometry.md 和 UIUX.md 延伸現有校正、疊合及捲簾，從授權影像建可修改輪廓，讓 RD 用一句話微調局部並預覽、復原。保留量測依據，無校正不填物理尺寸。用合成影像依 acceptance.md 實測、跑 python run.py check，說明不能可靠判讀的情境。
+依 docs/product/ai-control-architecture.md 與 UIUX.md 接企業 Gateway，先用一個後端指定的文字模型。用選取情境、Ghost、逐項審查完成局部微調及單站初稿，沿用既有候選契約。補上 Semantic Card 和授權檢索。依 acceptance.md 3.1 驗證方案隔離、衝突、自修邊界、失敗後可手動工作及成本。跑 python run.py check，區分實際模型與替身結果。
+
+## Phase 3 Wave 2｜SEM 與外部 Flow 試驗
+
+依 docs/product/geometry.md、工程案例及當波驗收完成 SEM 校正、輪廓候選與設計量測對照。用 Copilot CLI 等核准工具讀指定 Excel 和本機知識，透過 MCP 建關鍵站候選，集中處理缺值。實測無校正、無權限與缺資料，跑 python run.py check，記錄可複用規則和人工修正量。
 
 ## Phase 4 Wave 1｜製程演進
 
-> 依 docs/product/engineering-knowledge-model.md 的 S4 案例完成多站 Flow 編譯、實驗、時間軸與依賴重算。沿用模組、工作版本及畫板，分清參數、輸入結構、呈現。保留人工站與獨立分支，測同目標多流程、同流程跨目標、重複站點、多切面、回溯及下游未確認。依 acceptance.md 實走流程並跑 python run.py check。
+依 docs/product/document-model.md、工程案例與 UIUX.md 完成 Flow Mapping、分站命令、實驗方案、時間軸及依賴重算。保留目標、人工站與多切面。依 acceptance.md 實測 20 站、不同流程、共用模組多次使用、插站及手動與 AI 結果一致。跑 python run.py check 並回報實際旅程。
 
 ## Phase 4 Wave 2｜看懂實驗差異
 
-> 依 docs/product/UIUX.md 完成單站與最終元件比較，重用捲簾及並排視圖，從工程差額直接定位結構，交付 PNG 與可編輯 PPTX。驗證跨方案、跨版、缺切面與僅視覺變化。依 acceptance.md 實機比較操作成本並跑 python run.py check，勿增加簽核流程。
+依 docs/product 當波規格打通 Step、Final Product 與 Engineering Diff，雙向定位、捲簾、並排、三態疊圖與會議輸出。依 acceptance.md 和 AI 架構第九節驗證偏差、無法對應切面、完整 Flow 候選與人工修正成本。跑 python run.py check，回報可靠範圍與限制。
 
 ## 後續回饋
 
-> 先重現使用者的實際問題，回寫對應產品規格。依 HD-10、HD-13 判斷是否涉及可重現文件命令。沿用既有入口完成修改，驗證原工作路徑與相關回歸，提供操作證據與尚未驗證項目。
+先重現工作問題，更新相應權威文件。依 HD-10、13 判斷命令與授權影響，沿用既有入口，驗證原旅程與相關回歸。

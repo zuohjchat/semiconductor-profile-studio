@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="slate">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Semiconductor Profile Studio — Next-Gen Integrated UX Prototype (V1.1–V3.0)</title>
+<style>
+  /* ===== Design Tokens (Inheriting V1 Slate / Obsidian + Paper Decoupling) ===== */
+  :root, [data-theme="slate"] {
+    --bg-app: #eef2f6;
+    --surface: #ffffff;
+    --surface-subtle: #f8fafc;
+    --surface-hover: #f1f5f9;
+    --line: #dbe2ea;
+    --line-strong: #cbd5e1;
+    --ink: #0f172a;
+    --ink-secondary: #334155;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --accent-border: #93c5fd;
+    --canvas-bg: #e2e8f0;
+    --shadow-sm: 0 1px 3px rgba(15,23,42,.08);
+    --shadow-md: 0 8px 24px rgba(15,23,42,.12);
+    --shadow-lg: 0 18px 48px rgba(15,23,42,.20);
+    --hud-bg: rgba(255,255,255,0.90);
+    --ok: #16a34a; --ok-soft: #dcfce7;
+    --warn: #d97706; --warn-soft: #fef3c7;
+    --danger: #dc2626; --danger-soft: #fee2e2;
+    --ai: #7c3aed; --ai-soft: #f5f3ff; --ai-border: #c4b5fd;
+    --info: #0284c7; --info-soft: #e0f2fe;
+  }
+  [data-theme="obsidian"] {
+    --bg-app: #0b0f17;
+    --surface: #131926;
+    --surface-subtle: #1a2233;
+    --surface-hover: #222d42;
+    --line: #273248;
+    --line-strong: #364563;
+    --ink: #f1f5f9;
+    --ink-secondary: #cbd5e1;
+    --muted: #8b9bb4;
+    --accent: #60a5fa;
+    --accent-soft: rgba(59,130,246,.16);
+    --accent-border: rgba(96,165,250,.45);
+    --canvas-bg: #0f1420;
+    --shadow-sm: 0 1px 3px rgba(0,0,0,.35);
+    --shadow-md: 0 10px 28px rgba(0,0,0,.45);
+    --shadow-lg: 0 20px 56px rgba(0,0,0,.65);
+    --hud-bg: rgba(19,25,38,0.88);
+    --ok: #4ade80; --ok-soft: rgba(34,197,94,.16);
+    --warn: #fbbf24; --warn-soft: rgba(245,158,11,.16);
+    --danger: #f87171; --danger-soft: rgba(239,68,68,.18);
+    --ai: #a78bfa; --ai-soft: rgba(139,92,246,.18); --ai-border: rgba(167,139,250,.45);
+    --info: #38bdf8; --info-soft: rgba(14,165,233,.16);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100dvh; width: 100vw; overflow: hidden;
+    font-family: "Inter", "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+    font-size: 12px; color: var(--ink); background: var(--bg-app);
+    -webkit-font-smoothing: antialiased; user-select: none;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border: none; background: transparent; }
+
+  /* ===== App Shell ===== */
+  .app { display: flex; flex-direction: column; height: 100dvh; width: 100vw; overflow: hidden; }
+
+  /* ===== Single-Row Topbar (44px) ===== */
+  .topbar {
+    height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line);
+    z-index: 40;
+  }
+  .tb-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .brand-hub-btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px;
+    border-radius: 6px; border: 1px solid var(--line); background: var(--surface-subtle);
+    font-weight: 700; font-size: 12px; color: var(--ink); white-space: nowrap;
+  }
+  .brand-hub-btn:hover { background: var(--surface-hover); border-color: var(--accent-border); }
+  .brand-dot { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); display: inline-block; }
+  .doc-name {
+    width: 170px; height: 28px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid transparent; background: transparent; font-weight: 600; font-size: 12px;
+    text-overflow: ellipsis;
+  }
+  .doc-name:hover { border-color: var(--line); background: var(--surface-subtle); }
+  .doc-name:focus { outline: none; border-color: var(--accent); background: var(--surface); }
+  .rev-pill {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+    border-radius: 99px; border: 1px solid var(--line); background: var(--surface-subtle);
+    font-size: 11px; font-weight: 600; color: var(--ink-secondary); white-space: nowrap;
+  }
+  .rev-pill:hover { border-color: var(--accent); color: var(--accent); }
+  .dirty-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  .dirty-dot.dirty { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+
+  .seg {
+    display: inline-flex; padding: 2px; border-radius: 7px;
+    background: var(--surface-subtle); border: 1px solid var(--line);
+  }
+  .seg-btn {
+    height: 24px; padding: 0 8px; border-radius: 5px; font-size: 11px; font-weight: 600;
+    color: var(--muted); white-space: nowrap; transition: all .12s;
+  }
+  .seg-btn:hover { color: var(--ink); }
+  .seg-btn.active { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-sm); }
+
+  .tb-btn {
+    height: 28px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--surface-subtle); font-size: 11px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .tb-btn:hover { background: var(--surface-hover); border-color: var(--line-strong); }
+  .tb-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .tb-btn.ai-pill { background: var(--ai-soft); border-color: var(--ai-border); color: var(--ai); }
+  .tb-btn.ai-pill:hover { filter: brightness(0.96); }
+  .tb-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tb-btn.primary:hover { filter: brightness(1.06); }
+  .tb-icon {
+    width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--surface-subtle); display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px;
+  }
+  .tb-icon:hover { background: var(--surface-hover); }
+
+  /* ===== Main Workspace Area ===== */
+  .main-stage {
+    flex: 1; min-height: 0; position: relative; display: flex; overflow: hidden;
+  }
+
+  /* ===== Left Tool Rail (44px in Dock, Floating Bottom Capsule in HUD) ===== */
+  .tool-rail {
+    width: 44px; flex: none; background: var(--surface); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; align-items: center; padding: 8px 0; gap: 4px; z-index: 25;
+  }
+  .app.hud .tool-rail {
+    position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%);
+    width: auto; height: 42px; flex-direction: row; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: 99px; background: var(--hud-bg);
+    backdrop-filter: blur(12px); box-shadow: var(--shadow-md);
+  }
+  .rail-btn {
+    width: 32px; height: 32px; border-radius: 7px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; position: relative; color: var(--ink-secondary);
+    font-size: 14px; transition: all .12s;
+  }
+  .rail-btn:hover { background: var(--surface-hover); color: var(--ink); }
+  .rail-btn.active { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-border); }
+  .rail-key { font-size: 8px; opacity: .65; line-height: 1; margin-top: 1px; font-weight: 700; }
+  .rail-sep { width: 22px; height: 1px; background: var(--line); margin: 3px 0; }
+  .app.hud .rail-sep { width: 1px; height: 20px; margin: 0 3px; }
+
+  /* ===== Left Structure Tree (Strictly Z-Order of Active Canvas) ===== */
+  .side-panel {
+    width: 226px; flex: none; background: var(--surface); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; min-height: 0; z-index: 22; transition: width .15s;
+  }
+  .side-panel.right { width: 280px; border-right: none; border-left: 1px solid var(--line); }
+  .side-panel.collapsed { width: 0 !important; overflow: hidden; border: none; }
+  .app.hud .side-panel {
+    position: absolute; top: 44px; bottom: 52px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--hud-bg); backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-md);
+  }
+  .app.hud .side-panel.left { left: 10px; }
+  .app.hud .side-panel.right { right: 10px; }
+
+  .panel-hdr {
+    height: 34px; flex: none; padding: 0 10px; display: flex; align-items: center;
+    justify-content: space-between; border-bottom: 1px solid var(--line);
+    font-size: 11px; font-weight: 700; color: var(--ink-secondary);
+  }
+  .panel-body { flex: 1; overflow-y: auto; padding: 8px; }
+  .tree-sec-title {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--muted); padding: 6px 4px 4px;
+  }
+  .tree-row {
+    display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 6px;
+    cursor: pointer; font-size: 11.5px; color: var(--ink-secondary); margin-bottom: 2px;
+  }
+  .tree-row:hover { background: var(--surface-hover); color: var(--ink); }
+  .tree-row.selected { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.22); flex: none; }
+  .tree-tag {
+    margin-left: auto; font-size: 9.5px; padding: 1px 5px; border-radius: 4px;
+    background: var(--surface-subtle); border: 1px solid var(--line); color: var(--muted);
+  }
+  .tree-tag.mod { background: var(--info-soft); border-color: transparent; color: var(--info); }
+  .tree-tag.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+
+  /* ===== Center Canvas Column ===== */
+  .canvas-col {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative;
+    background: var(--canvas-bg); overflow: hidden;
+  }
+
+  /* Artboard / Cut Sub-Bar (30px) */
+  .ab-bar {
+    height: 32px; flex: none; background: var(--surface); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 10px; gap: 8px;
+    z-index: 18;
+  }
+  .ab-tabs { display: flex; align-items: center; gap: 5px; overflow-x: auto; }
+  .ab-tab {
+    height: 22px; padding: 0 9px; border-radius: 5px; border: 1px solid var(--line);
+    background: var(--surface-subtle); color: var(--ink-secondary); font-size: 11px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .ab-tab:hover { background: var(--surface-hover); }
+  .ab-tab.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .ab-pill-meta { font-size: 10px; color: var(--muted); font-weight: 500; }
+
+  /* Canvas Viewport */
+  .canvas-viewport {
+    flex: 1; min-height: 0; position: relative; display: flex; align-items: center;
+    justify-content: center; overflow: hidden;
+    background-image: radial-gradient(circle, rgba(100,116,139,.22) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .canvas-svg-wrap {
+    position: relative; max-width: 96%; max-height: 94%;
+    box-shadow: var(--shadow-lg); border-radius: 4px; overflow: hidden; background: #fff;
+    transition: transform .15s;
+  }
+  .canvas-svg-wrap svg { display: block; width: 100%; height: auto; max-height: 100%; }
+
+  /* Floating Top-Center Banners (AI Candidate / Diff Mode / Pinch-Off Alert) */
+  .float-banner {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px;
+    padding: 7px 12px; box-shadow: var(--shadow-md); display: flex; align-items: center;
+    gap: 10px; z-index: 30; max-width: 92%; font-size: 11.5px;
+  }
+  .float-banner.ai { border-color: var(--ai); background: var(--surface); }
+  .float-banner.danger { border-color: var(--danger); background: var(--surface); }
+  .float-banner.diff { border-color: var(--info); background: var(--surface); }
+
+  /* Contextual AI Floating Bar near Selection */
+  .ai-context-bar {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    background: var(--surface); border: 1.5px solid var(--ai-border); border-radius: 12px;
+    padding: 8px 10px; box-shadow: var(--shadow-lg); z-index: 32;
+    width: min(560px, 92%); display: flex; flex-direction: column; gap: 7px;
+  }
+  .ai-input-row { display: flex; align-items: center; gap: 6px; }
+  .ai-input {
+    flex: 1; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--surface-subtle); font-size: 12px;
+  }
+  .ai-input:focus { outline: none; border-color: var(--ai); }
+  .ai-presets { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ai-chip {
+    font-size: 10.5px; padding: 3px 8px; border-radius: 99px; border: 1px solid var(--line);
+    background: var(--surface-subtle); color: var(--ink-secondary);
+  }
+  .ai-chip:hover { border-color: var(--ai); color: var(--ai); background: var(--ai-soft); }
+  .ai-chip.danger-chip:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+
+  /* ===== Collapsible Bottom Process Timeline & Engineering Diff ===== */
+  .timeline-dock {
+    flex: none; background: var(--surface); border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; z-index: 26;
+  }
+  .tl-header {
+    height: 30px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; background: var(--surface-subtle); border-bottom: 1px solid var(--line);
+  }
+  .tl-controls { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; }
+  .tl-body {
+    display: flex; align-items: stretch; gap: 0; height: 92px; overflow: hidden;
+  }
+  .tl-steps-scroll {
+    flex: 1; display: flex; align-items: center; gap: 5px; padding: 8px 10px;
+    overflow-x: auto; min-width: 0;
+  }
+  .tl-final-pin {
+    flex: none; display: flex; align-items: center; padding: 8px 10px;
+    border-left: 1px solid var(--line); background: var(--surface-subtle);
+  }
+  .step-card {
+    flex: none; width: 104px; height: 68px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--surface); padding: 6px 7px; display: flex; flex-direction: column;
+    justify-content: space-between; cursor: pointer; transition: all .12s; text-align: left;
+    position: relative;
+  }
+  .step-card:hover { border-color: var(--accent-border); transform: translateY(-1px); }
+  .step-card.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+  .step-card.final { width: 120px; border-color: var(--accent-border); background: var(--accent-soft); }
+  .step-card.inserted { border-style: dashed; border-color: var(--ai); }
+  .step-top { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 700; color: var(--muted); }
+  .step-name { font-size: 11px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step-badge {
+    font-size: 9.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 3px;
+    padding: 1px 5px; border-radius: 4px; width: fit-content;
+  }
+  .st-sync { background: var(--ok-soft); color: var(--ok); }
+  .st-mod { background: var(--info-soft); color: var(--info); }
+  .st-imp { background: var(--warn-soft); color: var(--warn); }
+  .st-man { background: var(--danger-soft); color: var(--danger); }
+
+  /* Engineering Diff Drawer (inside Timeline when Diff active) */
+  .eng-diff-panel {
+    border-top: 1px solid var(--line); background: var(--surface); max-height: 148px;
+    overflow-y: auto; padding: 6px 10px;
+  }
+  .diff-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .diff-table th {
+    text-align: left; font-size: 10px; color: var(--muted); font-weight: 700;
+    padding: 4px 6px; border-bottom: 1px solid var(--line);
+  }
+  .diff-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  .diff-table tr.clickable:hover { background: var(--accent-soft); cursor: pointer; }
+  .diff-table tr.active-row { background: var(--warn-soft); font-weight: 600; }
+  .delta-pill {
+    font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+    display: inline-block;
+  }
+  .delta-pos { background: var(--warn-soft); color: var(--warn); }
+  .delta-zero { background: var(--surface-subtle); color: var(--muted); }
+  .delta-new { background: var(--ok-soft); color: var(--ok); }
+
+  /* ===== Inspector Sections ===== */
+  .insp-sec {
+    padding: 9px 0; border-bottom: 1px solid var(--line);
+  }
+  .insp-sec:last-child { border-bottom: none; }
+  .insp-title {
+    font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .04em; margin-bottom: 7px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .spec-card {
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--surface-subtle);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .spec-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .spec-label { font-size: 11px; font-weight: 600; color: var(--ink-secondary); display: flex; align-items: center; gap: 4px; }
+  .spec-input {
+    width: 78px; height: 24px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--line-strong);
+    background: var(--surface); font-weight: 700; font-size: 11.5px; text-align: right;
+  }
+  .spec-input:focus { outline: none; border-color: var(--accent); }
+  .badge {
+    font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;
+  }
+  .badge.spec { background: var(--accent-soft); color: var(--accent); }
+  .badge.vis { background: var(--warn-soft); color: var(--warn); }
+  .badge.sem { background: var(--ok-soft); color: var(--ok); }
+  .badge.mod { background: var(--info-soft); color: var(--info); }
+  .badge.danger { background: var(--danger-soft); color: var(--danger); }
+
+  .module-box {
+    border: 1px solid var(--accent-border); border-radius: 8px; padding: 8px;
+    background: var(--accent-soft); display: flex; flex-direction: column; gap: 6px;
+  }
+  .btn-sm {
+    height: 24px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line-strong);
+    background: var(--surface); font-size: 11px; font-weight: 600; color: var(--ink);
+  }
+  .btn-sm:hover { background: var(--surface-hover); }
+  .btn-sm.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-sm.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn-sm.ai { background: var(--ai); border-color: var(--ai); color: #fff; }
+
+  /* ===== Status Bar (24px) ===== */
+  .statusbar {
+    height: 24px; flex: none; background: var(--surface); border-top: 1px solid var(--line);
+    padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--muted); z-index: 30;
+  }
+
+  /* ===== Modals / Drawers (Workspace Hub, Module Upgrade, Revision History, Publish Check) ===== */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15,23,42,.52); backdrop-filter: blur(3px);
+    z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow-lg); width: min(980px, 96vw); max-height: 88dvh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-card.sm { width: min(560px, 94vw); }
+  .modal-hdr {
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; }
+  .hub-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 10px;
+  }
+  .hub-card {
+    border: 1px solid var(--line); border-radius: 9px; padding: 10px; background: var(--surface-subtle);
+    display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: all .12s;
+  }
+  .hub-card:hover { border-color: var(--accent); background: var(--surface); transform: translateY(-1px); }
+  .hub-thumb {
+    height: 76px; border-radius: 6px; background: #fff; border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .checklist-item {
+    display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--surface-subtle); margin-bottom: 6px;
+  }
+
+  /* ===== Split Curtain Handle ===== */
+  .curtain-line {
+    position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent);
+    pointer-events: none; z-index: 15;
+  }
+  .curtain-knob {
+    position: absolute; top: 50%; transform: translate(-50%, -50%);
+    width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+    box-shadow: var(--shadow-md); cursor: ew-resize; pointer-events: auto;
+  }
+
+  /* ===== Toast ===== */
+  .toast {
+    position: fixed; bottom: 36px; right: 16px; background: #0f172a; color: #f8fafc;
+    padding: 8px 13px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+    box-shadow: var(--shadow-md); z-index: 200; opacity: 0; pointer-events: none; transition: opacity .18s;
+  }
+  .toast.show { opacity: 1; }
+
+  /* ===== Candidate Review Floating Card ===== */
+  .cand-item {
+    display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 6px;
+    background: var(--surface-subtle); border: 1px solid var(--line); font-size: 11px;
+  }
+  .pulse-ring { animation: pulseHighlight 1.2s ease-in-out infinite; }
+  @keyframes pulseHighlight {
+    0%, 100% { stroke-opacity: 1; stroke-width: 3.5; }
+    50% { stroke-opacity: 0.35; stroke-width: 6; }
+  }
+
+  @media (max-width: 1300px) {
+    .doc-name { width: 130px; }
+    .side-panel { width: 206px; }
+    .side-panel.right { width: 256px; }
+  }
+</style>
+</head>
+<body>
+<div id="app" class="app">
+  <!-- ===== Topbar (44px) ===== -->
+  <header class="topbar">
+    <div class="tb-group">
+      <button class="brand-hub-btn" id="btnOpenHub" title="開啟專案檔案庫、我的範本與站台公版範例">
+        <span class="brand-dot"></span>
+        <span>檔案庫</span>
+      </button>
+      <input class="doc-name" id="docNameInput" value="SiC_650V_DTMOS_Gen3" title="點擊重新命名圖面" />
+      <button class="rev-pill" id="btnOpenRev" title="版本歷史與快速回溯 (Ctrl+Shift+S 存新版)">
+        <span class="dirty-dot" id="dirtyDot"></span>
+        <span id="revLabel">v3</span> ▾
+      </button>
+      <button class="tb-btn" id="btnSave" title="原地儲存工作內容 (Ctrl+S)">💾 儲存</button>
+    </div>
+
+    <div class="tb-group">
+      <div class="seg" role="group" aria-label="出版風格">
+        <button class="seg-btn active" data-pub="corporate">簡報風</button>
+        <button class="seg-btn" data-pub="ieee">論文風</button>
+        <button class="seg-btn" data-pub="cad">CAD風</button>
+        <button class="seg-btn" data-pub="monochrome">黑白風</button>
+      </div>
+      <button class="tb-btn" id="btnToggleDiff" title="開啟跨實驗 / 跨站雙層差異比較">◫ 差異比較</button>
+      <button class="tb-btn ai-pill" id="btnToggleAi" title="針對選取物件下達局部 AI 指令 (⌘J)">✦ AI 協作</button>
+    </div>
+
+    <div class="tb-group">
+      <div class="seg" role="group" aria-label="雙工作區切換">
+        <button class="seg-btn active" data-ws="dock">A·停駐</button>
+        <button class="seg-btn" data-ws="hud">B·浮動</button>
+      </div>
+      <button class="tb-icon" id="btnTheme" title="切換 Slate / Obsidian 介面主題（不影響圖紙色彩）">☾</button>
+      <button class="tb-btn" id="btnOpenPublish" title="發布至站台公版前淨化預覽">↗ 發布</button>
+      <button class="tb-btn primary" id="btnExport">匯出 PPTX/SVG</button>
+    </div>
+  </header>
+
+  <!-- ===== Main Stage ===== -->
+  <div class="main-stage">
+    <!-- Left Tool Rail -->
+    <nav class="tool-rail" aria-label="繪圖工具軌">
+      <button class="rail-btn active" data-tool="select" title="選取與直接操作 (V)"><span>↖</span><span class="rail-key">V</span></button>
+      <button class="rail-btn" data-tool="node" title="節點 / Bézier 編輯 (A)"><span>◈</span><span class="rail-key">A</span></button>
+      <button class="rail-btn" data-tool="pan" title="平移畫布 (H)"><span>✥</span><span class="rail-key">H</span></button>
+      <span class="rail-sep"></span>
+      <button class="rail-btn" data-tool="trench" title="建立溝槽 (T)"><span>⊔</span><span class="rail-key">T</span></button>
+      <button class="rail-btn" data-tool="layer" title="建立材料疊層 (L)"><span>▭</span><span class="rail-key">L</span></button>
+      <button class="rail-btn" data-tool="implant" title="建立摻雜區 (D)"><span>⬭</span><span class="rail-key">D</span></button>
+      <button class="rail-btn" data-tool="callout" title="工程標註 (M)"><span>⟋</span><span class="rail-key">M</span></button>
+      <span class="rail-sep"></span>
+      <button class="rail-btn" id="btnXray" title="薄層透視強化 X-Ray (X)"><span>◎</span><span class="rail-key">X</span></button>
+    </nav>
+
+    <!-- Left Structure Tree (Strictly Z-Order of Current Canvas) -->
+    <aside class="side-panel left" id="leftPanel">
+      <div class="panel-hdr">
+        <span>結構樹 · Z-Order</span>
+        <button class="btn-sm" style="height:20px;padding:0 5px;" id="btnCollapseLeft" title="收合">‹</button>
+      </div>
+      <div class="panel-body" id="structureTreeBody"></div>
+    </aside>
+
+    <!-- Center Canvas Column -->
+    <section class="canvas-col">
+      <!-- Artboard / Cut Sub-Bar -->
+      <div class="ab-bar">
+        <div class="ab-tabs" id="artboardTabs"></div>
+        <div class="tb-group">
+          <span class="ab-pill-meta" id="contextBreadcrumb">單圖模式 · 工程示意 (Not to Scale)</span>
+          <button class="btn-sm" id="btnToggleTimeline" style="height:22px;">⏱ 展開 20 站製程時間軸</button>
+        </div>
+      </div>
+
+      <!-- Canvas Viewport -->
+      <div class="canvas-viewport" id="canvasViewport">
+        <!-- Dynamic Floating Banners -->
+        <div id="floatingBannerMount"></div>
+
+        <!-- SVG Drawing Paper (Always Publication Color, Decoupled from UI Theme!) -->
+        <div class="canvas-svg-wrap" id="svgWrap" style="width: 780px;">
+          <svg id="mainSvg" viewBox="0 0 820 470" xmlns="http://www.w3.org/2000/svg"></svg>
+          <!-- Curtain Overlay when in Split Curtain Diff Mode -->
+          <div id="curtainLine" class="curtain-line" style="display:none; left:50%;">
+            <div id="curtainKnob" class="curtain-knob" title="左右拖曳比較 Baseline 與 Exp A">⇔</div>
+          </div>
+        </div>
+
+        <!-- Contextual AI Floating Input (Only shown when toggled, NOT a permanent right chatbot!) -->
+        <div id="aiContextBar" class="ai-context-bar" style="display:none;">
+          <div class="ai-input-row">
+            <span class="badge" style="background:var(--ai-soft);color:var(--ai);">✦ 針對選取：<strong id="aiTargetLabel">Gate Trench</strong></span>
+            <input class="ai-input" id="aiPromptInput" placeholder="輸入局部修改指令（例如：加深溝槽至 1.85 μm 並改成 Split-Gate）..." />
+            <button class="btn-sm ai" id="btnRunAi">產生候選</button>
+            <button class="btn-sm" id="btnCloseAi">✕</button>
+          </div>
+          <div class="ai-presets">
+            <button class="ai-chip" data-ai-preset="splitgate">⚡ 加深至 1.85 μm 並改 Split-Gate（候選預覽）</button>
+            <button class="ai-chip danger-chip" data-ai-preset="pinchoff">⚠ 加厚 Gate Oxide 至 380 nm（觸發 FILM_PINCH_OFF 邊界）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Bottom Process Timeline + Engineering Diff -->
+      <div class="timeline-dock" id="timelineDock" style="display:none;">
+        <div class="tl-header">
+          <div class="tl-controls">
+            <strong style="font-size:11px;">製程演進</strong>
+            <div class="seg" id="flowSeg">
+              <button class="seg-btn active" data-flow="A">Flow A (20站)</button>
+              <button class="seg-btn" data-flow="B">Flow B (+S04b 退火)</button>
+            </div>
+            <div class="seg" id="variantSeg">
+              <button class="seg-btn" data-var="base">Baseline</button>
+              <button class="seg-btn active" data-var="expA">Exp A (深槽 +20%)</button>
+              <button class="seg-btn" data-var="expB">Exp B (厚閘氧 55nm)</button>
+            </div>
+            <span id="diffModeControls" style="display:none; align-items:center; gap:5px;">
+              <span class="badge" style="background:var(--info-soft);color:var(--info);">比對：Baseline (v2) vs Exp A (v3)</span>
+              <div class="seg" id="diffViewSeg">
+                <button class="seg-btn active" data-diffview="curtain">捲簾比對</button>
+                <button class="seg-btn" data-diffview="overlay">差異高亮</button>
+                <button class="seg-btn" data-diffview="side">並排</button>
+              </div>
+            </span>
+          </div>
+          <div class="tb-group">
+            <button class="btn-sm" id="btnToggleEngDiff" style="height:22px;">📊 工程差異表 (3 項變動)</button>
+            <button class="btn-sm" id="btnHideTimeline" style="height:22px;">▾ 收合</button>
+          </div>
+        </div>
+        <div class="tl-body">
+          <div class="tl-steps-scroll" id="timelineSteps"></div>
+          <div class="tl-final-pin" id="timelineFinalPin"></div>
+        </div>
+        <div class="eng-diff-panel" id="engDiffPanel" style="display:none;">
+          <table class="diff-table">
+            <thead>
+              <tr>
+                <th>受影響站點 / 結構</th>
+                <th>參數鍵</th>
+                <th>Baseline (v2)</th>
+                <th>Exp A (v3)</th>
+                <th>差異</th>
+                <th>狀態</th>
+              </tr>
+            </thead>
+            <tbody id="engDiffTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Contextual Inspector -->
+    <aside class="side-panel right" id="rightPanel">
+      <div class="panel-hdr">
+        <span id="inspectorTitle">語境屬性檢查器</span>
+        <button class="btn-sm" style="height:20px;padding:0 5px;" id="btnCollapseRight" title="收合">›</button>
+      </div>
+      <div class="panel-body" id="inspectorBody"></div>
+    </aside>
+  </div>
+
+  <!-- ===== Bottom Status Bar (24px) ===== -->
+  <footer class="statusbar">
+    <div class="tb-group">
+      <span id="statusTool">工具：選取 (V)</span>
+      <span>·</span>
+      <span id="statusScale">比例模式：工程示意（非等比例提示已啟用）</span>
+      <span>·</span>
+      <span id="statusViewport">1440×900 最佳化</span>
+    </div>
+    <div class="tb-group">
+      <span>左欄：單畫布 Z-Order</span>
+      <span>|</span>
+      <span>底欄：跨站製程演進</span>
+      <span>|</span>
+      <span>獨立研究原型（未修改正式程式）</span>
+    </div>
+  </footer>
+</div>
+
+<!-- ===== Modals Mount ===== -->
+<div id="modalMount"></div>
+<div id="toast" class="toast"></div>
+
+<script>
+// ==================== REALISTIC SYNTHETIC SEMICONDUCTOR STATE ====================
+const state = {
+  theme: 'slate',
+  workspace: 'dock',
+  pubStyle: 'corporate', // corporate | ieee | cad | monochrome
+  xray: false,
+  dirty: false,
+  currentRev: 'v3',
+  selectedId: 'gate_ox',
+  activeArtboard: 'aa', // aa | bb | inset
+  timelineOpen: false,
+  flow: 'A', // A (20 steps) | B (21 steps with inserted S04b)
+  variant: 'expA', // base | expA | expB
+  activeStepId: 'FINAL', // S01..S20 | FINAL
+  diffMode: false,
+  diffView: 'curtain', // curtain | overlay | side
+  curtainPct: 50,
+  engDiffOpen: false,
+  spotlightNodeId: null,
+
+  // Engineering Spec vs Visual Display vs SEM Measurement (strictly separated!)
+  specs: {
+    substrate: { name: 'N⁺ 4H-SiC Substrate', mat: 'Substrate', specUm: 350, unit: 'μm', visualPx: 54, semVal: null, provenance: 'enterprise_spec', breakLine: true },
+    epi:       { name: 'N⁻ Drift Epitaxy', mat: 'N⁻ Epi', specUm: 10.0, unit: 'μm', visualPx: 148, semVal: 10.2, semNote: 'SEM-0814 · 已校正', provenance: 'enterprise_spec' },
+    trench:    { name: 'Gate Trench (Main)', mat: 'N⁺ Poly', baseDepth: 1.50, expADepth: 1.80, expBDepth: 1.50, widthUm: 0.80, angleDeg: 88, visualDepthPx: 176, semDepth: 1.78, provenance: 'user_specified', moduleRef: { id: 'mod_trench_gate', name: 'Trench Gate Module', pinnedVer: 'v1', latestVer: 'v2', defaultDepthV1: 1.50, defaultDepthV2: 1.80, overrideDepth: 1.70, detached: false } },
+    gate_ox:   { name: 'Gate Oxide (Conformal)', mat: 'SiO₂', baseNm: 50, expANm: 50, expBNm: 55, currentNm: 50, visualPx: 13, semNm: 57, semNote: 'SEM-0814 · 校正有效 (±1.5nm)', showSemOnCanvas: true, provenance: 'user_specified' },
+    iface:     { name: 'SiC/SiO₂ Interface Layer', mat: 'Interface', specNm: 2.0, unit: 'nm', visualPx: 4, semVal: 2.2, provenance: 'enterprise_spec' },
+    p_base:    { name: 'P-Base Channel', mat: 'P-Base', specUm: 0.65, unit: 'μm', visualPx: 46, provenance: 'user_specified' },
+    p_shield:  { name: 'P⁺ Bottom Shielding', mat: 'P⁺ Shield', specUm: 0.40, unit: 'μm', visualPx: 32, provenance: 'user_specified' },
+    metal:     { name: 'Source Metal (AlSiCu)', mat: 'Metal', specUm: 4.0, unit: 'μm', visualPx: 36, provenance: 'approved' },
+  },
+
+  // AI Candidate State
+  aiOpen: false,
+  aiCandidate: null, // null | { kind: 'splitgate' | 'pinchoff', items: [...] }
+};
+
+const STEPS_FLOW_A = [
+  { id: 'S01', name: 'Substrate', status: 'sync', desc: '350 μm 4H-SiC 基板準備' },
+  { id: 'S02', name: 'N⁻ Epitaxy', status: 'sync', desc: '10 μm 磊晶成長' },
+  { id: 'S03', name: 'Hard Mask', status: 'sync', desc: 'SiO₂ 硬遮罩微影定義' },
+  { id: 'S04', name: 'Trench Etch', status: 'mod', desc: '溝槽蝕刻：Baseline 1.50 μm → Exp A 1.80 μm (+20%)' },
+  { id: 'S05', name: 'Sacrificial Ox', status: 'imp', desc: '犧牲氧化（參數未變，貼壁輪廓隨 S04 延伸）' },
+  { id: 'S06', name: 'Gate Oxide', status: 'imp', desc: '50 nm 閘氧（膜厚規格未變，但深槽側壁面積與底部位置改變）' },
+  { id: 'S07', name: 'Poly Fill', status: 'imp', desc: 'N⁺ Poly 填充（依 S06 新內腔自動重算）' },
+  { id: 'S08', name: 'Poly CMP', status: 'imp', desc: '平坦化回蝕（受 S07 填充深度影響）' },
+  { id: 'S09', name: 'P-Base Imp', status: 'sync', desc: 'P-Base 離子佈植（獨立分支，未受 S04 深度直接影響）' },
+  { id: 'S10', name: 'N⁺ Source', status: 'sync', desc: 'N⁺ 源極佈植（獨立分支）' },
+  { id: 'S11', name: 'ILD Dep', status: 'sync', desc: '層間介電層沉積' },
+  { id: 'S12', name: 'Contact Etch', status: 'man', desc: '人工描繪站點：下游接觸窗與深槽距離需 RD 人工確認' },
+  { id: 'S13', name: 'Ti/TiN Barrier', status: 'sync', desc: '阻障層濺鍍' },
+  { id: 'S14', name: 'W Plug', status: 'sync', desc: '鎢插塞填充' },
+  { id: 'S15', name: 'Source Metal', status: 'imp', desc: '金屬規格不變，但下層結構輪廓已更新' },
+  { id: 'S16', name: 'Passivation', status: 'sync', desc: 'Si₃N₄ 護層' },
+  { id: 'S17', name: 'Pad Open', status: 'sync', desc: '焊墊開口' },
+  { id: 'S18', name: 'Backgrind', status: 'sync', desc: '背面減薄（完全無關分支，自動略過重算）' },
+  { id: 'S19', name: 'Back Metal', status: 'sync', desc: '背面汲極金屬（無關分支）' },
+  { id: 'S20', name: 'Final Cure', status: 'sync', desc: '最終退火固化' },
+];
+
+const PROJECTS = [
+  { id: 'p1', name: 'SiC 650V DTMOS Gen3', count: 24, rev: 'v3', updated: '10 分鐘前', tags: ['SiC', '650V', 'Trench'], active: true },
+  { id: 'p2', name: 'SiC 1200V Split-Gate', count: 32, rev: 'v7', updated: '2 小時前', tags: ['SiC', '1200V', 'Split-Gate'] },
+  { id: 'p3', name: 'GaN 650V MIS-HEMT', count: 18, rev: 'v4', updated: '昨天', tags: ['GaN', 'AlGaN 13nm'] },
+  { id: 'p4', name: 'IGBT 1200V FS-Trench', count: 28, rev: 'v5', updated: '3 天前', tags: ['Si', 'IGBT', 'Trench Gate v1'] },
+  { id: 'p5', name: 'SiC Planar MOSFET Gen2', count: 21, rev: 'v2', updated: '1 週前', tags: ['SiC', 'Planar'] },
+  { id: 'p6', name: 'Superjunction 600V Cell', count: 19, rev: 'v6', updated: '2 週前', tags: ['Si', 'SJ Pillar'] },
+  { id: 'p7', name: 'GaN Cascode D-Mode', count: 14, rev: 'v2', updated: '3 週前', tags: ['GaN', 'Cascode'] },
+  { id: 'p8', name: 'SiC Schottky JBS 1700V', count: 16, rev: 'v3', updated: '1 個月前', tags: ['SiC', 'JBS'] },
+];
+
+const SITE_GALLERY = [
+  { id: 'g1', name: 'SHG-DTMOS 4H-SiC (合成標準)', author: 'Platform Team', clones: 42, tags: ['公版', 'SiC', '已去機敏'] },
+  { id: 'g2', name: 'Split-Gate Field Plate 3-Cell', author: 'Module Lib', clones: 31, tags: ['公版', 'Split-Gate'] },
+  { id: 'g3', name: 'AlGaN/GaN MIS-HEMT (13nm)', author: 'WideBandgap', clones: 27, tags: ['公版', 'GaN'] },
+  { id: 'g4', name: 'Trench Gate Standard Module v2', author: 'Process Std', clones: 64, tags: ['共用模組', 'v2 最新'] },
+];
+
+const REVISIONS = [
+  { ver: 'v3', time: '今天 14:22', note: '調整簡報標註排版與字級', engDiffZero: true },
+  { ver: 'v2', time: '昨天 18:05', note: 'Exp A 溝槽深度調整 1.50 → 1.80 μm', engDiffZero: false },
+  { ver: 'v1', time: '2026-12-20', note: '初始基準版（引用 Trench Gate v1）', engDiffZero: false },
+];
+
+// ==================== PALETTE BY PUBLICATION STYLE ====================
+function getPalette() {
+  const s = state.pubStyle;
+  if (s === 'monochrome') return {
+    paper: '#ffffff', sub: '#e5e7eb', epi: '#f3f4f6', pbase: 'url(#h_pbase_bw)', pshield: 'url(#h_pshield_bw)',
+    oxide: '#ffffff', iface: '#111827', poly: 'url(#h_poly_bw)', poly2: '#9ca3af', metal: 'url(#h_metal_bw)',
+    stroke: '#111827', text: '#111827', accent: '#111827',
+  };
+  if (s === 'ieee') return {
+    paper: '#ffffff', sub: '#e2e8f0', epi: '#f8fafc', pbase: 'url(#h_pbase)', pshield: 'url(#h_pshield)',
+    oxide: '#fef9c3', iface: '#ea580c', poly: 'url(#h_poly)', poly2: '#cbd5e1', metal: 'url(#h_metal)',
+    stroke: '#0f172a', text: '#0f172a', accent: '#1d4ed8',
+  };
+  if (s === 'cad') return {
+    paper: '#fcfdff', sub: '#dbeafe', epi: '#eff6ff', pbase: '#fde68a', pshield: '#fca5a5',
+    oxide: '#a7f3d0', iface: '#ef4444', poly: '#c7d2fe', poly2: '#93c5fd', metal: '#cbd5e1',
+    stroke: '#0f172a', text: '#0f172a', accent: '#0369a1',
+  };
+  // corporate (default)
+  return {
+    paper: '#ffffff', sub: '#cbd5e1', epi: '#e2e8f0', pbase: '#fed7aa', pshield: '#fecaca',
+    oxide: '#fef08a', iface: '#f97316', poly: '#93c5fd', poly2: '#a5b4fc', metal: '#94a3b8',
+    stroke: '#1e293b', text: '#0f172a', accent: '#2563eb',
+  };
+}
+
+// ==================== TOAST ====================
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+// ==================== RENDER SVG CROSS-SECTION ====================
+function renderProfileGroup(variantKey, pal, isGhostDiff = false) {
+  const sp = state.specs;
+  const depthUm = variantKey === 'base' ? sp.trench.baseDepth : variantKey === 'expA' ? sp.trench.expADepth : sp.trench.expBDepth;
+  const oxNm = variantKey === 'base' ? sp.gate_ox.baseNm : variantKey === 'expB' ? sp.gate_ox.expBNm : sp.gate_ox.currentNm;
+
+  // Map engineering depth to visual geometry (Exp A is 20% deeper visually)
+  const trDepthPx = Math.round(sp.trench.visualDepthPx * (depthUm / 1.80));
+  const trTop = 104;
+  const trW = 114;
+  const trX = 353;
+  const taper = 10;
+
+  // Visual thickness is decoupled from engineering spec!
+  const oxPx = state.xray ? Math.max(18, sp.gate_ox.visualPx) : sp.gate_ox.visualPx;
+  const ifacePx = state.xray ? 7 : sp.iface.visualPx;
+
+  // Determine step visibility when viewing intermediate step
+  const stepNum = state.activeStepId === 'FINAL' ? 20 : parseInt(state.activeStepId.replace(/\D/g, ''), 10) || 20;
+  const showTrench = stepNum >= 4;
+  const showOxide = stepNum >= 6;
+  const showPoly = stepNum >= 7;
+  const showPBase = stepNum >= 9;
+  const showMetal = stepNum >= 15;
+
+  const selOutline = (id) => {
+    if (isGhostDiff) return '';
+    if (state.spotlightNodeId === id) return `stroke="#f59e0b" stroke-width="3.5" class="pulse-ring"`;
+    if (state.selectedId === id) return `stroke="#2563eb" stroke-width="2.4"`;
+    return `stroke="${pal.stroke}" stroke-width="1.2"`;
+  };
+
+  // Outer trench polygon points
+  const tPts = `${trX},${trTop} ${trX+trW},${trTop} ${trX+trW-taper},${trTop+trDepthPx} ${trX+taper},${trTop+trDepthPx}`;
+  // Inner poly polygon points (inset by oxPx)
+  const pPts = `${trX+oxPx},${trTop} ${trX+trW-oxPx},${trTop} ${trX+trW-taper-oxPx},${trTop+trDepthPx-oxPx} ${trX+taper+oxPx},${trTop+trDepthPx-oxPx}`;
+  // Interface ultra-thin line just outside oxide
+  const iPts = `${trX-ifacePx},${trTop} ${trX+trW+ifacePx},${trTop} ${trX+trW-taper+ifacePx},${trTop+trDepthPx+ifacePx} ${trX+taper-ifacePx},${trTop+trDepthPx+ifacePx}`;
+
+  let svg = '';
+  // Substrate (350 um with break line)
+  svg += `<rect data-node="substrate" x="70" y="346" width="680" height="62" fill="${pal.sub}" ${selOutline('substrate')} style="cursor:pointer"/>`;
+  svg += `<text x="92" y="382" font-size="12" font-weight="700" fill="${pal.text}">N⁺ 4H-SiC Substrate (350 μm · 已省略)</text>`;
+  // Zigzag break line
+  svg += `<path d="M 70 374 L 82 368 L 94 380 L 106 374" fill="none" stroke="${pal.stroke}" stroke-width="1.2"/>`;
+  svg += `<path d="M 714 374 L 726 368 L 738 380 L 750 374" fill="none" stroke="${pal.stroke}" stroke-width="1.2"/>`;
+
+  // N- Drift Epitaxy (10 um)
+  svg += `<rect data-node="epi" x="70" y="104" width="680" height="242" fill="${pal.epi}" ${selOutline('epi')} style="cursor:pointer"/>`;
+  svg += `<text x="92" y="328" font-size="12" font-weight="600" fill="${pal.text}">N⁻ Drift Epitaxy (${sp.epi.specUm.toFixed(1)} μm)</text>`;
+
+  // P-Base (Left & Right of Trench)
+  if (showPBase) {
+    svg += `<rect data-node="p_base" x="70" y="104" width="${trX-70}" height="52" fill="${pal.pbase}" ${selOutline('p_base')} style="cursor:pointer"/>`;
+    svg += `<rect data-node="p_base" x="${trX+trW}" y="104" width="${750-(trX+trW)}" height="52" fill="${pal.pbase}" ${selOutline('p_base')} style="cursor:pointer"/>`;
+    svg += `<text x="155" y="135" font-size="11.5" font-weight="700" fill="${pal.text}">P-Base (0.65 μm)</text>`;
+    svg += `<text x="550" y="135" font-size="11.5" font-weight="700" fill="${pal.text}">P-Base</text>`;
+    // N+ Source regions
+    svg += `<rect x="278" y="104" width="75" height="20" fill="#60a5fa" stroke="${pal.stroke}" stroke-width="1"/>`;
+    svg += `<rect x="${trX+trW}" y="104" width="75" height="20" fill="#60a5fa" stroke="${pal.stroke}" stroke-width="1"/>`;
+    svg += `<text x="295" y="118" font-size="10" font-weight="700" fill="#0f172a">N⁺ Src</text>`;
+  }
+
+  // P+ Bottom Shielding
+  if (showTrench) {
+    svg += `<rect data-node="p_shield" x="${trX-6}" y="${trTop+trDepthPx-4}" width="${trW+12}" height="30" rx="12" fill="${pal.pshield}" ${selOutline('p_shield')} style="cursor:pointer"/>`;
+    svg += `<text x="${trX+22}" y="${trTop+trDepthPx+16}" font-size="10.5" font-weight="700" fill="${pal.text}">P⁺ Shield</text>`;
+  }
+
+  // Trench Cavity, Interface Layer (2nm), Conformal Gate Oxide (50nm), Poly Fill
+  if (showTrench) {
+    if (showOxide) {
+      // 2nm Interface Layer (ultra-thin!)
+      svg += `<polygon data-node="iface" points="${iPts}" fill="${pal.iface}" opacity="${state.xray ? 0.95 : 0.78}" ${selOutline('iface')} style="cursor:pointer"/>`;
+      // Conformal Gate Oxide
+      svg += `<polygon data-node="gate_ox" points="${tPts}" fill="${pal.oxide}" ${selOutline('gate_ox')} style="cursor:pointer"/>`;
+      if (state.xray) {
+        svg += `<polygon points="${tPts}" fill="none" stroke="#f97316" stroke-width="2" stroke-dasharray="4 2"/>`;
+      }
+    } else {
+      svg += `<polygon data-node="trench" points="${tPts}" fill="#ffffff" ${selOutline('trench')} style="cursor:pointer"/>`;
+    }
+    if (showPoly) {
+      svg += `<polygon data-node="trench" points="${pPts}" fill="${pal.poly}" ${selOutline('trench')} style="cursor:pointer"/>`;
+      svg += `<text x="${trX+30}" y="${trTop+trDepthPx*0.52}" font-size="11.5" font-weight="700" fill="${pal.text}">N⁺ Poly</text>`;
+    }
+  }
+
+  // Source Metal + ILD
+  if (showMetal) {
+    svg += `<rect x="${trX-14}" y="82" width="${trW+28}" height="22" rx="4" fill="${pal.oxide}" stroke="${pal.stroke}" stroke-width="1"/>`;
+    svg += `<text x="${trX+42}" y="97" font-size="10" font-weight="700" fill="${pal.text}">ILD</text>`;
+    svg += `<path data-node="metal" d="M 70 52 H 750 V 104 H ${trX+trW+14} V 82 H ${trX-14} V 104 H 70 Z" fill="${pal.metal}" ${selOutline('metal')} style="cursor:pointer"/>`;
+    svg += `<text x="150" y="75" font-size="12" font-weight="700" fill="${pal.text}">Source Metal (AlSiCu · 4.0 μm)</text>`;
+  }
+
+  // Engineering Callouts (reflecting TRUE Engineering Spec, NEVER pixel width!)
+  if (showTrench && !isGhostDiff) {
+    // Trench Depth Dimension Line
+    const dimX = trX + trW + 32;
+    svg += `<line x1="${dimX}" y1="${trTop}" x2="${dimX}" y2="${trTop+trDepthPx}" stroke="${pal.accent}" stroke-width="1.3"/>`;
+    svg += `<line x1="${dimX-5}" y1="${trTop}" x2="${dimX+5}" y2="${trTop}" stroke="${pal.accent}" stroke-width="1.3"/>`;
+    svg += `<line x1="${dimX-5}" y1="${trTop+trDepthPx}" x2="${dimX+5}" y2="${trTop+trDepthPx}" stroke="${pal.accent}" stroke-width="1.3"/>`;
+    svg += `<rect x="${dimX+6}" y="${trTop+trDepthPx/2-11}" width="118" height="22" rx="4" fill="#ffffff" stroke="${pal.accent}" stroke-width="1"/>`;
+    svg += `<text x="${dimX+12}" y="${trTop+trDepthPx/2+4}" font-size="11" font-weight="700" fill="${pal.accent}">Depth = ${depthUm.toFixed(2)} μm</text>`;
+
+    // Gate Oxide Spec + Optional SEM Callout
+    if (showOxide) {
+      const oxLabel = sp.gate_ox.showSemOnCanvas
+        ? `t_ox = ${oxNm} nm (SEM: ${sp.gate_ox.semNm} nm)`
+        : `t_ox = ${oxNm} nm`;
+      svg += `<line x1="${trX+6}" y1="${trTop+72}" x2="110" y2="212" stroke="#b45309" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+      svg += `<circle cx="${trX+6}" cy="${trTop+72}" r="3.5" fill="#d97706"/>`;
+      svg += `<rect x="86" y="200" width="${sp.gate_ox.showSemOnCanvas ? 196 : 108}" height="24" rx="5" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>`;
+      svg += `<text x="94" y="216" font-size="11" font-weight="700" fill="#92400e">${oxLabel}</text>`;
+      // 2nm Interface callout
+      svg += `<line x1="${trX-ifacePx}" y1="${trTop+115}" x2="145" y2="256" stroke="#ea580c" stroke-width="1"/>`;
+      svg += `<text x="86" y="268" font-size="10.5" font-weight="700" fill="#c2410c">Interface = 2.0 nm (視覺放大)</text>`;
+    }
+  }
+
+  return svg;
+}
+
+function renderCanvas() {
+  const svg = document.getElementById('mainSvg');
+  const pal = getPalette();
+  const curVar = state.variant;
+  const defs = `
+    <defs>
+      <pattern id="h_poly" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="7" height="7" fill="#dbeafe"/><line x1="0" y1="0" x2="0" y2="7" stroke="#2563eb" stroke-width="1.4"/><line x1="0" y1="0" x2="7" y2="0" stroke="#2563eb" stroke-width="1.4"/>
+      </pattern>
+      <pattern id="h_pbase" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+        <rect width="6" height="6" fill="#ffedd5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#ea580c" stroke-width="1.4"/>
+      </pattern>
+      <pattern id="h_pshield" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="6" height="6" fill="#fee2e2"/><line x1="0" y1="0" x2="0" y2="6" stroke="#dc2626" stroke-width="1.4"/>
+      </pattern>
+      <pattern id="h_metal" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+        <rect width="5" height="5" fill="#e2e8f0"/><line x1="0" y1="0" x2="0" y2="5" stroke="#475569" stroke-width="1.5"/>
+      </pattern>
+      <pattern id="h_poly_bw" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="7" height="7" fill="#fff"/><line x1="0" y1="0" x2="0" y2="7" stroke="#111" stroke-width="1.2"/><line x1="0" y1="0" x2="7" y2="0" stroke="#111" stroke-width="1.2"/>
+      </pattern>
+      <pattern id="h_pbase_bw" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+        <rect width="6" height="6" fill="#fff"/><line x1="0" y1="0" x2="0" y2="6" stroke="#111" stroke-width="1.1"/>
+      </pattern>
+      <pattern id="h_pshield_bw" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="5" height="5" fill="#f3f4f6"/><line x1="0" y1="0" x2="0" y2="5" stroke="#111" stroke-width="1.3"/>
+      </pattern>
+      <pattern id="h_metal_bw" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(20)">
+        <rect width="4" height="4" fill="#e5e7eb"/><line x1="0" y1="0" x2="0" y2="4" stroke="#111" stroke-width="1.2"/>
+      </pattern>
+      <clipPath id="clipLeft"><rect x="0" y="0" width="${820 * state.curtainPct / 100}" height="470"/></clipPath>
+      <clipPath id="clipRight"><rect x="${820 * state.curtainPct / 100}" y="0" width="${820 * (100 - state.curtainPct) / 100}" height="470"/></clipPath>
+    </defs>
+  `;
+
+  let inner = `<rect x="0" y="0" width="820" height="470" fill="${pal.paper}"/>`;
+
+  // Header metadata on drawing paper
+  const abLabel = state.activeArtboard === 'aa' ? "A–A' 主切面" : state.activeArtboard === 'bb' ? "B–B' 閘極引出切面" : "🔍 Gate 角部 4× 局部放大";
+  const stepLabel = state.activeStepId === 'FINAL' ? '★ Final Product' : `${state.activeStepId} (${(STEPS_FLOW_A.find(s=>s.id===state.activeStepId)||{}).name||''})`;
+  inner += `<text x="20" y="26" font-size="13" font-weight="800" fill="${pal.text}">${document.getElementById('docNameInput').value} · ${abLabel}</text>`;
+  inner += `<text x="20" y="42" font-size="10.5" fill="#64748b">${state.timelineOpen ? `Flow ${state.flow} · ${state.variant.toUpperCase()} · ${stepLabel}` : '單圖工程示意'} · 非等比例示意 (Not to Scale)</text>`;
+
+  // Right-side publication badge
+  inner += `<rect x="642" y="14" width="160" height="22" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1"/>`;
+  inner += `<text x="651" y="29" font-size="10" font-weight="700" fill="#92400e">⚠ 非等比例示意 · 規格鎖定</text>`;
+
+  const curtainEl = document.getElementById('curtainLine');
+  if (state.diffMode && state.diffView === 'curtain') {
+    curtainEl.style.display = 'block';
+    curtainEl.style.left = state.curtainPct + '%';
+    inner += `<g clip-path="url(#clipLeft)">${renderProfileGroup('base', pal)}</g>`;
+    inner += `<g clip-path="url(#clipRight)">${renderProfileGroup('expA', pal)}</g>`;
+    inner += `<rect x="74" y="424" width="128" height="22" rx="4" fill="#eff6ff" stroke="#3b82f6"/><text x="84" y="439" font-size="10.5" font-weight="700" fill="#1d4ed8">◀ Baseline (1.50 μm)</text>`;
+    inner += `<rect x="608" y="424" width="138" height="22" rx="4" fill="#fef3c7" stroke="#d97706"/><text x="618" y="439" font-size="10.5" font-weight="700" fill="#b45309">Exp A (1.80 μm) ▶</text>`;
+  } else if (state.diffMode && state.diffView === 'overlay') {
+    curtainEl.style.display = 'none';
+    inner += renderProfileGroup('expA', pal);
+    // Semantic Diff Overlay: show original 1.50um bottom as dashed red, added 0.30um depth in green hatch
+    const oldBottom = 104 + Math.round(state.specs.trench.visualDepthPx * (1.50 / 1.80));
+    const newBottom = 104 + state.specs.trench.visualDepthPx;
+    inner += `<rect x="358" y="${oldBottom}" width="104" height="${newBottom - oldBottom}" fill="rgba(22,163,74,0.28)" stroke="#16a34a" stroke-width="2" stroke-dasharray="5 3"/>`;
+    inner += `<line x1="340" y1="${oldBottom}" x2="480" y2="${oldBottom}" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 3"/>`;
+    inner += `<text x="486" y="${oldBottom+4}" font-size="10.5" font-weight="700" fill="#dc2626">原 Baseline 底界 (1.50 μm)</text>`;
+    inner += `<text x="486" y="${newBottom+4}" font-size="10.5" font-weight="700" fill="#15803d">＋ 新增深蝕區 (+0.30 μm / +20%)</text>`;
+  } else if (state.diffMode && state.diffView === 'side') {
+    curtainEl.style.display = 'none';
+    inner += `<g transform="translate(-15, 22) scale(0.51)">${renderProfileGroup('base', pal)}</g>`;
+    inner += `<line x1="410" y1="54" x2="410" y2="430" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+    inner += `<g transform="translate(395, 22) scale(0.51)">${renderProfileGroup('expA', pal)}</g>`;
+    inner += `<text x="145" y="440" font-size="12" font-weight="800" fill="#1d4ed8">Baseline (v2) · Depth 1.50 μm</text>`;
+    inner += `<text x="545" y="440" font-size="12" font-weight="800" fill="#b45309">Exp A (v3) · Depth 1.80 μm (+20%)</text>`;
+  } else {
+    curtainEl.style.display = 'none';
+    if (state.activeArtboard === 'inset') {
+      // Magnified corner view of Gate Oxide + 2nm Interface Layer
+      inner += `<g transform="translate(-540, -290) scale(2.35)">${renderProfileGroup(curVar, pal)}</g>`;
+      inner += `<rect x="20" y="418" width="330" height="34" rx="6" fill="rgba(255,255,255,0.94)" stroke="#2563eb"/>`;
+      inner += `<text x="32" y="439" font-size="11.5" font-weight="700" fill="#1e3a8a">🔍 局部放大畫板（共享同一規格：t_ox = ${state.specs.gate_ox.currentNm} nm, Interface = 2 nm）</text>`;
+    } else if (state.activeArtboard === 'bb') {
+      inner += renderProfileGroup(curVar, pal);
+      inner += `<rect x="240" y="418" width="340" height="32" rx="6" fill="#f0f9ff" stroke="#0284c7"/>`;
+      inner += `<text x="256" y="438" font-size="11" font-weight="700" fill="#0369a1">B–B' 閘極引出切面 · 與 A–A' 屬於同一站點多視角（非新實驗）</text>`;
+    } else {
+      inner += renderProfileGroup(curVar, pal);
+    }
+  }
+
+  // AI Candidate On-Canvas Ghost Overlay!
+  if (state.aiCandidate?.kind === 'splitgate') {
+    const trTop = 104, trX = 353, trW = 114, newD = 198;
+    inner += `<polygon points="${trX},${trTop} ${trX+trW},${trTop} ${trX+trW-10},${trTop+newD} ${trX+10},${trTop+newD}" fill="rgba(124,58,237,0.14)" stroke="#7c3aed" stroke-width="2.4" stroke-dasharray="6 3"/>`;
+    // Split-Gate lower field plate divider
+    inner += `<rect x="${trX+15}" y="${trTop+96}" width="${trW-30}" height="12" fill="#fef08a" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="3 2"/>`;
+    inner += `<text x="${trX+22}" y="${trTop+150}" font-size="11" font-weight="800" fill="#6d28d9">AI 候選: Field Plate</text>`;
+    inner += `<text x="${trX+122}" y="${trTop+newD}" font-size="11" font-weight="800" fill="#6d28d9">← AI 提議 1.85 μm</text>`;
+  } else if (state.aiCandidate?.kind === 'pinchoff') {
+    // Red pinch-off conflict marker right inside the trench
+    inner += `<circle cx="410" cy="238" r="24" fill="rgba(220,38,38,0.22)" stroke="#dc2626" stroke-width="2.5" class="pulse-ring"/>`;
+    inner += `<text x="372" y="242" font-size="11" font-weight="800" fill="#991b1b">PINCH-OFF!</text>`;
+  }
+
+  // Compact Legend bottom-right
+  if (!state.diffMode || state.diffView !== 'side') {
+    inner += `<g transform="translate(650, 396)">
+      <rect x="0" y="0" width="152" height="58" rx="5" fill="#ffffff" fill-opacity="0.92" stroke="#cbd5e1"/>
+      <rect x="8" y="10" width="10" height="10" fill="${pal.oxide}" stroke="#334155"/><text x="23" y="19" font-size="9.5" fill="#0f172a">SiO₂ (${state.specs.gate_ox.currentNm} nm)</text>
+      <rect x="8" y="26" width="10" height="10" fill="${pal.poly}" stroke="#334155"/><text x="23" y="35" font-size="9.5" fill="#0f172a">N⁺ Poly</text>
+      <rect x="8" y="42" width="10" height="10" fill="${pal.pbase}" stroke="#334155"/><text x="23" y="51" font-size="9.5" fill="#0f172a">P-Base / P⁺</text>
+    </g>`;
+  }
+
+  svg.innerHTML = defs + inner;
+
+  // Bind click-to-select on SVG nodes
+  svg.querySelectorAll('[data-node]').forEach(el => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.selectedId = el.getAttribute('data-node');
+      state.spotlightNodeId = null;
+      renderAll();
+    });
+  });
+}
+
+// ==================== RENDER STRUCTURE TREE ====================
+function renderTree() {
+  const nodes = [
+    { id: 'metal', name: 'Source Metal (AlSiCu)', color: '#94a3b8', tag: '已核准' },
+    { id: 'trench', name: 'Gate Trench (Main)', color: '#60a5fa', tag: state.specs.trench.moduleRef.detached ? '獨立副本' : '模組 v1', tagClass: 'mod' },
+    { id: 'gate_ox', name: 'Gate Oxide (Conformal)', color: '#facc15', tag: `${state.specs.gate_ox.currentNm} nm`, tagClass: 'warn' },
+    { id: 'iface', name: 'SiC/SiO₂ Interface', color: '#f97316', tag: '2.0 nm' },
+    { id: 'p_base', name: 'P-Base Channel', color: '#fdba74', tag: 'Implant' },
+    { id: 'p_shield', name: 'P⁺ Bottom Shielding', color: '#fca5a5', tag: 'Implant' },
+    { id: 'epi', name: 'N⁻ Drift Epitaxy', color: '#cbd5e1', tag: '10 μm' },
+    { id: 'substrate', name: 'N⁺ 4H-SiC Substrate', color: '#94a3b8', tag: '350 μm' },
+  ];
+  document.getElementById('structureTreeBody').innerHTML = `
+    <div class="tree-sec-title">目前畫布圖層（上至下繪製）</div>
+    ${nodes.map(n => `
+      <div class="tree-row ${state.selectedId === n.id ? 'selected' : ''}" data-tree-id="${n.id}">
+        <span class="swatch" style="background:${n.color}"></span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${n.name}</span>
+        <span class="tree-tag ${n.tagClass || ''}">${n.tag}</span>
+      </div>
+    `).join('')}
+    <div class="tree-sec-title" style="margin-top:10px;">設計提示</div>
+    <div style="font-size:10.5px;color:var(--muted);line-height:1.45;padding:0 4px;">
+      左側結構樹永遠只管「本張畫布 Z-Order」；20 站製程演進與實驗比較獨立收在下方時間軸，平時收合不佔空間。
+    </div>
+  `;
+  document.querySelectorAll('[data-tree-id]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.selectedId = el.getAttribute('data-tree-id');
+      state.spotlightNodeId = null;
+      renderAll();
+    });
+  });
+}
+
+// ==================== RENDER INSPECTOR (Spec vs Visual vs SEM + Module) ====================
+function renderInspector() {
+  const id = state.selectedId;
+  const sp = state.specs;
+  const body = document.getElementById('inspectorBody');
+  const title = document.getElementById('inspectorTitle');
+
+  if (id === 'gate_ox') {
+    title.textContent = 'Gate Oxide · 規格與視覺分離';
+    body.innerHTML = `
+      <div class="insp-sec">
+        <div class="insp-title">
+          <span>工程真值 vs 視覺比例 vs SEM</span>
+          <span class="badge spec">工程示意</span>
+        </div>
+        <div class="spec-card">
+          <div class="spec-row">
+            <span class="spec-label"><span class="badge spec">規格</span> 設計膜厚</span>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <input type="number" class="spec-input" id="inOxSpec" value="${sp.gate_ox.currentNm}" step="5" min="5" max="400" />
+              <span style="font-size:11px;color:var(--muted);">nm</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:var(--muted);">修改此欄才會變更工程規格、標註與下游衝擊。</div>
+          <hr style="border:none;border-top:1px solid var(--line);"/>
+          <div class="spec-row">
+            <span class="spec-label"><span class="badge vis">視覺</span> 畫面厚度</span>
+            <span style="font-size:11px;font-weight:700;color:var(--warn);">${sp.gate_ox.visualPx} px（不改規格）</span>
+          </div>
+          <input type="range" id="inOxVis" min="6" max="28" value="${sp.gate_ox.visualPx}" style="width:100%;accent-color:var(--warn);" />
+          <hr style="border:none;border-top:1px solid var(--line);"/>
+          <div class="spec-row">
+            <span class="spec-label"><span class="badge sem">SEM</span> 實測觀測</span>
+            <strong style="color:var(--ok);">${sp.gate_ox.semNm} nm (+${sp.gate_ox.semNm - sp.gate_ox.currentNm} nm)</strong>
+          </div>
+          <div style="font-size:10px;color:var(--muted);">${sp.gate_ox.semNote}</div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer;">
+            <input type="checkbox" id="chkShowSem" ${sp.gate_ox.showSemOnCanvas ? 'checked' : ''} />
+            在圖面同時標示設計值與 SEM 量測值
+          </label>
+        </div>
+      </div>
+      <div class="insp-sec">
+        <div class="insp-title"><span>來源與連動狀態</span></div>
+        <div style="font-size:11px;color:var(--ink-secondary);line-height:1.5;">
+          • 來源：<span class="badge spec">user_specified</span>（AI 不可靜默覆蓋）<br/>
+          • 跨畫板連動：<strong>A–A'</strong>、<strong>🔍 放大圖</strong> 共享同一規格鍵 <code>gate_ox.thickness</code>。
+        </div>
+      </div>
+      <div class="insp-sec">
+        <button class="btn-sm ai" style="width:100%;height:28px;" id="btnQuickAiOx">✦ 對此薄膜下達 AI 指令</button>
+      </div>
+    `;
+    document.getElementById('inOxSpec').addEventListener('change', (e) => {
+      const v = Math.max(5, Number(e.target.value) || 50);
+      sp.gate_ox.currentNm = v;
+      state.dirty = true;
+      showToast(`已更新工程規格：Gate Oxide = ${v} nm（視覺厚度保持不變）`);
+      renderAll();
+    });
+    document.getElementById('inOxVis').addEventListener('input', (e) => {
+      sp.gate_ox.visualPx = Number(e.target.value);
+      renderCanvas();
+      document.querySelector('#inspectorBody .spec-row span[style*="color:var(--warn)"]').textContent = `${sp.gate_ox.visualPx} px（不改規格）`;
+    });
+    document.getElementById('chkShowSem').addEventListener('change', (e) => {
+      sp.gate_ox.showSemOnCanvas = e.target.checked;
+      renderCanvas();
+    });
+    document.getElementById('btnQuickAiOx').addEventListener('click', () => {
+      state.aiOpen = true;
+      renderAll();
+    });
+  } else if (id === 'trench') {
+    const m = sp.trench.moduleRef;
+    title.textContent = 'Gate Trench · 模組引用與覆寫';
+    body.innerHTML = `
+      <div class="insp-sec">
+        <div class="insp-title">
+          <span>共用模組狀態 (K2)</span>
+          <span class="badge mod">${m.detached ? '已獨立複製' : `固定版 ${m.pinnedVer}`}</span>
+        </div>
+        ${m.detached ? `
+          <div class="spec-card" style="font-size:11px;color:var(--ink-secondary);">
+            已轉為獨立副本（Clone），不再接收共用模組更新提醒，修改完全不影響其他專案。
+          </div>
+        ` : `
+          <div class="module-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:11.5px;">🔗 ${m.name} (${m.pinnedVer})</strong>
+              ${m.pinnedVer !== m.latestVer ? `<span class="badge vis">新版 ${m.latestVer} 可用</span>` : `<span class="badge sem">已最新</span>`}
+            </div>
+            <div style="font-size:10.5px;color:var(--ink-secondary);">
+              模組預設深度：${m.pinnedVer === 'v1' ? m.defaultDepthV1 : m.defaultDepthV2} μm<br/>
+              <strong>本處局部覆寫</strong>：Depth = <code>${m.overrideDepth.toFixed(2)} μm</code>（不影響其他 2 個專案）
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              ${m.pinnedVer !== m.latestVer ? `<button class="btn-sm primary" id="btnOpenUpgrade">檢查升級 (${m.pinnedVer}→${m.latestVer})</button>` : ''}
+              <button class="btn-sm" id="btnClearOverride">清除覆寫</button>
+              <button class="btn-sm" id="btnDetachMod">轉獨立副本</button>
+            </div>
+          </div>
+        `}
+      </div>
+      <div class="insp-sec">
+        <div class="insp-title"><span>溝槽工程參數</span></div>
+        <div class="spec-card">
+          <div class="spec-row">
+            <span class="spec-label">溝槽深度 (Depth)</span>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <input type="number" class="spec-input" id="inTrDepth" value="${(state.variant==='expA'?sp.trench.expADepth:sp.trench.baseDepth).toFixed(2)}" step="0.1" />
+              <span style="font-size:11px;color:var(--muted);">μm</span>
+            </div>
+          </div>
+          <div class="spec-row">
+            <span class="spec-label">開口寬度 / 側壁角</span>
+            <span style="font-weight:600;">${sp.trench.widthUm} μm · ${sp.trench.angleDeg}°</span>
+          </div>
+        </div>
+      </div>
+      <div class="insp-sec">
+        <button class="btn-sm ai" style="width:100%;height:28px;" id="btnQuickAiTr">✦ 對此溝槽下達 AI 局部指令</button>
+      </div>
+    `;
+    const btnUp = document.getElementById('btnOpenUpgrade');
+    if (btnUp) btnUp.addEventListener('click', openModuleUpgradeModal);
+    const btnClr = document.getElementById('btnClearOverride');
+    if (btnClr) btnClr.addEventListener('click', () => {
+      m.overrideDepth = m.pinnedVer === 'v1' ? m.defaultDepthV1 : m.defaultDepthV2;
+      sp.trench.expADepth = m.overrideDepth;
+      showToast(`已清除局部覆寫，回復至 ${m.pinnedVer} 預設值 (${m.overrideDepth.toFixed(2)} μm)`);
+      renderAll();
+    });
+    const btnDet = document.getElementById('btnDetachMod');
+    if (btnDet) btnDet.addEventListener('click', () => {
+      m.detached = true;
+      showToast('已轉為獨立副本（Clone），解除與共用模組之升版關聯');
+      renderAll();
+    });
+    document.getElementById('inTrDepth').addEventListener('change', (e) => {
+      const v = Math.max(0.5, Number(e.target.value) || 1.5);
+      if (state.variant === 'expA') sp.trench.expADepth = v; else sp.trench.baseDepth = v;
+      m.overrideDepth = v;
+      state.dirty = true;
+      showToast(`已更新溝槽深度為 ${v.toFixed(2)} μm（僅影響本處與受依賴下游）`);
+      renderAll();
+    });
+    document.getElementById('btnQuickAiTr').addEventListener('click', () => {
+      state.aiOpen = true;
+      renderAll();
+    });
+  } else {
+    const obj = sp[id] || sp.epi;
+    title.textContent = obj.name;
+    body.innerHTML = `
+      <div class="insp-sec">
+        <div class="insp-title"><span>工程規格 (K1)</span><span class="badge spec">${obj.provenance || 'user_specified'}</span></div>
+        <div class="spec-card">
+          <div class="spec-row"><span class="spec-label">材料</span><strong>${obj.mat}</strong></div>
+          <div class="spec-row"><span class="spec-label">工程厚度</span><strong>${obj.specUm ?? obj.specNm} ${obj.unit || 'μm'}</strong></div>
+          ${obj.semVal ? `<div class="spec-row"><span class="spec-label"><span class="badge sem">SEM</span> 實測</span><strong>${obj.semVal} ${obj.unit || 'μm'}</strong></div>` : ''}
+          ${obj.breakLine ? `<div style="font-size:10.5px;color:var(--warn);">⚡ 已啟用斷裂省略線（350 μm 不按等比例繪製）</div>` : ''}
+        </div>
+      </div>
+      <div class="insp-sec" style="font-size:11px;color:var(--muted);line-height:1.5;">
+        💡 提示：點擊畫布上的 <strong>Gate Oxide (黃色貼壁層)</strong> 體驗「工程真值 vs 視覺加厚 vs SEM 量測」；點擊 <strong>Gate Trench (藍色 Poly)</strong> 體驗「共用模組固定版與升版衝突」。
+      </div>
+    `;
+  }
+}
+
+// ==================== RENDER ARTBOARD TABS & TIMELINE ====================
+function renderArtboards() {
+  const tabs = [
+    { id: 'aa', label: "A–A' 主切面" },
+    { id: 'bb', label: "B–B' 閘極引出" },
+    { id: 'inset', label: '🔍 Gate 角部放大 (4×)' },
+  ];
+  document.getElementById('artboardTabs').innerHTML = tabs.map(t => `
+    <button class="ab-tab ${state.activeArtboard === t.id ? 'active' : ''}" data-ab="${t.id}">${t.label}</button>
+  `).join('');
+  document.querySelectorAll('[data-ab]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.activeArtboard = el.getAttribute('data-ab');
+      renderAll();
+    });
+  });
+
+  document.getElementById('contextBreadcrumb').textContent = state.timelineOpen
+    ? `D1 · Flow ${state.flow} · ${state.variant.toUpperCase()} · ${state.activeStepId}`
+    : '單圖直接繪圖模式 · 無需先填平台或站序';
+}
+
+function renderTimeline() {
+  const dock = document.getElementById('timelineDock');
+  dock.style.display = state.timelineOpen ? 'flex' : 'none';
+  document.getElementById('btnToggleTimeline').textContent = state.timelineOpen ? '⏱ 隱藏製程時間軸' : '⏱ 展開 20 站製程時間軸';
+  document.getElementById('diffModeControls').style.display = state.diffMode ? 'inline-flex' : 'none';
+  if (!state.timelineOpen) return;
+
+  const steps = [...STEPS_FLOW_A];
+  if (state.flow === 'B') {
+    steps.splice(4, 0, { id: 'S04b', name: 'Sidewall Anneal', status: 'mod', desc: 'Flow B 新增站點：不把後續站號誤判成全部改動！', inserted: true });
+  }
+
+  const badgeMap = {
+    sync: ['st-sync', '● 已同步'],
+    mod:  ['st-mod',  '◆ 已修改'],
+    imp:  ['st-imp',  '▲ 受影響'],
+    man:  ['st-man',  '✋ 人工待確認'],
+  };
+
+  document.getElementById('timelineSteps').innerHTML = steps.map(s => {
+    const [cls, txt] = badgeMap[s.status];
+    return `
+      <button class="step-card ${state.activeStepId === s.id ? 'active' : ''} ${s.inserted ? 'inserted' : ''}" data-step="${s.id}" title="${s.desc}">
+        <div class="step-top"><span>${s.id}</span><span>${s.inserted ? 'NEW' : ''}</span></div>
+        <div class="step-name">${s.name}</div>
+        <span class="step-badge ${cls}">${txt}</span>
+      </button>
+    `;
+  }).join('');
+
+  document.getElementById('timelineFinalPin').innerHTML = `
+    <button class="step-card final ${state.activeStepId === 'FINAL' ? 'active' : ''}" data-step="FINAL" title="固定檢視全部站點疊加後之最終元件總覽">
+      <div class="step-top"><span>FINAL</span><span>★</span></div>
+      <div class="step-name">最終元件總覽</div>
+      <span class="step-badge st-imp">3 項工程差異</span>
+    </button>
+  `;
+
+  document.querySelectorAll('[data-step]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.activeStepId = el.getAttribute('data-step');
+      const found = steps.find(x => x.id === state.activeStepId);
+      if (found) showToast(`${found.id} ${found.name}：${found.desc}`);
+      renderAll();
+    });
+  });
+
+  // Engineering Diff Table (Bidirectional click-to-spotlight!)
+  const diffPanel = document.getElementById('engDiffPanel');
+  diffPanel.style.display = state.engDiffOpen ? 'block' : 'none';
+  if (state.engDiffOpen) {
+    const rows = [
+      { nodeId: 'trench', step: 'S04 Trench Etch → Final', key: 'trench.depth', base: '1.50 μm', exp: `${state.specs.trench.expADepth.toFixed(2)} μm`, delta: `+${(state.specs.trench.expADepth - 1.50).toFixed(2)} μm (+20%)`, cls: 'delta-pos', status: '◆ 直接修改' },
+      { nodeId: 'gate_ox', step: 'S06 Gate Oxide → Final', key: 'gate_ox.contour', base: '50 nm (原輪廓)', exp: `${state.specs.gate_ox.currentNm} nm (深槽貼壁)`, delta: state.specs.gate_ox.currentNm === 50 ? '膜厚 0 / 輪廓變動' : `+${state.specs.gate_ox.currentNm - 50} nm`, cls: 'delta-pos', status: '▲ 上游傳遞' },
+      { nodeId: 'metal', step: 'S12 Contact → S15 Metal', key: 'contact.clearance', base: '0.45 μm', exp: '待人工確認', delta: '需覆核', cls: 'delta-new', status: '✋ 人工站保留' },
+      { nodeId: 'substrate', step: 'S18 Backgrind (獨立分支)', key: 'substrate.thickness', base: '350 μm', exp: '350 μm', delta: '0 (略過重算)', cls: 'delta-zero', status: '● 無關略過' },
+    ];
+    document.getElementById('engDiffTbody').innerHTML = rows.map(r => `
+      <tr class="clickable ${state.spotlightNodeId === r.nodeId ? 'active-row' : ''}" data-diff-node="${r.nodeId}">
+        <td><strong>${r.step}</strong></td>
+        <td><code>${r.key}</code></td>
+        <td>${r.base}</td>
+        <td>${r.exp}</td>
+        <td><span class="delta-pill ${r.cls}">${r.delta}</span></td>
+        <td>${r.status}</td>
+      </tr>
+    `).join('');
+    document.querySelectorAll('[data-diff-node]').forEach(tr => {
+      tr.addEventListener('click', () => {
+        const nid = tr.getAttribute('data-diff-node');
+        state.spotlightNodeId = nid;
+        state.selectedId = nid;
+        showToast(`已在畫布高亮定位：${nid}`);
+        renderAll();
+      });
+    });
+  }
+}
+
+// ==================== RENDER FLOATING BANNERS (AI CANDIDATE / PINCH-OFF) ====================
+function renderBanners() {
+  const mount = document.getElementById('floatingBannerMount');
+  if (state.aiCandidate?.kind === 'splitgate') {
+    mount.innerHTML = `
+      <div class="float-banner ai" style="flex-direction:column;align-items:stretch;gap:6px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <strong style="color:var(--ai);">✦ AI 候選預覽（隔離工作副本 · 不覆蓋已核准規格）</strong>
+          <div style="display:flex;gap:5px;">
+            <button class="btn-sm ai" id="btnAcceptAllAi">✓ 採用勾選項</button>
+            <button class="btn-sm" id="btnRejectAi">✕ 捨棄候選</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <label class="cand-item"><input type="checkbox" checked /> Trench Depth: 1.80 → 1.85 μm</label>
+          <label class="cand-item"><input type="checkbox" checked /> 新增 Split-Gate Field Plate</label>
+          <label class="cand-item" style="border-color:var(--ok);"><input type="checkbox" disabled /> Source Metal (approved 已鎖定保護)</label>
+        </div>
+      </div>
+    `;
+    document.getElementById('btnAcceptAllAi').addEventListener('click', () => {
+      state.specs.trench.expADepth = 1.85;
+      state.aiCandidate = null;
+      state.dirty = true;
+      showToast('已採用勾選之 AI 候選項目（單一交易，可 Ctrl+Z 整批復原）');
+      renderAll();
+    });
+    document.getElementById('btnRejectAi').addEventListener('click', () => {
+      state.aiCandidate = null;
+      showToast('已捨棄 AI 候選，原圖完全未變動');
+      renderAll();
+    });
+  } else if (state.aiCandidate?.kind === 'pinchoff') {
+    mount.innerHTML = `
+      <div class="float-banner danger">
+        <span class="badge danger">FILM_PINCH_OFF</span>
+        <span><strong>工程安全邊界攔截：</strong>380 nm 超過槽底半寬 275 nm，將導致窄頸封口。系統<strong>絕不擅自縮減</strong> RD 規格。</span>
+        <button class="btn-sm" id="btnKeepPinch">保留為封口研究標記</button>
+        <button class="btn-sm danger" id="btnDismissPinch">退回原值</button>
+      </div>
+    `;
+    document.getElementById('btnKeepPinch').addEventListener('click', () => {
+      showToast('已保留 380 nm 輸入與 FILM_PINCH_OFF 診斷標記供研究討論');
+      state.aiCandidate = null;
+      renderAll();
+    });
+    document.getElementById('btnDismissPinch').addEventListener('click', () => {
+      state.aiCandidate = null;
+      showToast('已退回原有效膜厚 50 nm');
+      renderAll();
+    });
+  } else {
+    mount.innerHTML = '';
+  }
+
+  document.getElementById('aiContextBar').style.display = state.aiOpen ? 'flex' : 'none';
+  document.getElementById('aiTargetLabel').textContent = (state.specs[state.selectedId]?.name) || 'Gate Trench';
+}
+
+// ==================== MODALS: WORKSPACE HUB / MODULE UPGRADE / REVISION / PUBLISH ====================
+function closeModal() { document.getElementById('modalMount').innerHTML = ''; }
+
+function openHubModal(activeTab = 'projects') {
+  const renderTab = (tab, query = '') => {
+    const q = query.trim().toLowerCase();
+    let gridHtml = '';
+    if (tab === 'projects') {
+      const list = PROJECTS.filter(p => !q || p.name.toLowerCase().includes(q) || p.tags.some(t => t.toLowerCase().includes(q)));
+      gridHtml = list.map(p => `
+        <div class="hub-card" data-open-proj="${p.name}">
+          <div class="hub-thumb">
+            <svg viewBox="0 0 180 68" width="170" height="62">
+              <rect x="0" y="46" width="180" height="22" fill="#cbd5e1"/>
+              <rect x="0" y="10" width="180" height="36" fill="#e2e8f0"/>
+              <polygon points="72,10 108,10 102,42 78,42" fill="#fef08a" stroke="#334155" stroke-width="1"/>
+              <polygon points="77,10 103,10 98,37 82,37" fill="#93c5fd" stroke="#334155" stroke-width="1"/>
+            </svg>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:12px;">${p.name}</strong>
+            <span class="badge spec">${p.rev}</span>
+          </div>
+          <div style="font-size:10.5px;color:var(--muted);">${p.count} 張圖面 · ${p.updated}</div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">${p.tags.map(t => `<span class="tree-tag">${t}</span>`).join('')}</div>
+        </div>
+      `).join('');
+    } else if (tab === 'gallery') {
+      gridHtml = SITE_GALLERY.map(g => `
+        <div class="hub-card" data-clone-gal="${g.name}">
+          <div class="hub-thumb"><span style="font-size:11px;font-weight:700;color:#2563eb;">公版獨立副本 SVG 預覽</span></div>
+          <strong style="font-size:12px;">${g.name}</strong>
+          <div style="font-size:10.5px;color:var(--muted);">發布者：${g.author} · 已 Clone ${g.clones} 次</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
+            <span>${g.tags.map(t => `<span class="tree-tag mod">${t}</span>`).join(' ')}</span>
+            <button class="btn-sm primary">Clone 開新檔</button>
+          </div>
+        </div>
+      `).join('');
+    } else {
+      gridHtml = `
+        <div class="hub-card" data-open-proj="空白 SiC 雙溝槽起手式">
+          <strong style="font-size:12px;">我的整圖範本：SiC 雙溝槽起手式</strong>
+          <div style="font-size:10.5px;color:var(--muted);">含預設簡報風色票與右側自動圖例</div>
+        </div>
+        <div class="hub-card" data-open-proj="空白多畫板三方案比較組">
+          <strong style="font-size:12px;">我的整圖範本：Baseline / Exp A / Exp B 三畫板</strong>
+          <div style="font-size:10.5px;color:var(--muted);">一鍵展開三組並排比較畫板</div>
+        </div>
+      `;
+    }
+    document.getElementById('hubGridMount').innerHTML = gridHtml || '<div style="padding:20px;color:var(--muted);">找不到符合條件的專案或規格</div>';
+    document.querySelectorAll('[data-open-proj]').forEach(el => {
+      el.addEventListener('click', () => {
+        document.getElementById('docNameInput').value = el.getAttribute('data-open-proj').replace(/\s+/g, '_');
+        closeModal();
+        showToast(`已開啟：${el.getAttribute('data-open-proj')}`);
+        renderAll();
+      });
+    });
+    document.querySelectorAll('[data-clone-gal]').forEach(el => {
+      el.addEventListener('click', () => {
+        document.getElementById('docNameInput').value = el.getAttribute('data-clone-gal').replace(/\s+/g, '_') + '_Copy';
+        closeModal();
+        showToast(`已從站台公版 Clone 建立獨立新檔（不影響原公版）`);
+        renderAll();
+      });
+    });
+  };
+
+  document.getElementById('modalMount').innerHTML = `
+    <div class="modal-backdrop" id="hubBackdrop">
+      <div class="modal-card">
+        <div class="modal-hdr">
+          <div class="tb-group">
+            <strong style="font-size:14px;">⊞ Workspace Hub · 專案檔案庫與知識索引</strong>
+            <div class="seg" id="hubTabs">
+              <button class="seg-btn active" data-htab="projects">我的專案 (8)</button>
+              <button class="seg-btn" data-htab="templates">我的範本 (2)</button>
+              <button class="seg-btn" data-htab="gallery">站台公版範例 (4)</button>
+            </div>
+          </div>
+          <div class="tb-group">
+            <input class="ai-input" id="hubSearch" placeholder="搜尋材料、耐壓、專案或模組（如 SiC 1200V）..." style="width:240px;height:28px;" />
+            <button class="btn-sm" id="btnCloseHub">✕ 關閉</button>
+          </div>
+        </div>
+        <div class="modal-body">
+          <div style="font-size:11px;color:var(--muted);">💡 支援同時管理 10+ 專案 × 20–50 張圖面；檢索自動依權限過濾，點選直接回主畫布。</div>
+          <div class="hub-grid" id="hubGridMount"></div>
+        </div>
+      </div>
+    </div>
+  `;
+  let curTab = activeTab;
+  renderTab(curTab);
+  document.getElementById('btnCloseHub').addEventListener('click', closeModal);
+  document.getElementById('hubBackdrop').addEventListener('click', (e) => { if (e.target.id === 'hubBackdrop') closeModal(); });
+  document.getElementById('hubSearch').addEventListener('input', (e) => renderTab(curTab, e.target.value));
+  document.querySelectorAll('[data-htab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      curTab = btn.getAttribute('data-htab');
+      document.querySelectorAll('[data-htab]').forEach(b => b.classList.toggle('active', b === btn));
+      renderTab(curTab, document.getElementById('hubSearch').value);
+    });
+  });
+}
+
+function openModuleUpgradeModal() {
+  const m = state.specs.trench.moduleRef;
+  document.getElementById('modalMount').innerHTML = `
+    <div class="modal-backdrop" id="upBackdrop">
+      <div class="modal-card sm">
+        <div class="modal-hdr">
+          <strong style="font-size:13px;">🔗 共用模組升版預覽：${m.name} (${m.pinnedVer} → ${m.latestVer})</strong>
+          <button class="btn-sm" id="btnCloseUp">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="checklist-item">
+            <span class="badge mod">基準變動</span>
+            <div><strong>模組預設 Depth</strong>：<code>1.50 μm (v1)</code> → <code>1.80 μm (v2)</code></div>
+          </div>
+          <div class="checklist-item" style="border-color:var(--ok);">
+            <span class="badge sem">覆寫保留</span>
+            <div><strong>本處 Exp A 局部覆寫</strong>：<code>Depth = ${m.overrideDepth.toFixed(2)} μm</code> 合法相容，升級後自動保留，其他 2 個專案不受影響。</div>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin:10px 0;font-size:11.5px;cursor:pointer;">
+            <input type="checkbox" id="chkSimConflict" />
+            模擬「v2 移除 depth 參數欄」之不相容衝突（驗證不部分套用）
+          </label>
+          <div id="conflictBox" style="display:none;padding:8px 10px;border-radius:7px;background:var(--danger-soft);color:var(--danger);font-size:11px;margin-bottom:10px;">
+            <strong>⛔ 升級已攔截：</strong>v2 已移除參數鍵 <code>depth</code>，本處局部覆寫無法套用。維持原 <code>v1</code> 引用，請選擇「轉為獨立副本」或「清除覆寫後升級」。
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px;">
+            <button class="btn-sm" id="btnCancelUp">維持 v1</button>
+            <button class="btn-sm primary" id="btnConfirmUp">套用升級至 v2</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('btnCloseUp').addEventListener('click', closeModal);
+  document.getElementById('btnCancelUp').addEventListener('click', closeModal);
+  document.getElementById('chkSimConflict').addEventListener('change', (e) => {
+    document.getElementById('conflictBox').style.display = e.target.checked ? 'block' : 'none';
+    document.getElementById('btnConfirmUp').disabled = e.target.checked;
+  });
+  document.getElementById('btnConfirmUp').addEventListener('click', () => {
+    m.pinnedVer = 'v2';
+    closeModal();
+    showToast('已安全升級本處引用至 Trench Gate v2（已保留局部覆寫，其餘專案未動）');
+    renderAll();
+  });
+}
+
+function openRevisionModal() {
+  document.getElementById('modalMount').innerHTML = `
+    <div class="modal-backdrop" id="revBackdrop">
+      <div class="modal-card sm">
+        <div class="modal-hdr">
+          <strong style="font-size:13px;">🕒 版本歷史與安全回溯（無需學 Git）</strong>
+          <button class="btn-sm" id="btnCloseRev">✕</button>
+        </div>
+        <div class="modal-body">
+          ${REVISIONS.map(r => `
+            <div class="checklist-item" style="justify-content:space-between;align-items:center;">
+              <div>
+                <strong>${r.ver}</strong> <span style="color:var(--muted);font-size:10.5px;">· ${r.time}</span>
+                ${r.engDiffZero ? '<span class="badge" style="margin-left:6px;background:var(--surface);border:1px solid var(--line);color:var(--muted);">工程差異 = 0（僅圖說）</span>' : ''}
+                <div style="font-size:11px;color:var(--ink-secondary);margin-top:2px;">${r.note}</div>
+              </div>
+              ${r.ver === state.currentRev
+                ? '<span class="badge sem">目前版本</span>'
+                : `<button class="btn-sm" data-restore="${r.ver}">以 ${r.ver} 開新版</button>`}
+            </div>
+          `).join('')}
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
+            <span style="font-size:10.5px;color:var(--muted);">回溯會以舊快照建立新版，絕不改寫歷史。</span>
+            <button class="btn-sm primary" id="btnNewRev">＋ 存為新版本 (Ctrl+Shift+S)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('btnCloseRev').addEventListener('click', closeModal);
+  document.querySelectorAll('[data-restore]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-restore');
+      const nextNum = REVISIONS.length + 1;
+      REVISIONS.unshift({ ver: `v${nextNum}`, time: '剛剛', note: `從 ${target} 快照回溯建立`, engDiffZero: false });
+      state.currentRev = `v${nextNum}`;
+      closeModal();
+      showToast(`已從 ${target} 建立新版 ${state.currentRev}（歷史完整保留）`);
+      renderAll();
+    });
+  });
+  document.getElementById('btnNewRev').addEventListener('click', () => {
+    const nextNum = REVISIONS.length + 1;
+    REVISIONS.unshift({ ver: `v${nextNum}`, time: '剛剛', note: '手動另存新修訂版', engDiffZero: false });
+    state.currentRev = `v${nextNum}`;
+    state.dirty = false;
+    closeModal();
+    showToast(`已凍結舊版並建立 ${state.currentRev}`);
+    renderAll();
+  });
+}
+
+function openPublishModal() {
+  document.getElementById('modalMount').innerHTML = `
+    <div class="modal-backdrop" id="pubBackdrop">
+      <div class="modal-card sm">
+        <div class="modal-hdr">
+          <strong style="font-size:13px;">↗ 發布為站台公版範例 · 去機敏淨化預覽</strong>
+          <button class="btn-sm" id="btnClosePub">✕</button>
+        </div>
+        <div class="modal-body">
+          <div style="font-size:11.5px;color:var(--ink-secondary);margin-bottom:8px;">後端將重建<strong>獨立副本</strong>上架，套用者只能 Clone，絕不存取原專案或歷史：</div>
+          <div class="checklist-item"><span class="badge sem">✓ 自動剝離</span><div>SEM 參考底圖（<code>SEM-0814.png</code>）與未選畫板、隱藏層、未採用 AI 候選已移除。</div></div>
+          <div class="checklist-item"><span class="badge sem">✓ 自動剝離</span><div>個人版本歷史（v1–v3）與私有專案路徑已移除。</div></div>
+          <div class="checklist-item" style="border-color:var(--warn);"><span class="badge vis">⚠ 請本人確認</span><div>圖面仍包含文字 <code>t_ox = 50 nm</code> 與 <code>Depth = 1.80 μm</code>，請確認不含機密製程參數。</div></div>
+          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px;">
+            <button class="btn-sm" id="btnCancelPub">取消（不動原圖）</button>
+            <button class="btn-sm primary" id="btnConfirmPub">確認淨化並發布公版</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('btnClosePub').addEventListener('click', closeModal);
+  document.getElementById('btnCancelPub').addEventListener('click', closeModal);
+  document.getElementById('btnConfirmPub').addEventListener('click', () => {
+    closeModal();
+    showToast('已建立去機敏獨立副本並發布至「站台公版範例」');
+  });
+}
+
+// ==================== MASTER RENDER & EVENT BINDING ====================
+function renderAll() {
+  document.documentElement.dataset.theme = state.theme;
+  document.getElementById('app').className = state.workspace === 'hud' ? 'app hud' : 'app';
+  document.getElementById('revLabel').textContent = state.currentRev;
+  document.getElementById('dirtyDot').classList.toggle('dirty', state.dirty);
+  document.getElementById('btnToggleDiff').classList.toggle('active', state.diffMode);
+  document.getElementById('btnToggleAi').classList.toggle('active', state.aiOpen);
+  document.getElementById('btnXray').classList.toggle('active', state.xray);
+  renderArtboards();
+  renderTree();
+  renderInspector();
+  renderTimeline();
+  renderBanners();
+  renderCanvas();
+}
+
+// Topbar bindings
+document.getElementById('btnOpenHub').addEventListener('click', () => openHubModal('projects'));
+document.getElementById('btnOpenRev').addEventListener('click', openRevisionModal);
+document.getElementById('btnOpenPublish').addEventListener('click', openPublishModal);
+document.getElementById('btnSave').addEventListener('click', () => { state.dirty = false; showToast(`已原地儲存工作內容 (${state.currentRev})`); renderAll(); });
+document.getElementById('btnExport').addEventListener('click', () => showToast('已匯出可編輯 DrawingML (.pptx) 與純淨 SVG（含非等比例提示）'));
+document.getElementById('btnTheme').addEventListener('click', () => {
+  state.theme = state.theme === 'slate' ? 'obsidian' : 'slate';
+  document.getElementById('btnTheme').textContent = state.theme === 'slate' ? '☾' : '☀';
+  showToast(`已切換 ${state.theme === 'slate' ? 'Slate 淺色' : 'Obsidian 深色'}介面（白底出版圖紙色彩不變）`);
+  renderAll();
+});
+document.querySelectorAll('[data-pub]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.pubStyle = btn.getAttribute('data-pub');
+    document.querySelectorAll('[data-pub]').forEach(b => b.classList.toggle('active', b === btn));
+    showToast(`出版風格已切換為「${btn.textContent}」（不觸發製程重算）`);
+    renderAll();
+  });
+});
+document.querySelectorAll('[data-ws]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.workspace = btn.getAttribute('data-ws');
+    document.querySelectorAll('[data-ws]').forEach(b => b.classList.toggle('active', b === btn));
+    showToast(state.workspace === 'dock' ? '方案 A：精準雙側停駐工作台' : '方案 B：畫布優先浮動 HUD');
+    renderAll();
+  });
+});
+document.getElementById('btnXray').addEventListener('click', () => {
+  state.xray = !state.xray;
+  showToast(state.xray ? '薄層透視強化 (X-Ray) 已開啟：2 nm 介面層與 50 nm 閘氧暫時膨脹高亮' : '薄層透視強化已關閉');
+  renderAll();
+});
+document.getElementById('btnToggleTimeline').addEventListener('click', () => { state.timelineOpen = !state.timelineOpen; renderAll(); });
+document.getElementById('btnHideTimeline').addEventListener('click', () => { state.timelineOpen = false; renderAll(); });
+document.getElementById('btnToggleDiff').addEventListener('click', () => {
+  state.diffMode = !state.diffMode;
+  if (state.diffMode) { state.timelineOpen = true; state.engDiffOpen = true; }
+  renderAll();
+});
+document.getElementById('btnToggleEngDiff').addEventListener('click', () => { state.engDiffOpen = !state.engDiffOpen; renderAll(); });
+document.getElementById('btnToggleAi').addEventListener('click', () => { state.aiOpen = !state.aiOpen; renderAll(); });
+document.getElementById('btnCloseAi').addEventListener('click', () => { state.aiOpen = false; renderAll(); });
+document.getElementById('btnRunAi').addEventListener('click', () => {
+  const txt = document.getElementById('aiPromptInput').value.toLowerCase();
+  state.aiCandidate = { kind: txt.includes('380') || txt.includes('封口') || txt.includes('pinch') ? 'pinchoff' : 'splitgate' };
+  renderAll();
+});
+document.querySelectorAll('[data-ai-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const k = btn.getAttribute('data-ai-preset');
+    state.aiCandidate = { kind: k };
+    renderAll();
+  });
+});
+document.querySelectorAll('[data-flow]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.flow = btn.getAttribute('data-flow');
+    document.querySelectorAll('[data-flow]').forEach(b => b.classList.toggle('active', b === btn));
+    showToast(state.flow === 'B' ? '已切換 Flow B（插入 S04b 側壁退火，不誤判後續站號）' : '已切換 Flow A（標準 20 站）');
+    renderAll();
+  });
+});
+document.querySelectorAll('[data-var]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.variant = btn.getAttribute('data-var');
+    document.querySelectorAll('[data-var]').forEach(b => b.classList.toggle('active', b === btn));
+    renderAll();
+  });
+});
+document.querySelectorAll('[data-diffview]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.diffView = btn.getAttribute('data-diffview');
+    document.querySelectorAll('[data-diffview]').forEach(b => b.classList.toggle('active', b === btn));
+    renderAll();
+  });
+});
+document.getElementById('btnCollapseLeft').addEventListener('click', () => {
+  document.getElementById('leftPanel').classList.toggle('collapsed');
+});
+document.getElementById('btnCollapseRight').addEventListener('click', () => {
+  document.getElementById('rightPanel').classList.toggle('collapsed');
+});
+
+// Split Curtain Dragging
+let draggingCurtain = false;
+document.getElementById('curtainKnob').addEventListener('pointerdown', (e) => {
+  draggingCurtain = true;
+  e.target.setPointerCapture(e.pointerId);
+});
+window.addEventListener('pointermove', (e) => {
+  if (!draggingCurtain) return;
+  const rect = document.getElementById('svgWrap').getBoundingClientRect();
+  state.curtainPct = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
+  renderCanvas();
+});
+window.addEventListener('pointerup', () => { draggingCurtain = false; });
+
+// Global Ctrl+S / Ctrl+Shift+S interception (never triggers browser Save Webpage!)
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (e.shiftKey) openRevisionModal();
+    else { state.dirty = false; showToast(`Ctrl+S 已攔截：原地儲存工作內容 (${state.currentRev})`); renderAll(); }
+  }
+  if (e.key.toLowerCase() === 'x' && document.activeElement.tagName !== 'INPUT') {
+    state.xray = !state.xray;
+    renderAll();
+  }
+});
+
+// Update viewport indicator
+function updateVpLabel() {
+  document.getElementById('statusViewport').textContent = `${window.innerWidth}×${window.innerHeight}`;
+}
+window.addEventListener('resize', updateVpLabel);
+updateVpLabel();
+renderAll();
+</script>
+</body>
+</html>

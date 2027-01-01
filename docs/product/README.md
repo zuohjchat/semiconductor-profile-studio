@@ -2,8 +2,14 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 1（V1.0 完整正式版）已完成**（Commit `f5f6471`；完成雙工作區、Clipper2 幾何核心、統一 Command Bus、類 Figma 結構樹、Pathfinder、4 套出版風格、多畫板、底圖比對、個人元件庫與純淨匯出）；下一步交叉審查後再進入 **Phase 2（V1.1：專案多版本資產庫、站台範例庫與 AI Command Bridge）**。
+- **目前階段**：**Phase 1（V1.0 完整正式版）已完成**（Commit `f5f6471`；完成雙工作區、Clipper2 幾何核心、統一 Command Bus、類 Figma 結構樹、Pathfinder、4 套出版風格、多畫板、底圖比對、個人元件庫與純淨匯出）；第三輪設計已收斂，下一步依 [施工提示詞](HANDOFF_PROMPTS.md) 執行第一波，進入 **Phase 2（V1.1：專案多版本資產庫、站台範例庫與 AI Command Bridge）**。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
+
+## 2027-01-01 交付基準
+
+先看 [HD-17～21](decisions.md) 與[當波範圍](roadmap-and-workplan.md)。Phase 2 Wave 1 先交付存檔、找回版本和安全的繪圖命令入口。網站微調與外部 Agent 共用命令，實作時點不同。各波驗收見 [acceptance.md](acceptance.md)。
+
+[反重力第三輪報告](research-archive/2027-01-01-round3/round3-independent-review.md) · [離線 Demo HTML](research-archive/2027-01-01-round3/profile-studio-next-prototype.html) · [採納結果與模擬限制](research-archive/2027-01-01-round3/README.md)。下載 HTML 後直接以瀏覽器開啟。歷史建議有不同時，以正式決策與當波規劃為準。
 
 ## 正式產品文件索引
 
