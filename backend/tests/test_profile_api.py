@@ -57,15 +57,15 @@ def test_projects_revisions_restore_and_conflict(tmp_path):
     assert schema.status_code == 200
     assert any(c["type"] == "node.add" for c in schema.json()["commands"])
 
-    # Create project & drawing (initializes v1)
+    # Create project & drawing (initializes v1 with trench_h=160)
     proj = api.post("/api/profile/projects", json={"name": "SiC 650V Gen3", "techTag": "SiC"}).json()
     drw = api.post("/api/profile/drawings", json={
-        "projectId": proj["id"], "name": "Cell_A", "document": _sample_doc("Cell_A", trench_h=150),
+        "projectId": proj["id"], "name": "Cell_A", "document": _sample_doc("Cell_A", trench_h=160),
     }).json()
     assert drw["currentRevNum"] == 1
     etag_v1 = drw["workingEtag"]
 
-    # Ctrl+S working save updates etag
+    # Ctrl+S working save updates etag AND updates mutable working revision v1 to 185
     saved = api.put(f"/api/profile/drawings/{drw['id']}", json={
         "expectedEtag": etag_v1, "document": _sample_doc("Cell_A", trench_h=185),
     })
@@ -81,34 +81,120 @@ def test_projects_revisions_restore_and_conflict(tmp_path):
     assert conflict.json()["code"] == "VERSION_CONFLICT"
     assert conflict.json()["current"]["document"]["nodes"]["gate_tr"]["h"] == 185
 
-    # Ctrl+Shift+S create v2 with requestId idempotency
+    # Ctrl+Shift+S with unsaved edit (210): freezes v1 at last saved 185, creates v2 with 210
     rev2 = api.post(f"/api/profile/drawings/{drw['id']}/revisions", json={
-        "expectedEtag": etag_w2, "document": _sample_doc("Cell_A", trench_h=185),
-        "note": "加深溝槽至 185", "requestId": "req_rev_2",
+        "expectedEtag": etag_w2, "document": _sample_doc("Cell_A", trench_h=210),
+        "note": "加深溝槽至 210", "requestId": "req_rev_2",
     })
     assert rev2.status_code == 201
     assert rev2.json()["revision"]["revNum"] == 2
+    assert rev2.json()["drawing"]["document"]["nodes"]["gate_tr"]["h"] == 210
     etag_v2 = rev2.json()["drawing"]["workingEtag"]
 
-    # Duplicate retry with same requestId does NOT create v3
+    # Duplicate retry with IDENTICAL requestId + payload does NOT create v3
     rev2_dup = api.post(f"/api/profile/drawings/{drw['id']}/revisions", json={
-        "expectedEtag": etag_w2, "document": _sample_doc("Cell_A", trench_h=185),
-        "note": "加深溝槽至 185", "requestId": "req_rev_2",
+        "expectedEtag": etag_w2, "document": _sample_doc("Cell_A", trench_h=210),
+        "note": "加深溝槽至 210", "requestId": "req_rev_2",
     })
     assert rev2_dup.status_code == 201
     assert rev2_dup.json()["revision"]["revNum"] == 2
 
-    # Restore v1 -> creates v3 whose ACTUAL content matches v1 (trench_h=150)!
+    # Reusing requestId with DIFFERENT payload MUST return 409 REQUEST_ID_CONFLICT
+    rev2_mismatch = api.post(f"/api/profile/drawings/{drw['id']}/revisions", json={
+        "expectedEtag": etag_w2, "document": _sample_doc("Cell_A", trench_h=220),
+        "note": "不同內容重用 ID", "requestId": "req_rev_2",
+    })
+    assert rev2_mismatch.status_code == 409
+    assert rev2_mismatch.json()["code"] == "REQUEST_ID_CONFLICT"
+
+    # Restore v1 -> creates v3 whose ACTUAL content matches v1's last saved value (185, NOT 160)!
     restored = api.post(f"/api/profile/drawings/{drw['id']}/revisions/1/restore", json={
         "expectedEtag": etag_v2, "note": "回溯至 v1 基準",
     })
     assert restored.status_code == 201
     body = restored.json()
     assert body["revision"]["revNum"] == 3
-    assert body["drawing"]["document"]["nodes"]["gate_tr"]["h"] == 150
+    assert body["drawing"]["document"]["nodes"]["gate_tr"]["h"] == 185
+
+    # v1 remains frozen at 185, v2 remains frozen at 210
+    assert api.get(f"/api/profile/drawings/{drw['id']}/revisions/1").json()["document"]["nodes"]["gate_tr"]["h"] == 185
+    assert api.get(f"/api/profile/drawings/{drw['id']}/revisions/2").json()["document"]["nodes"]["gate_tr"]["h"] == 210
 
     revs = api.get(f"/api/profile/drawings/{drw['id']}/revisions").json()["items"]
     assert [r["revNum"] for r in revs] == [3, 2, 1]
+
+
+def test_wave1_legacy_sqlite_migration_and_concurrent_save(tmp_path):
+    """Existing Wave 1 SQLite DBs without is_frozen/request_hash migrate seamlessly with zero data loss."""
+    import json
+    import sqlite3
+
+    db_path = tmp_path / "legacy_wave1.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript("""
+        CREATE TABLE profile_projects (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '', tech_tag TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE profile_drawings (
+            id TEXT PRIMARY KEY, project_id TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL,
+            current_rev_num INTEGER NOT NULL DEFAULT 1, working_etag TEXT NOT NULL, working_json TEXT NOT NULL,
+            thumbnail_svg TEXT NOT NULL DEFAULT '', node_count INTEGER NOT NULL DEFAULT 0,
+            artboard_count INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE profile_revisions (
+            id TEXT PRIMARY KEY, drawing_id TEXT NOT NULL, owner TEXT NOT NULL, rev_num INTEGER NOT NULL,
+            note TEXT NOT NULL DEFAULT '', snapshot_json TEXT NOT NULL, thumbnail_svg TEXT NOT NULL DEFAULT '',
+            request_id TEXT, created_at TEXT NOT NULL, UNIQUE(drawing_id, rev_num)
+        );
+        CREATE TABLE profile_candidates (
+            id TEXT PRIMARY KEY, drawing_id TEXT NOT NULL, owner TEXT NOT NULL, base_etag TEXT NOT NULL,
+            request_id TEXT, commands_json TEXT NOT NULL, candidate_json TEXT NOT NULL,
+            summary_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL
+        );
+    """)
+    doc160 = json.dumps(_sample_doc("Legacy_Cell", 160))
+    doc190 = json.dumps(_sample_doc("Legacy_Cell", 190))
+    conn.execute(
+        "INSERT INTO profile_projects VALUES ('p_old','local:editor','Legacy Proj','','SiC','2027-01-01','2027-01-01')"
+    )
+    conn.execute(
+        "INSERT INTO profile_drawings VALUES ('d_old','p_old','local:editor','Legacy_Cell',2,'etag_old',?,'',2,1,'2027-01-01','2027-01-01')",
+        (doc190,),
+    )
+    conn.execute(
+        "INSERT INTO profile_revisions VALUES ('r_1','d_old','local:editor',1,'v1',?,'',NULL,'2027-01-01')",
+        (doc160,),
+    )
+    conn.execute(
+        "INSERT INTO profile_revisions VALUES ('r_2','d_old','local:editor',2,'v2',?,'',NULL,'2027-01-01')",
+        (doc190,),
+    )
+    conn.commit()
+    conn.close()
+
+    api = TestClient(create_app(db_path))
+    drw = api.get("/api/profile/drawings/d_old").json()
+    assert drw["currentRevNum"] == 2
+    # v1 was auto-marked frozen; v2 is current mutable working rev
+    saved = api.put("/api/profile/drawings/d_old", json={
+        "expectedEtag": "etag_old", "document": _sample_doc("Legacy_Cell", 195),
+    })
+    assert saved.status_code == 200
+    assert api.get("/api/profile/drawings/d_old/revisions/1").json()["document"]["nodes"]["gate_tr"]["h"] == 160
+    assert api.get("/api/profile/drawings/d_old/revisions/2").json()["document"]["nodes"]["gate_tr"]["h"] == 195
+
+    # Concurrent saves with the same etag: exactly one succeeds (200), one gets 409
+    etag = saved.json()["workingEtag"]
+    def _save(h_val: int):
+        return api.put("/api/profile/drawings/d_old", json={
+            "expectedEtag": etag, "document": _sample_doc("Legacy_Cell", h_val),
+        }).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = sorted(pool.map(_save, [201, 202]))
+    assert codes == [200, 409]
 
 
 def test_ai_command_bridge_isolation_and_atomic_errors(tmp_path):

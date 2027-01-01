@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { protect } from '../../shared/workspace'
+import * as apiW2 from './apiWave2'
+import GhostOverlay from './canvas/GhostOverlay.vue'
 import StudioCanvas from './canvas/StudioCanvas.vue'
 import { downloadTextFile } from './canvas/renderHelpers'
 import CommandPalette from './panels/CommandPalette.vue'
 import ContextMenu from './panels/ContextMenu.vue'
+import GhostCandidateBar from './panels/GhostCandidateBar.vue'
 import InspectorPanel from './panels/InspectorPanel.vue'
 import LibraryDrawer from './panels/LibraryDrawer.vue'
+import PublishPreviewModal from './panels/PublishPreviewModal.vue'
 import RevisionModal from './panels/RevisionModal.vue'
 import SaveProjectModal from './panels/SaveProjectModal.vue'
 import StatusBar from './panels/StatusBar.vue'
@@ -21,7 +25,27 @@ defineProps<{ title: string }>()
 
 const store = createStudioStore()
 const canvasRef = ref<InstanceType<typeof StudioCanvas>>()
+const ghostBarRef = ref<InstanceType<typeof GhostCandidateBar>>()
 const cloud = createCloudWorkspace(store, () => buildThumbnailSvg())
+const activeCandidate = ref<apiW2.CandidateDetail | null>(null)
+const showGhostPreview = ref(true)
+const publishOpen = ref(false)
+
+watch(
+  () => cloud.state.drawingId,
+  async (drwId) => {
+    activeCandidate.value = null
+    if (!drwId) return
+    try {
+      const list = await apiW2.listCandidates(drwId)
+      const pending = list.find((c) => c.status === 'pending')
+      if (pending && cloud.state.drawingId === drwId) {
+        activeCandidate.value = await apiW2.getCandidate(drwId, pending.id)
+        showGhostPreview.value = true
+      }
+    } catch { /* non-blocking background candidate check */ }
+  },
+)
 
 // 機敏圖面紅線：僅接上 workspace.ts protect() 未存保護，嚴禁使用 shared/recovery.ts
 protect(() => store.isDirty.value)
@@ -154,6 +178,21 @@ function onExportSprofile() {
   const text = store.exportSprofileText()
   downloadTextFile(`${store.doc.value.name}.sprofile`, text, 'application/json;charset=utf-8')
   store.showToast('已另存可攜專案檔 (.sprofile)')
+}
+
+async function onExportPptx() {
+  try {
+    const { blob, meta } = await apiW2.exportPptxBlob(store.doc.value)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${store.doc.value.name}.pptx`
+    a.click()
+    URL.revokeObjectURL(url)
+    store.showToast(`已匯出原生可編輯 PowerPoint (${meta.slideCount} 頁 · ${meta.shapeCount} DrawingML 圖形)`)
+  } catch (err) {
+    store.showToast(err instanceof Error ? err.message : 'PPTX 匯出失敗', 'error')
+  }
 }
 
 function onImportFile(file: File) {
@@ -301,7 +340,10 @@ onUnmounted(() => {
       @export-png-2x="onExportPng(2, false)"
       @export-png-3x="onExportPng(3, false)"
       @export-composite="onExportComposite"
+      @export-pptx="onExportPptx"
       @export-sprofile="onExportSprofile"
+      @open-publish="publishOpen = true"
+      @open-json-candidate="ghostBarRef?.openJsonModal()"
       @import-file="onImportFile"
       @zoom-fit="canvasRef?.zoomFit()"
     />
@@ -317,7 +359,25 @@ onUnmounted(() => {
       <ToolRail :store="store" />
       <StructureTree :store="store" />
       <LibraryDrawer :store="store" />
-      <StudioCanvas ref="canvasRef" :store="store" />
+      <StudioCanvas ref="canvasRef" :store="store">
+        <template #ghost>
+          <GhostOverlay
+            :current-doc="store.doc.value"
+            :candidate-doc="activeCandidate?.document ?? null"
+            :active-artboard-id="store.activeArtboard.value.id"
+            :visible="showGhostPreview"
+          />
+        </template>
+      </StudioCanvas>
+      <GhostCandidateBar
+        ref="ghostBarRef"
+        :store="store"
+        :cloud="cloud"
+        :candidate="activeCandidate"
+        :show-ghost="showGhostPreview"
+        @update:show-ghost="showGhostPreview = $event"
+        @loaded="activeCandidate = $event"
+      />
       <InspectorPanel :store="store" />
     </div>
 
@@ -335,7 +395,20 @@ onUnmounted(() => {
       @export-png="onExportPng(2, false)"
       @zoom-fit="canvasRef?.zoomFit()"
     />
-    <WorkspaceHubModal :store="store" :cloud="cloud" @zoom-fit="canvasRef?.zoomFit()" />
+    <WorkspaceHubModal
+      :store="store"
+      :cloud="cloud"
+      :get-thumbnail="buildThumbnailSvg"
+      @zoom-fit="canvasRef?.zoomFit()"
+      @open-publish="publishOpen = true"
+    />
+    <PublishPreviewModal
+      :open="publishOpen"
+      :store="store"
+      :cloud="cloud"
+      :get-thumbnail="buildThumbnailSvg"
+      @close="publishOpen = false"
+    />
     <RevisionModal :cloud="cloud" @zoom-fit="canvasRef?.zoomFit()" />
     <SaveProjectModal :store="store" :cloud="cloud" @export-sprofile="onExportSprofile" />
   </div>

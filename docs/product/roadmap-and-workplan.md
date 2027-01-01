@@ -36,10 +36,12 @@
 - 共用 TypeScript 核心已正式打包為無狀態 Node CLI（`backend/app/profile/core/profile-core-cli.mjs`，268.7 KB）。由 FastAPI 接 Schema、批次原子驗證與隔離候選，實測逾時與並行回收。
 - 嚴格遵守邊界，未提前建置公版、模組管理、語意摘要、模型服務或製程站序。PostgreSQL 待目標企業環境實測。
 
-### V1.1 · Wave 2｜重用、外部協作與簡報交付
+### V1.1 · Wave 2｜重用、外部協作與簡報交付（✅ 已完成）
 
-- 我的範本、站台公版白名單重建與實際發布預覽、Clone、固定版引用與局部覆寫、升版差異。Inspector 拆開規格、上下限、視覺厚度，支援文件內共用值及解除。選定畫板同步樣式與可配對標註。交付原生可編輯 PPTX。
-- 開放最小 MCP 工具給外部 Agent，跑合成案例。候選可在畫布 Ghost 預覽並整批採用或捨棄，可用 JSON 交換備援。手動工作不依賴外部 AI。
+- 已完成 Wave 1 資料正確性回歸收斂（同帳號跨圖 `docEpoch`／搜尋與歷史預覽序號隔離、`Ctrl+S` 更新可變工作版與 `Ctrl+Shift+S` 凍結上一版最後保存內容、`is_frozen` 自動遷移相容 Wave 1 SQLite、`requestId` 內容雜湊防誤重用）。
+- 已交付我的範本、站台公版白名單重建與實際接收預覽（剝離底圖／隱藏層／私有引用／未用元件並掃描機敏關鍵字）、獨立 Clone、共用 Process Module 固定版引用／局部覆寫／升版衝突預覽與下架保護。
+- Inspector 拆開視覺尺寸與工程規格真值（Min/Nominal/Max、單位檢核）、支援文件內共用規格變數與解除關聯（保留原值）、多畫板出版樣式與可配對標註同步，以及 `python-pptx` 原生可編輯 DrawingML `.pptx` 匯出。
+- 已開放薄型 stdio MCP Server（`backend/app/profile/mcp_server.py`）與 7 個最小授權工具給外部 Agent（含 Copilot CLI 設定指南與 JSON 候選備援），畫布端支援 Ghost 預覽、基準過期保護、整批採用與單次 `Ctrl+Z` 復原。
 
 ## Phase 3（V2.0）｜內建 AI 局部精修與半人工研究
 

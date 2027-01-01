@@ -3,9 +3,12 @@ import { computed, ref } from 'vue'
 import * as api from '../api'
 import type { CloudWorkspace } from '../state/useCloudWorkspace'
 import type { StudioStore } from '../state/studioStore'
+import HubKnowledgeTab from './HubKnowledgeTab.vue'
 
-const props = defineProps<{ store: StudioStore; cloud: CloudWorkspace }>()
-const emit = defineEmits<{ (e: 'zoom-fit'): void }>()
+const props = defineProps<{ store: StudioStore; cloud: CloudWorkspace; getThumbnail: () => string }>()
+const emit = defineEmits<{ (e: 'zoom-fit'): void; (e: 'open-publish'): void }>()
+
+const activeTab = ref<'projects' | 'templates' | 'modules'>('projects')
 
 const selectedProjectId = ref<string | null>(null)
 const query = ref('')
@@ -75,11 +78,16 @@ function formatTime(iso: string): string {
         <header class="hub-hdr">
           <div class="hub-title-wrap">
             <span class="hub-dot" />
-            <strong>我的專案檔案庫</strong>
-            <span class="hub-count">{{ cloud.state.projects.length }} 專案 · {{ cloud.state.drawings.length }} 圖面</span>
+            <strong>檔案與知識庫</strong>
+            <div class="hub-tabs" role="tablist">
+              <button type="button" :class="{ active: activeTab === 'projects' }" @click="activeTab = 'projects'">我的專案 ({{ cloud.state.drawings.length }})</button>
+              <button type="button" :class="{ active: activeTab === 'templates' }" @click="activeTab = 'templates'">範本與站台公版</button>
+              <button type="button" :class="{ active: activeTab === 'modules' }" @click="activeTab = 'modules'">共用模組庫</button>
+            </div>
           </div>
           <div class="hub-tools">
             <input
+              v-if="activeTab === 'projects'"
               v-model="query"
               class="hub-search"
               type="search"
@@ -91,7 +99,17 @@ function formatTime(iso: string): string {
           </div>
         </header>
 
-        <div class="hub-body">
+        <HubKnowledgeTab
+          v-if="activeTab !== 'projects'"
+          :tab="activeTab"
+          :store="store"
+          :cloud="cloud"
+          :get-thumbnail="getThumbnail"
+          @zoom-fit="emit('zoom-fit')"
+          @open-publish="cloud.state.hubOpen = false; emit('open-publish')"
+        />
+
+        <div v-else class="hub-body">
           <aside class="hub-side">
             <div class="side-hdr">
               <span>專案資料夾</span>
@@ -255,4 +273,10 @@ function formatTime(iso: string): string {
   font-size: 10.5px; color: var(--muted);
 }
 .proj-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-tabs { display: inline-flex; gap: 4px; margin-left: 8px; }
+.hub-tabs button {
+  height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--surface-subtle); color: var(--ink); font-size: 11.5px; cursor: pointer;
+}
+.hub-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 </style>

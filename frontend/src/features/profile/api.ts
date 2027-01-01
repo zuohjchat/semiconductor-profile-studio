@@ -1,5 +1,6 @@
 import { requestScope } from '../../shared/workspace'
-import type { ProfileDocument } from './document/types'
+import type { SemanticCommand } from './commands/types'
+import type { ProfileDocument, ProfileNode, StructuralBinding } from './document/types'
 
 export interface ProjectSummary {
   id: string
@@ -158,4 +159,214 @@ export async function restoreRevision(
     write: true,
     body: payload,
   })
+}
+
+export interface TemplateSummary {
+  id: string
+  scope: 'personal' | 'site'
+  name: string
+  description: string
+  techTag: string
+  category: string
+  thumbnailSvg: string
+  nodeCount: number
+  artboardCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PublishPreviewResult {
+  sanitizedDocument: ProfileDocument
+  removedItems: string[]
+  reviewWarnings: Array<{ location: string; reason: string; excerpt: string }>
+  previewHash: string
+  summary: { artboardCount: number; nodeCount: number; removedCount: number; warningCount: number }
+}
+
+export interface ModuleVersionItem {
+  id: string
+  verNum: number
+  note: string
+  paramsSchema: Record<string, { type?: string; min?: number; max?: number; unit?: string }>
+  defaults: Record<string, number | string | boolean>
+  nodes: ProfileNode[]
+  bindings: StructuralBinding[]
+  thumbnailSvg: string
+  createdAt: string
+}
+
+export interface ProcessModuleItem {
+  id: string
+  scope: 'personal' | 'site'
+  name: string
+  description: string
+  techTag: string
+  status: 'active' | 'delisted'
+  latestVerNum: number
+  createdAt: string
+  updatedAt: string
+  versions: ModuleVersionItem[]
+}
+
+export interface UpgradeImpactItem {
+  instanceId: string
+  nodeIds: string[]
+  nodeNames: string[]
+  fromVersion: number
+  toVersion: number
+  changes: Array<{ paramKey: string; kind: string; oldValue: unknown; newValue: unknown; effectiveValue: unknown }>
+  preservedOverrides: Record<string, number | string | boolean>
+  conflicts: Array<{ paramKey: string; code: string; reason: string; overrideValue: unknown }>
+  canApply: boolean
+}
+
+export interface UpgradePreviewResult {
+  moduleId: string
+  targetVersion: number
+  newDefaults: Record<string, number | string | boolean>
+  hasConflicts: boolean
+  canApplyAll: boolean
+  impacts: UpgradeImpactItem[]
+}
+
+export interface CandidateSummary {
+  id: string
+  drawingId: string
+  baseEtag: string
+  status: 'pending' | 'applied' | 'discarded'
+  summary: { commandCount: number; createdIds: string[]; affectedIds: string[] }
+  createdAt: string
+}
+
+export interface CandidateDetail extends CandidateSummary {
+  document: ProfileDocument
+  commands?: SemanticCommand[]
+}
+
+export async function listTemplates(scope: 'all' | 'personal' | 'site' = 'all', q = ''): Promise<TemplateSummary[]> {
+  const p = new URLSearchParams({ scope })
+  if (q.trim()) p.set('q', q.trim())
+  const res = await callJson<{ items: TemplateSummary[] }>(`/api/profile/templates?${p.toString()}`)
+  return res.items
+}
+
+export async function previewPublicPublish(payload: {
+  drawingId?: string
+  document?: ProfileDocument
+  artboardIds?: string[]
+  publicName?: string
+}): Promise<PublishPreviewResult> {
+  return callJson('/api/profile/templates/publish-preview', { method: 'POST', write: true, body: payload })
+}
+
+export async function createTemplate(payload: {
+  scope: 'personal' | 'site'
+  name: string
+  description?: string
+  techTag?: string
+  drawingId?: string
+  document?: ProfileDocument
+  artboardIds?: string[]
+  thumbnailSvg?: string
+  expectedPreviewHash?: string
+}): Promise<TemplateSummary> {
+  return callJson('/api/profile/templates', { method: 'POST', write: true, body: payload })
+}
+
+export async function cloneTemplate(templateId: string, name?: string): Promise<{ templateId: string; document: ProfileDocument; name: string }> {
+  return callJson(`/api/profile/templates/${encodeURIComponent(templateId)}/clone`, {
+    method: 'POST',
+    write: true,
+    body: { name },
+  })
+}
+
+export async function deleteTemplate(templateId: string): Promise<void> {
+  await callJson(`/api/profile/templates/${encodeURIComponent(templateId)}`, { method: 'DELETE', write: true })
+}
+
+export async function listModules(q = ''): Promise<ProcessModuleItem[]> {
+  const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''
+  const res = await callJson<{ items: ProcessModuleItem[] }>(`/api/profile/modules${qs}`)
+  return res.items
+}
+
+export async function createModule(payload: {
+  name: string
+  scope?: 'personal' | 'site'
+  description?: string
+  techTag?: string
+  note?: string
+  paramsSchema?: Record<string, unknown>
+  defaults?: Record<string, unknown>
+  nodes: ProfileNode[]
+  bindings?: StructuralBinding[]
+}): Promise<ProcessModuleItem> {
+  return callJson('/api/profile/modules', { method: 'POST', write: true, body: payload })
+}
+
+export async function previewModuleUpgrade(
+  moduleId: string,
+  payload: { targetVerNum: number; document: ProfileDocument; instanceId?: string },
+): Promise<UpgradePreviewResult> {
+  return callJson(`/api/profile/modules/${encodeURIComponent(moduleId)}/upgrade-preview`, {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export async function listCandidates(drawingId: string): Promise<CandidateSummary[]> {
+  const res = await callJson<{ items: CandidateSummary[] }>(`/api/profile/drawings/${encodeURIComponent(drawingId)}/candidates`)
+  return res.items
+}
+
+export async function getCandidate(drawingId: string, candidateId: string): Promise<CandidateDetail> {
+  return callJson(`/api/profile/drawings/${encodeURIComponent(drawingId)}/candidates/${encodeURIComponent(candidateId)}`)
+}
+
+export async function submitCandidateCommands(
+  drawingId: string,
+  payload: { baseEtag: string; commands: SemanticCommand[]; requestId?: string },
+): Promise<CandidateDetail> {
+  return callJson(`/api/profile/drawings/${encodeURIComponent(drawingId)}/commands`, {
+    method: 'POST',
+    write: true,
+    body: payload,
+  })
+}
+
+export async function applyCandidateOnServer(drawingId: string, candidateId: string, expectedEtag: string): Promise<void> {
+  await callJson(`/api/profile/drawings/${encodeURIComponent(drawingId)}/candidates/${encodeURIComponent(candidateId)}/apply`, {
+    method: 'POST',
+    write: true,
+    body: { expectedEtag },
+  })
+}
+
+export async function discardCandidateOnServer(drawingId: string, candidateId: string): Promise<void> {
+  await callJson(`/api/profile/drawings/${encodeURIComponent(drawingId)}/candidates/${encodeURIComponent(candidateId)}`, {
+    method: 'DELETE',
+    write: true,
+  })
+}
+
+export async function exportPptxBlob(
+  document: ProfileDocument,
+  artboardIds?: string[],
+): Promise<{ blob: Blob; meta: { slideCount: number; shapeCount: number; limitations: string[] } }> {
+  const scope = requestScope(false)
+  const res = await fetch('/api/profile/export/pptx', {
+    method: 'POST',
+    headers: { ...scope.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document, artboardIds }),
+    signal: scope.signal,
+  })
+  scope.checkAccess(res)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err?.detail || `PPTX 匯出失敗 (${res.status})`)
+  }
+  const rawMeta = res.headers.get('X-Profile-Export-Meta')
+  const meta = rawMeta ? JSON.parse(rawMeta) : { slideCount: 1, shapeCount: 0, limitations: [] }
+  return { blob: await res.blob(), meta }
 }

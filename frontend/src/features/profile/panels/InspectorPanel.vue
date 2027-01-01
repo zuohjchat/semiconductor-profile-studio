@@ -6,6 +6,7 @@ import type { BranchLockMode } from '../geometry/types'
 import { MATERIAL_LIST, SEMICONDUCTOR_SYMBOLS, getMaterialColor } from '../materials/catalog'
 import type { StudioStore } from '../state/studioStore'
 import ReferenceInspector from './ReferenceInspector.vue'
+import SpecInspectorSection from './SpecInspectorSection.vue'
 
 const props = defineProps<{ store: StudioStore }>()
 
@@ -256,6 +257,8 @@ function onDelete() {
             標記為超薄層（支援 X 鍵薄層透視）
           </label>
         </section>
+
+        <SpecInspectorSection :store="store" :node="singleNode" />
 
         <section v-if="'mat' in singleNode || 'fillMat' in singleNode" class="sec">
           <div class="sec-title">語意材料</div>

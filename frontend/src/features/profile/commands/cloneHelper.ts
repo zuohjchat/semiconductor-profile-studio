@@ -64,11 +64,15 @@ export function cloneSubgraph(
           ? idMap.get(copy.attachTrenchId)!
           : null
     }
-    if (copy.type === 'callout') {
+    if (copy.type === 'callout' || copy.type === 'dimension') {
       copy.targetNodeId =
         copy.targetNodeId && idMap.has(copy.targetNodeId)
           ? idMap.get(copy.targetNodeId)!
           : undefined
+    }
+    if (copy.moduleRef) {
+      // Independent clones get a fresh instanceId so editing one never pollutes the source
+      copy.moduleRef = { ...deepClone(copy.moduleRef), instanceId: nextUid('minst') }
     }
     if (overrideProvenance) {
       copy.provenance = { ...overrideProvenance }

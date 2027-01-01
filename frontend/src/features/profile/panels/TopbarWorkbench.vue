@@ -12,7 +12,10 @@ const emit = defineEmits<{
   (e: 'export-png-2x'): void
   (e: 'export-png-3x'): void
   (e: 'export-composite'): void
+  (e: 'export-pptx'): void
   (e: 'export-sprofile'): void
+  (e: 'open-publish'): void
+  (e: 'open-json-candidate'): void
   (e: 'import-file', file: File): void
   (e: 'zoom-fit'): void
 }>()
@@ -206,6 +209,19 @@ function onFileChange(e: Event) {
                 <button type="button" class="exp-item" @click="exportOpen = false; emit('export-composite')">
                   <strong>多畫板並排組圖 (PNG 2×)</strong>
                   <span>將全部 {{ store.doc.value.artboards.length }} 張畫板對齊並排匯出</span>
+                </button>
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('export-pptx')">
+                  <strong>原生可編輯 PowerPoint (.pptx)</strong>
+                  <span>DrawingML 可編輯圖形、文字、圖例與非等比例標註</span>
+                </button>
+                <div class="exp-sep" />
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('open-publish')">
+                  <strong>發布至站台公版範例…</strong>
+                  <span>白名單剝離底圖與私料，先預覽再確認上架</span>
+                </button>
+                <button type="button" class="exp-item" @click="exportOpen = false; emit('open-json-candidate')">
+                  <strong>匯入外部 AI 候選 JSON…</strong>
+                  <span>無 MCP 環境備援：經共用核心驗證後以 Ghost 預覽</span>
                 </button>
                 <div class="exp-sep" />
                 <button type="button" class="exp-item" @click="exportOpen = false; emit('export-sprofile')">

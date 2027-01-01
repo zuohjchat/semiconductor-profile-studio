@@ -12,6 +12,7 @@ from .rule import (
     clean_thumbnail,
     new_etag,
     new_id,
+    request_fingerprint,
     safe_json_dumps,
     summarize_document,
     utc_now,
@@ -141,7 +142,7 @@ class ProfileService:
         revision = {
             "id": new_id("rev"), "drawing_id": drawing_id, "owner": owner, "rev_num": 1,
             "note": clean_note(note) or "初始版本", "snapshot_json": doc_json,
-            "thumbnail_svg": thumb, "request_id": None, "created_at": now,
+            "thumbnail_svg": thumb, "request_id": None, "request_hash": "", "is_frozen": 0, "created_at": now,
         }
         return _format_drawing(self.repo.create_drawing_with_initial_rev(drawing, revision), include_doc=True)
 
@@ -183,15 +184,23 @@ class ProfileService:
     def create_revision(
         self, owner: str, drawing_id: str, expected_etag: str, document: dict | None,
         note: str = "", thumbnail_svg: str = "", request_id: str | None = None,
+        _fingerprint_action: str = "create_revision", _fingerprint_extra: object = None,
     ) -> dict:
         existing = self.repo.get_drawing(owner, drawing_id)
         if not existing:
             raise LookupError("drawing not found")
+        valid_doc = self._validate_doc(document) if document is not None else json.loads(existing["working_json"])
+        req_hash = request_fingerprint(
+            _fingerprint_action,
+            {"expectedEtag": expected_etag, "note": clean_note(note), "extra": _fingerprint_extra, "document": valid_doc},
+        ) if request_id else ""
         if request_id:
             dup = self.repo.find_revision_by_request(owner, drawing_id, request_id)
             if dup:
-                return {"revision": _format_revision(dup), "drawing": _format_drawing(existing, include_doc=False)}
-        valid_doc = self._validate_doc(document) if document is not None else json.loads(existing["working_json"])
+                stored_hash = dup.get("request_hash") or ""
+                if stored_hash and stored_hash != req_hash:
+                    raise CoreExecutionError("requestId 已被用於不同內容的請求，請使用新的 requestId", code="REQUEST_ID_CONFLICT", status_code=409)
+                return {"revision": _format_revision(dup), "drawing": _format_drawing(existing, include_doc=True)}
         doc_json = safe_json_dumps(valid_doc)
         node_count, ab_count = summarize_document(valid_doc)
         now = utc_now()
@@ -200,7 +209,7 @@ class ProfileService:
         revision = {
             "id": new_id("rev"), "drawing_id": drawing_id, "owner": owner, "rev_num": next_rev,
             "note": clean_note(note), "snapshot_json": doc_json, "thumbnail_svg": thumb,
-            "request_id": clean_note(request_id, 80) or None, "created_at": now,
+            "request_id": clean_note(request_id, 80) or None, "request_hash": req_hash, "is_frozen": 0, "created_at": now,
         }
         patch = {
             "working_etag": new_etag(), "working_json": doc_json, "thumbnail_svg": thumb,
@@ -210,7 +219,7 @@ class ProfileService:
         if not ok:
             raise ConflictError("建立新版本時偵測到版本衝突，請先確認最新內容", _format_drawing(res, include_doc=True))  # type: ignore[arg-type]
         refreshed = self.repo.get_drawing(owner, drawing_id)
-        return {"revision": _format_revision(revision), "drawing": _format_drawing(refreshed, include_doc=True)}  # type: ignore[arg-type]
+        return {"revision": _format_revision(res), "drawing": _format_drawing(refreshed, include_doc=True)}  # type: ignore[arg-type]
 
     def restore_revision(self, owner: str, drawing_id: str, rev_num: int, expected_etag: str, note: str = "", request_id: str | None = None) -> dict:
         target = self.repo.get_revision(owner, drawing_id, rev_num)
@@ -221,15 +230,20 @@ class ProfileService:
         return self.create_revision(
             owner, drawing_id, expected_etag, snapshot, note=restore_note,
             thumbnail_svg=target.get("thumbnail_svg", ""), request_id=request_id,
+            _fingerprint_action="restore_revision", _fingerprint_extra={"revNum": rev_num},
         )
 
     def submit_commands(self, owner: str, drawing_id: str, base_etag: str, commands: list[dict], request_id: str | None = None) -> dict:
         existing = self.repo.get_drawing(owner, drawing_id)
         if not existing:
             raise LookupError("drawing not found")
+        req_hash = request_fingerprint("submit_commands", {"baseEtag": base_etag, "commands": commands}) if request_id else ""
         if request_id:
             dup = self.repo.find_candidate_by_request(owner, drawing_id, request_id)
             if dup:
+                stored_hash = dup.get("request_hash") or ""
+                if stored_hash and stored_hash != req_hash:
+                    raise CoreExecutionError("requestId 已被用於不同命令批次，請使用新的 requestId", code="REQUEST_ID_CONFLICT", status_code=409)
                 return self._format_candidate(dup, elapsed_ms=0.0, deduplicated=True)
         if existing["working_etag"] != base_etag:
             raise ConflictError("基準版本已過期，請重新讀取最新圖面後再提交候選", _format_drawing(existing, include_doc=False))
@@ -245,7 +259,7 @@ class ProfileService:
             )
         cand = {
             "id": new_id("cand"), "drawing_id": drawing_id, "owner": owner, "base_etag": base_etag,
-            "request_id": clean_note(request_id, 80) or None,
+            "request_id": clean_note(request_id, 80) or None, "request_hash": req_hash,
             "commands_json": safe_json_dumps(commands),
             "candidate_json": safe_json_dumps(core_res["document"]),
             "summary_json": safe_json_dumps(core_res["summary"]),
@@ -266,19 +280,36 @@ class ProfileService:
             for r in rows
         ]
 
+    def get_candidate(self, owner: str, drawing_id: str, candidate_id: str) -> dict:
+        cand = self.repo.get_candidate(owner, drawing_id, candidate_id)
+        if not cand:
+            raise LookupError("candidate not found")
+        return self._format_candidate(cand, elapsed_ms=0.0, deduplicated=False)
+
     def apply_candidate(self, owner: str, drawing_id: str, candidate_id: str, expected_etag: str) -> dict:
         cand = self.repo.get_candidate(owner, drawing_id, candidate_id)
         if not cand:
             raise LookupError("candidate not found")
-        if cand["status"] != "pending":
+        cand_doc = self._validate_doc(json.loads(cand["candidate_json"]))
+        existing = self.repo.get_drawing(owner, drawing_id)
+        if not existing:
+            raise LookupError("drawing not found")
+        doc_name = clean_name(cand_doc.get("name") or existing["name"], existing["name"])
+        cand_doc["name"] = doc_name
+        node_count, ab_count = summarize_document(cand_doc)
+        fields = {
+            "name": doc_name, "working_etag": new_etag(), "working_json": safe_json_dumps(cand_doc),
+            "thumbnail_svg": existing.get("thumbnail_svg", ""),
+            "node_count": node_count, "artboard_count": ab_count, "updated_at": utc_now(),
+        }
+        status, row = self.repo.apply_candidate_atomic(owner, drawing_id, candidate_id, expected_etag, fields)
+        if status == "not_found":
+            raise LookupError("candidate not found")
+        if status == "not_pending":
             raise CoreExecutionError("此候選已被處理，無法重複套用", code="CANDIDATE_NOT_PENDING", status_code=409)
-        if cand["base_etag"] != expected_etag:
-            existing = self.repo.get_drawing(owner, drawing_id)
-            raise ConflictError("圖面已更新，此候選基準已過期，請重新產生或比對", _format_drawing(existing, include_doc=False))  # type: ignore[arg-type]
-        cand_doc = json.loads(cand["candidate_json"])
-        saved = self.save_working(owner, drawing_id, expected_etag, cand_doc)
-        self.repo.update_candidate_status(owner, candidate_id, "applied")
-        return {"drawing": saved, "candidateId": candidate_id, "status": "applied"}
+        if status == "conflict":
+            raise ConflictError("圖面已更新，此候選基準已過期，請重新產生或比對", _format_drawing(row, include_doc=False))  # type: ignore[arg-type]
+        return {"drawing": _format_drawing(row, include_doc=True), "candidateId": candidate_id, "status": "applied"}  # type: ignore[arg-type]
 
     def discard_candidate(self, owner: str, drawing_id: str, candidate_id: str) -> None:
         cand = self.repo.get_candidate(owner, drawing_id, candidate_id)

@@ -66,6 +66,21 @@ function toggleCompare() {
   props.store.showToast(props.store.ui.compareMode ? '已切換至多畫板並排比較檢視' : '已返回單畫板編輯模式')
   nextTick(() => emit('zoom-fit'))
 }
+
+function syncStyleAcrossArtboards() {
+  const src = props.store.activeArtboard.value
+  const targets = props.store.doc.value.artboards.map((a) => a.id)
+  const res = props.store.dispatch({
+    type: 'artboard.sync_style',
+    sourceArtboardId: src.id,
+    targetArtboardIds: targets,
+    pubStyle: props.store.doc.value.pubStyle,
+    syncAnnotations: true,
+  })
+  if (res.ok) {
+    props.store.showToast(`已同步出版樣式至全部 ${targets.length} 張畫板（不改動工程數值，Ctrl+Z 可復原）`)
+  }
+}
 </script>
 
 <template>
@@ -104,6 +119,13 @@ function toggleCompare() {
     <div class="ab-actions">
       <button type="button" class="ab-btn" title="新增空白畫板" @click="addBlank">＋ 空白</button>
       <button type="button" class="ab-btn" title="複製目前畫板（Baseline / Exp A / Exp B）" @click="duplicateCurrent">⧉ 複製畫板</button>
+      <button
+        v-if="store.doc.value.artboards.length > 1"
+        type="button"
+        class="ab-btn"
+        title="將目前畫板的出版樣式與可配對標註位置同步至全部畫板（不更動工程數值）"
+        @click="syncStyleAcrossArtboards"
+      >🎨 同步樣式</button>
       <button
         type="button"
         class="ab-btn"

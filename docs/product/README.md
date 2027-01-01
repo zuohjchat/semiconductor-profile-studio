@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 2（V1.1）Wave 1 已完成**（已修正四項 V1 核心缺陷、落地 SQLite 個人專案／圖面／版本歷史與回溯、頂列儲存／`Ctrl+S`／`Ctrl+Shift+S`／我的專案檔案庫 UI、以及 268.7 KB 無狀態 Node Headless Core CLI ＋ FastAPI AI Command Bridge 隔離候選）；下一步依 [施工提示詞](HANDOFF_PROMPTS.md) 進入 **Phase 2（V1.1）Wave 2（重用、站台公版、外部最小 MCP 與 `.pptx` 交付）**。
+- **目前階段**：**Phase 2（V1.1）Wave 2 已完成**（已收斂 Wave 1 跨圖遲到回覆／歷史預覽隔離／版本快照凍結語意與 `requestId` 雜湊驗證，並交付我的範本、站台公版白名單預覽與 Clone、共用 Process Module 固定版引用／局部覆寫／升版衝突預覽、Inspector 工程真值與視覺分離＋文件共用規格變數、多畫板樣式同步、薄型 MCP Server 外部 AI Agent 接入＋畫布 Ghost 候選整批採用／單次復原、以及原生可編輯 DrawingML `.pptx` 匯出）；下一步依 [施工提示詞](HANDOFF_PROMPTS.md) 進入 **Phase 3（V2.0）Wave 1（企業 Gateway 網站內建局部精修與 Semantic Card）**。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準
@@ -24,6 +24,7 @@
 | [幾何與比例規範 (geometry.md)](geometry.md) | L1–L7 幾何分級、等厚薄膜與 Branch 鎖定條件、三種比例模式與極端測試集 |
 | [半導體圖形庫規範 (component-library.md)](component-library.md) | 四層元件體系（自由向量 → 參數原語 → 關聯組合 → 個人/合成模板） |
 | [AI 操縱架構規範 (ai-control-architecture.md)](ai-control-architecture.md) | 統一 Command API、JSON Schema、Provenance 審核流與未來 V2/V3 AI 接入設計 |
+| [外部 Agent 與 Copilot CLI MCP 操作指南 (mcp-copilot-guide.md)](mcp-copilot-guide.md) | 薄型 MCP Server 本機設定、工具清單、Copilot CLI 試跑案例與 JSON 備援 |
 | [開工順序與施工計畫 (roadmap-and-workplan.md)](roadmap-and-workplan.md) | Stage 0 POC → V1.0 → V1.1 → V2/V3 的明確開工順序與過關閘門 |
 | [開新 Session 提示詞手冊 (HANDOFF_PROMPTS.md)](HANDOFF_PROMPTS.md) | 各階段開新對話直接複製貼上即可接續開工的標準提示詞 |
 | [POC 與驗收基準 (acceptance.md)](acceptance.md) | Stage 0 六組必要技術 POC 與 V1 端對端驗收條件 |

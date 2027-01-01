@@ -1,5 +1,6 @@
 """Pure domain rules and validation helpers for Profile Studio storage & Bridge."""
 from datetime import datetime, timezone
+import hashlib
 import json
 import secrets
 
@@ -67,3 +68,8 @@ def summarize_document(doc: dict) -> tuple[int, int]:
 
 def safe_json_dumps(obj: object) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def request_fingerprint(action: str, payload: object) -> str:
+    canonical = json.dumps({"action": action, "payload": payload}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

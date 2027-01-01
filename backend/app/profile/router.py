@@ -150,6 +150,10 @@ def build_router(service: ProfileService) -> APIRouter:
     def list_candidates(request: Request, drawing_id: str):
         return {"items": service.list_candidates(_owner(request), drawing_id)}
 
+    @router.get("/drawings/{drawing_id}/candidates/{candidate_id}", dependencies=read_guard)
+    def get_candidate(request: Request, drawing_id: str, candidate_id: str):
+        return service.get_candidate(_owner(request), drawing_id, candidate_id)
+
     @router.post("/drawings/{drawing_id}/candidates/{candidate_id}/apply", dependencies=write_guard)
     def apply_candidate(request: Request, drawing_id: str, candidate_id: str, body: ApplyCandidatePayload):
         return _wrap_errors(lambda: service.apply_candidate(

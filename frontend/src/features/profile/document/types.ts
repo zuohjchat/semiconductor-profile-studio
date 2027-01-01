@@ -21,6 +21,53 @@ export interface ProvenanceRecord {
   lockedByUser?: boolean
 }
 
+export type SpecUnit = 'nm' | 'um' | 'deg' | 'ratio'
+
+export interface MeasurementObservation {
+  value: number
+  unit: SpecUnit
+  source: string
+  calibrated?: boolean
+  location?: string
+}
+
+export interface EngineeringSpec {
+  nominal?: number
+  min?: number
+  max?: number
+  unit: SpecUnit
+  sharedVarId?: string | null
+  provenance?: ProvenanceRecord
+  measurement?: MeasurementObservation
+}
+
+export interface SharedSpecVariable {
+  id: string
+  name: string
+  nominal?: number
+  min?: number
+  max?: number
+  unit: SpecUnit
+  note?: string
+}
+
+export interface ModuleInstanceRef {
+  moduleId: string
+  moduleName: string
+  versionNum: number
+  instanceId: string
+  slotKey: string
+  overrides: Record<string, number | string | boolean>
+}
+
+export interface ArtboardStyleOverrides {
+  fontFamily?: string
+  fontSize?: number
+  strokeWidth?: number
+  showLegend?: boolean
+  nonUniformHint?: boolean
+}
+
 export interface NodeBase {
   id: string
   type: ProfileNodeType
@@ -31,6 +78,10 @@ export interface NodeBase {
   provenance?: ProvenanceRecord
   /** Disambiguation context shown in Structure Tree (e.g. Gate / Source / Branch) */
   roleTag?: string
+  /** Engineering truth specs separated from visual canvas dimensions */
+  specs?: Record<string, EngineeringSpec>
+  /** Pinned Process Module reference (absent for standalone / independent clones) */
+  moduleRef?: ModuleInstanceRef
 }
 
 export type ProfileNodeType =
@@ -148,6 +199,9 @@ export interface DimensionNode extends NodeBase {
   x2: number
   y2: number
   label: string
+  targetNodeId?: string
+  targetParam?: string
+  autoSync?: boolean
 }
 
 export interface InsetZoomNode extends NodeBase {
@@ -232,6 +286,7 @@ export interface Artboard {
   scaleMode: ScaleMode
   calibration?: { pxPerUm: number; unit: 'um' | 'nm' }
   referenceImage?: ReferenceImage | null
+  styleOverrides?: ArtboardStyleOverrides
   nodeIds: string[]
 }
 
@@ -253,5 +308,6 @@ export interface ProfileDocument {
   nodes: Record<string, ProfileNode>
   bindings: StructuralBinding[]
   components: SavedComponent[]
+  sharedSpecs?: Record<string, SharedSpecVariable>
   provenance: ProvenanceRecord
 }

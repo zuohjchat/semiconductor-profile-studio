@@ -1,5 +1,14 @@
 import type { GeometryErrorCode } from '../geometry/types'
-import type { ProfileNode, ProvenanceSource, ReferenceImage, ScaleMode } from '../document/types'
+import type {
+  ArtboardStyleOverrides,
+  EngineeringSpec,
+  ProfileNode,
+  ProvenanceSource,
+  ReferenceImage,
+  ScaleMode,
+  SpecUnit,
+  StructuralBinding,
+} from '../document/types'
 import type { PublicationStyle } from '../materials/catalog'
 
 export type BooleanOp = 'union' | 'subtract' | 'intersect' | 'exclude'
@@ -35,6 +44,58 @@ export type SemanticCommand =
   | { type: 'component.save'; name: string; ids: string[] }
   | { type: 'component.insert'; componentId: string; x?: number; y?: number; artboardId?: string }
   | { type: 'component.delete'; componentId: string }
+  | { type: 'spec.set'; nodeId: string; paramKey: string; spec: EngineeringSpec | null }
+  | {
+      type: 'spec.create_shared'
+      varId?: string
+      name: string
+      nominal?: number
+      min?: number
+      max?: number
+      unit: SpecUnit
+      note?: string
+      bindTargets?: Array<{ nodeId: string; paramKey: string }>
+    }
+  | {
+      type: 'spec.update_shared'
+      varId: string
+      name?: string
+      nominal?: number
+      min?: number
+      max?: number
+      unit?: SpecUnit
+    }
+  | { type: 'spec.bind_shared'; nodeId: string; paramKey: string; varId: string }
+  | { type: 'spec.unbind_shared'; nodeId: string; paramKey: string }
+  | {
+      type: 'artboard.sync_style'
+      sourceArtboardId: string
+      targetArtboardIds: string[]
+      pubStyle?: PublicationStyle
+      styleOverrides?: ArtboardStyleOverrides
+      syncAnnotations?: boolean
+    }
+  | {
+      type: 'module.insert'
+      moduleId: string
+      moduleName: string
+      versionNum: number
+      mode: 'pinned' | 'clone'
+      nodes: ProfileNode[]
+      bindings?: StructuralBinding[]
+      x?: number
+      y?: number
+      artboardId?: string
+    }
+  | { type: 'module.set_override'; instanceId: string; paramKey: string; value: number | string | boolean }
+  | { type: 'module.clear_override'; instanceId: string; paramKey: string; defaultValue?: number | string | boolean }
+  | {
+      type: 'module.upgrade_instance'
+      instanceId: string
+      targetVersionNum: number
+      newDefaults: Record<string, number | string | boolean>
+      preservedOverrides?: Record<string, number | string | boolean>
+    }
 
 export interface DispatchOptions {
   provenance?: ProvenanceSource
@@ -44,7 +105,16 @@ export interface DispatchOptions {
 
 export interface CommandError {
   ok: false
-  code: GeometryErrorCode | 'NOT_FOUND' | 'LOCKED' | 'INVALID_COMMAND' | 'PROVENANCE_PROTECTED' | 'DUPLICATE_ID'
+  code:
+    | GeometryErrorCode
+    | 'NOT_FOUND'
+    | 'LOCKED'
+    | 'INVALID_COMMAND'
+    | 'PROVENANCE_PROTECTED'
+    | 'DUPLICATE_ID'
+    | 'SPEC_RANGE_INVALID'
+    | 'UNIT_MISMATCH'
+    | 'MODULE_CONFLICT'
   reason: string
   targetId?: string
   commandIndex?: number

@@ -12,6 +12,7 @@ import {
   extractInternalBindings,
 } from './cloneHelper'
 import { checkAiCommandGuard } from './provenanceGuard'
+import { applyWave2Command } from './wave2Handlers'
 import {
   applyAlignment,
   applyAutoTidy,
@@ -358,6 +359,8 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     doc.components.splice(idx, 1)
     return { ok: true, affectedIds: [cmd.componentId] }
   }
+  const wave2Res = applyWave2Command(doc, cmd, provenance)
+  if (wave2Res) return wave2Res
   return { ok: false, code: 'INVALID_COMMAND', reason: '未支援的命令類型' }
 }
 

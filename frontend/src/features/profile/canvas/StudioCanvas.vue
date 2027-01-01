@@ -465,6 +465,7 @@ onUnmounted(() => {
             </g>
 
             <CanvasOverlay :store="store" :nodes="displayNodes" :ghost-node="ghostNode" :pen-draft="penDraft" />
+            <slot name="ghost" />
           </template>
         </g>
       </svg>

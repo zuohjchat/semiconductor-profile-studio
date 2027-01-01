@@ -87,6 +87,22 @@ export function checkAiCommandGuard(
   if (cmd.type === 'node.ungroup') {
     return checkIdsProtected(doc, [cmd.groupId], '解散群組')
   }
+  if (cmd.type === 'spec.set' || cmd.type === 'spec.bind_shared' || cmd.type === 'spec.unbind_shared') {
+    return checkIdsProtected(doc, [cmd.nodeId], '修改工程規格')
+  }
+  if (cmd.type === 'spec.create_shared' && cmd.bindTargets?.length) {
+    return checkIdsProtected(doc, cmd.bindTargets.map((t) => t.nodeId), '綁定共用規格')
+  }
+  if (cmd.type === 'spec.update_shared') {
+    const boundIds = Object.values(doc.nodes)
+      .filter((n) => n.specs && Object.values(n.specs).some((s) => s.sharedVarId === cmd.varId))
+      .map((n) => n.id)
+    return checkIdsProtected(doc, boundIds, '透過共用變數修改工程規格')
+  }
+  if (cmd.type === 'module.set_override' || cmd.type === 'module.clear_override' || cmd.type === 'module.upgrade_instance') {
+    const instIds = Object.values(doc.nodes).filter((n) => n.moduleRef?.instanceId === cmd.instanceId).map((n) => n.id)
+    return checkIdsProtected(doc, instIds, '修改模組實例')
+  }
   if (cmd.type === 'doc.auto_tidy') {
     const ab = doc.artboards.find((a) => a.id === (cmd.artboardId ?? doc.activeArtboardId))
     if (ab) {
