@@ -12,3 +12,10 @@ dependencies=[
     "python-pptx>=1.0.2",
     "pillow>=10.1",
 ]
+
+# Keep pytest temp files inside the project: the system %TEMP%\pytest-of-<user>
+# directory on this host is owned by a sandbox account and cannot be read or
+# deleted by the developer, which made every direct `pytest -q` error out.
+# An explicit --basetemp on the command line (e.g. run.py check) still wins.
+[tool.pytest.ini_options]
+addopts = "--basetemp=.pytest-tmp"

@@ -3,6 +3,7 @@ dist/
 .venv/
 __pycache__/
 .pytest_cache/
+.pytest-tmp/
 *.sqlite3*
 .env*
 /health.json
