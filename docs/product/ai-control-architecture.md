@@ -121,7 +121,7 @@ V1 已有 TypeScript Command Bus 與批次工作副本。V1.1 以[共用核心](
 先驗證局部文字指令，再驗證外部 Agent 操作。4.1 解析工作表的站號、原文、單位及來源位置，對應模組、輸入與缺值。只有 Etch Depth 不代表已知 Width，Mask 名稱不能推定開口位置。能安全推導的自動帶入，缺項集中呈現；允許先產出不依賴缺值的部分。確認後按站編譯並檢查，保存候選結果，不讓模型一次重寫整份流程。4.2 比較人工、半人工與網站生成的漏站、錯配、規格偏差、修正時間、成本及無法推導項。依實測決定可開放範圍，不承諾任何模型能獨立重建完整製程。
 
 
-## 3.2 文字 AI 與 SEM 底圖
+## 3.2 文字 AI 與大型參考底圖
 
 選取標註後輸入「右移10px」，本機替身調整文字的 `tx`，保留箭頭端點。瀏覽器在 [StudioAi](../../frontend/src/features/profile/panels/StudioAi.vue) 保留完整原稿，生成及採用前的核對都使用 [aiProjection](../../frontend/src/features/profile/state/aiProjection.ts)。送到本站的文件只包含目前畫板 ID、各畫板的根節點 ID、物件 ID、類型與群組子節點 ID。每張底圖另附畫板 ID 和完整 data URL 的 UTF-8 SHA-256 摘要，需要 HTTPS 或 localhost。摘要用於比對來源，不能作為授權憑證。
 

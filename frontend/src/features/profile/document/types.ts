@@ -289,8 +289,6 @@ export interface Artboard {
   height: number
   scaleMode: ScaleMode
   calibration?: import('./sem').Calibration
-  semLines?: import('./sem').Line[]
-  benchmark?: import('./sem').Benchmark
   referenceImage?: ReferenceImage | null
   styleOverrides?: ArtboardStyleOverrides
   nodeIds: string[]

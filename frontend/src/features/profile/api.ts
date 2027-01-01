@@ -1,5 +1,4 @@
 import { requestScope } from '../../shared/workspace'
-import { publicationDigest, type publication } from './semPublication'
 import type { SemanticCommand } from './commands/types'
 import type { ProfileDocument, ProfileNode, StructuralBinding } from './document/types'
 
@@ -392,30 +391,4 @@ export async function exportPptxBlob(
   const blob = await res.blob()
   scope.signal.throwIfAborted()
   return { blob, meta }
-}
-
-export async function verifyPublication(dataUrl: string, signal: AbortSignal) {
-  const scope = requestScope(true, signal)
-  const digest = await publicationDigest(dataUrl)
-  const response = await fetch('/api/profile/export/sem/access', {
-    method: 'POST', headers: { ...scope.headers, 'X-SEM-Digest': digest }, signal: scope.signal,
-  })
-  scope.checkAccess(response)
-  if (!response.ok || !(await response.json()).allowed) throw Error('此原圖未獲 SEM 成果輸出授權，請聯絡管理員')
-  scope.signal.throwIfAborted()
-}
-
-export async function exportPublication(
-  sheet: NonNullable<ReturnType<typeof publication>>, format: 'png' | 'pptx', signal: AbortSignal,
-) {
-  const scope = requestScope(true, signal)
-  const response = await fetch('/api/profile/export/sem', {
-    method: 'POST', headers: { ...scope.headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...sheet, format }), signal: scope.signal,
-  })
-  scope.checkAccess(response)
-  if (!response.ok) throw Error((await response.json().catch(() => ({}))).detail || 'SEM 成果匯出失敗')
-  const blob = await response.blob()
-  scope.signal.throwIfAborted()
-  return blob
 }

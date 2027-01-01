@@ -15,8 +15,6 @@ export type BooleanOp = 'union' | 'subtract' | 'intersect' | 'exclude'
 export type ZOrderDirection = 'up' | 'down' | 'top' | 'bottom'
 
 export type SemanticCommand =
-  | { type: 'sem.accept'; lines: import('../document/sem').Line[] }
-  | { type: 'sem.benchmark'; benchmark: import('../document/sem').Benchmark }
   | { type: 'doc.rename'; name: string }
   | { type: 'doc.set_scale_mode'; artboardId?: string; scaleMode: ScaleMode }
   | { type: 'doc.create_artboard'; name: string; copyFromId?: string; scaleMode?: ScaleMode }

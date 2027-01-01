@@ -1,4 +1,4 @@
-import { applyReference, cloneLines } from './reference'
+import { applyReference } from './reference'
 import type {
   BranchNode,
   GroupNode,
@@ -60,11 +60,9 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     if (cmd.copyFromId && !src) return { ok: false, code: 'NOT_FOUND', reason: '找不到要複製的來源畫板' }
     const newAbId = nextUid('ab')
     const newIds: string[] = []
-    let semLines
     if (src) {
       const srcNodes = src.nodeIds.map((nid) => doc.nodes[nid]).filter((n): n is ProfileNode => Boolean(n))
       const cloned = cloneSubgraph(srcNodes, doc.bindings)
-      semLines = cloneLines(src, cloned.idMap)
       for (const copy of cloned.nodes) {
         doc.nodes[copy.id] = copy
         newIds.push(copy.id)
@@ -80,7 +78,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
       scaleMode: cmd.scaleMode ?? src?.scaleMode ?? 'schematic',
       calibration: src?.calibration ? deepClone(src.calibration) : undefined,
       referenceImage: src?.referenceImage ? deepClone(src.referenceImage) : undefined,
-      nodeIds: newIds, semLines, benchmark: src?.benchmark && deepClone(src.benchmark),
+      nodeIds: newIds,
     })
     doc.activeArtboardId = newAbId
     return { ok: true, createdIds: [newAbId] }

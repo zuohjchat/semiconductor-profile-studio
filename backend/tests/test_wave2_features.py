@@ -321,3 +321,30 @@ def test_mcp_stdio_protocol_and_isolated_candidate_flow(tmp_path):
     })
     pv_payload = json.loads(pv["result"]["content"][0]["text"])
     assert pv_payload["ok"] is True and pv_payload["data"]["id"] == cand_id
+
+
+def test_public_derivatives_do_not_accept_private_fields(tmp_path):
+    api = TestClient(create_app(tmp_path / "public.db"))
+    doc = _rich_doc()
+    secret = "PRIVATE-UNDERLAY"
+    board = doc["artboards"][0]
+    board.update(calibration={"pxPerUm": 123, "unit": "nm", "imageId": secret},
+                 styleOverrides={"fontSize": 14, "note": secret})
+    doc["sharedSpecs"] = {"t": {"id": "t", "unit": "nm", "name": "GOX", "note": secret}}
+    node = doc["nodes"]["gate_tr"]
+    node["specs"]["oxideThick"]["measurement"] = {"source": secret, "value": 48, "unit": "nm"}
+    thumb = f'<svg><image href="data:image/png;base64,{secret}"/></svg>'
+    tpl = api.post("/api/profile/templates", json={
+        "scope": "site", "name": "Public", "document": doc, "thumbnailSvg": thumb,
+    })
+    assert tpl.status_code == 201 and secret not in tpl.text and not tpl.json()["thumbnailSvg"]
+    assert "calibration" not in tpl.json()["document"]["artboards"][0]
+    mod = api.post("/api/profile/modules", json={
+        "scope": "site", "name": "Public", "nodes": [node], "thumbnailSvg": thumb,
+    })
+    assert mod.status_code == 201 and secret not in mod.text
+    for url in ["/api/profile/knowledge/search", "/api/profile/templates",
+                f"/api/profile/knowledge/source/template/{tpl.json()['id']}/1",
+                f"/api/profile/knowledge/source/module/{mod.json()['id']}/1"]:
+        response = api.get(url)
+        assert response.status_code == 200 and secret not in response.text and "data:image" not in response.text

@@ -6,11 +6,9 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from .. import identity
-from . import sem_export
 from .knowledge_service import KnowledgeService
 from .semantic_cards import resolve_source, search
 from .rule import ConflictError, CoreExecutionError
@@ -188,18 +186,6 @@ def build_wave2_router(svc: KnowledgeService) -> APIRouter:
     @router.get("/knowledge/source/{kind}/{asset_id}/{version}", dependencies=read_g)
     def knowledge_source(request: Request, kind: str, asset_id: str, version: int, etag: str | None = None):
         return resolve_source(svc, _owner(request), kind, asset_id, version, etag)
-
-    @router.post("/export/sem/access", dependencies=read_g + write_g)
-    def check_sem_access(request: Request):
-        digest = request.headers.get("X-SEM-Digest", "")
-        return JSONResponse({"allowed": len(digest) == 64 and digest in sem_export.grants(_owner(request))},
-                            headers={"Cache-Control": "no-store"})
-
-    @router.post("/export/sem", dependencies=read_g + write_g)
-    async def export_sem(request: Request):
-        owner = _owner(request)
-        sheet = await sem_export.read_sheet(request, owner)
-        return await run_in_threadpool(sem_export.render, sheet, owner)
 
     @router.post("/export/pptx", dependencies=read_g)
     def export_pptx(request: Request, body: ExportPptxPayload):

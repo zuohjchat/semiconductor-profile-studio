@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 3（V2.0）Wave 2 核心實作與本機合成驗證已完成（分支 `feat/sem-flow-wave2`）**，延續 Wave 1 並交付 SEM 三座標校正與多點規格量測對照（含舊檔 `measurement` 相容）、本機離線邊界擷取／輪廓簡化／溝槽擬合／雙地標 Benchmark 重定位、大型 SEM 與文字 AI 無圖傳輸重播相容、預設關閉之授權 SEM 成果（PNG／可編輯 PPTX）與公版深度淨化、SiC Double Trench Excel/CSV 雙版面解析＋MCP 知識卡片／固定版模組／Flow 候選補值審查，以及納入 `python run.py check` 的 Headless CLI Bundle 同步驗證；真實企業 SEM、實務 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 尚待企業環境驗證（見 [operations.md](operations.md)）。下一步依 [HANDOFF_PROMPTS.md](HANDOFF_PROMPTS.md) 由 Antigravity 於同分支完成 UIUX 第十節互動精修。
+- **目前階段**：**Phase 3（V2.0）Wave 2a 已依 HD-23 收斂完成**（聚焦卡通剖面主軸，不做真實 TEM/SEM 影像標線器與含原圖成果出版），已交付參考底圖兩點校正與局部 ROI 邊界輔助描圖轉可編輯路徑、大型底圖與文字 AI 無圖傳輸重播相容、公版深度白名單淨化、SiC Double Trench 雙版面 Excel/CSV 解析＋MCP 知識卡片／固定版模組／Flow 候選補值審查，以及納入 `python run.py check` 的 Headless CLI Bundle 同步驗證；企業實務 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 尚待企業環境驗證（見 [operations.md](operations.md)）。下一步依 [HANDOFF_PROMPTS.md](HANDOFF_PROMPTS.md) 進入 **Phase 3 Wave 2b（卡通圖 Spec 標線與多組標線分層切換＋互動精修）**。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準

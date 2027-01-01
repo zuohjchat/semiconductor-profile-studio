@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import SemPanel from './SemPanel.vue'
-import SemExport from './SemExport.vue'
 import { loadReference } from '../state/sem'
 import { transform, type Pair } from '../document/sem'
 import { computed, ref } from 'vue'
@@ -147,13 +146,9 @@ function applyCalibration() {
         <option value="calibrated">切換為 calibrated (等比例)</option>
         <option value="engineering_schematic">切換為 engineering_schematic</option>
       </select>
-      <p v-if="refImg?.imageId" class="muted-note">按下後將依新比例重算本圖 {{ store.activeArtboard.value.semLines?.filter(l=>l.imageId===refImg?.imageId).length ?? 0 }} 筆，原值留存。</p>
       <button type="button" class="soft-btn accent-soft" @click="applyCalibration">套用比例校正</button>
     </div>
-    <template v-if="refImg?.imageId">
-      <SemPanel :store="store" />
-      <SemExport :store="store" />
-    </template>
+    <SemPanel v-if="refImg?.imageId" :store="store" />
     <p v-else-if="refImg" class="muted-note">舊底圖缺來源尺寸，請重新載入後校正。</p>
   </section>
 

@@ -57,14 +57,19 @@ Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與�
 - 已完成授權索引、規格區間搜尋（含單位正規化）與同版 Semantic Card 卡片體驗（`semantic_cards.py`、`HubKnowledgeTab.vue`、`StudioAi.vue`），並以合成案例與實際瀏覽器 8 項旅程完成驗證。
 - **仍待企業環境驗證**：企業實際 Gateway 協定、企業登入、真實文字模型品質與實際 token 成本。
 
-### V2.0 · Wave 2｜SEM 與外部 Flow POC（✅ 核心實作與本機合成驗證完成，待 UI 精修與企業實測）
+### V2.0 · Wave 2a（3.2a）｜底圖輔助描圖、大圖 AI 保護與外部 Excel Flow POC（✅ 依 HD-23 收斂完成）
 
-- 已完成來源影像像素／畫板／視窗三座標分離、兩點校正（含影像識別與校正修訂版、平移／旋轉／等比縮放不變、非等比與局部失真拒算、換圖不繼承校正、重校保留歷史值）、同一規格多點實測（含 nm／μm 正規化、標稱差額、超上限／低於下限、僅區間不捏造標稱值與舊檔單筆 `measurement` 相容）。
-- 已完成本機離線灰階 SEM 邊界偵測、局部輪廓追蹤與簡化（不改原始量測取樣）、斜角／圓角擬合與資料不足拒算、可編輯 `path` 與具足夠幾何依據之參數溝槽擬合，以及無座標／無原值複製的雙地標 Benchmark 重定位與雙圖合成案例（[examples/sem/](../../examples/sem/)）。
-- 已完成大型 SEM 與文字 AI 相容保護（`aiProjection.ts` 僅送結構與 SHA-256 摘要、`ai_router.py` 維持 8 MiB 並拒絕影像欄位、採用保留完整原圖、換圖／改稿／失配回 409）。
-- 已完成受控 SEM 成果輸出（預設關閉，依 `PROFILE_SEM_EXPORT_GRANTS` 驗證 `owner`＋精確原圖雜湊＋寫入權限，支援 PNG 與可編輯 DrawingML PPTX）與站台公版／縮圖／索引淨化強化。
-- 已完成外部 Agent 與 SiC Double Trench Excel Flow POC（`flow.py`、`flow_import.py` 支援列向 CSV 與轉置 XLSX、`FlowReview.vue` 來源定位與缺項補值、MCP 擴充 Semantic Card／規格區間／固定版模組／Flow 提交流程及 JSON 備援）。
-- 已將 Headless CLI Bundle 同步驗證（`node frontend/scripts/build-headless.mjs --check`）納入 `python run.py check`；保留 `feat/sem-flow-wave2` 供下一段進行 UIUX 第十節互動與視覺精修，真實企業 SEM／Excel／MCP／Gateway／PowerPoint 仍待企業環境驗證。
+- 依 **HD-23** 聚焦卡通剖面主軸，移出真實 TEM/SEM 影像自動標線器、跨圖 Benchmark 重定位與「含原圖底層＋標線」的 SEM 成果輸出（由公司既有專門標線工具負責）。
+- 已完成參考底圖三座標分離、兩點比例校正（換圖清校正、非等比／局部失真降回示意）、本機離線灰階 ROI 邊界輪廓追蹤與簡化（不改原始取樣）、斜角／圓角擬合與取樣不足拒算、採用為可編輯向量路徑 `path`，以及規格上下限／僅區間／nm·μm 正規化與舊檔單筆 `measurement` 相容檢視。
+- 已完成大型底圖與文字 AI 相容保護（`aiProjection.ts` 僅送結構與 SHA-256 摘要、`ai_router.py` 維持 8 MiB 並拒絕影像欄位、採用保留完整底圖、換圖／改稿／失配回 409）。
+- 已完成外部 Agent 與 SiC Double Trench Excel Flow POC（`flow.py`、`flow_import.py` 支援列向 CSV 與轉置 XLSX、`FlowReview.vue` 來源格位定位與缺項補值、MCP 擴充 Semantic Card／規格區間／固定版模組／Flow 提交及 JSON 備援）。
+- 已強化站台公版／縮圖／索引白名單淨化，並將 Headless CLI Bundle 同步驗證（`node frontend/scripts/build-headless.mjs --check`）納入 `python run.py check`。真實企業 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 仍待企業環境驗證。
+
+### V2.0 · Wave 2b（3.2b）｜卡通圖 Spec 標線與多組標線分層切換（⏭ 下一步施工）
+
+- 強化卡通圖上的 **Spec 尺寸標線工具**（編號、綁定工程規格上下限、文字避讓獨立拖移），作為製程跑完後供 TEM 量測之設計規格標註。
+- 建立 **多組標線分層／群組切換器（Spec Dimension Layers）**，讓複雜剖面可分層開關不同組標線（如溝槽幾何、氧化膜厚、間距），徹底解決標線重疊，並依當前可見標線組匯出 SVG／PNG／PPTX。
+- 規格面板支援被動紀錄／對照多筆外部實測數據（不覆寫設計值），並完成底圖描圖、標線分組與 Excel Flow 補值在 1280×720／1440×900、雙工作區與明暗主題的 UIUX 精修。
 
 ## Phase 4（V3.0）｜Multi-Step 製程演進推演與跨站差異比較（Impact Diff）
 
@@ -81,4 +86,4 @@ Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與�
 
 - **Engineering Diff**：單站與最終視圖均支援同切面跨方案或版本比較，數值差額連動圖面定位，輸出會議對照，不新增簽核流程。
 
-- 加入目標、推演、校正 SEM 三態疊圖。規格容忍帶只在比例與幾何有意義時驗證。依 AI 架構第九節評估完整 Flow 生成，不把 POC 當成普遍可用的自動推演能力。
+- 加入「目標設計 vs 製程推演」雙態疊圖，若需對照實際切面僅以可選參考底圖（定性目視對照）與外部實測數值表呈現，不做跨 SEM 影像自動定量疊圖。規格容忍帶只在比例與幾何有意義時驗證。依 AI 架構第九節評估完整 Flow 生成，不把 POC 當成普遍可用的自動推演能力。

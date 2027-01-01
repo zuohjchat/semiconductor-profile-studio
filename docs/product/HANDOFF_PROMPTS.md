@@ -30,15 +30,15 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 接續 `feat/studio-ai-wave1` 最新提交，在同分支完成工程師從選取、下指令、看懂差異到採用及繼續畫圖的整段體驗。依 `docs/product/UIUX.md` 第九節與 `acceptance.md` 第六節直接施工。精修浮動列、實際幾何疊圖、依賴勾選、來源卡與異常恢復。沿用真實狀態與候選契約（入口元件 `frontend/src/features/profile/panels/StudioAi.vue`、候選列 `GhostCandidateBar.vue`、疊圖 `GhostOverlay.vue`、重播 `state/aiReplay.ts`、編譯與安全驗證 `commands/ai.ts` / `commands/aiSafety.ts`、知識搜尋 `HubKnowledgeTab.vue`），不在 UI 重算工程值或另造資料。本機重現成功、補值、相依部分採用、502 失敗、504 逾時、409 衝突與 503 未配置之步驟見 `docs/product/operations.md`。保留停駐、HUD、主題及既有操作。實際操作瀏覽器並修完範圍內問題，執行 `python run.py check`，更新文件、推送並附前後畫面、SHA、測試和未測項。
 
-## Phase 3 Wave 2｜SEM 與外部 Flow 試驗
+## Phase 3 Wave 2｜底圖描圖、卡通圖標線分層與外部 Flow（依 HD-23 收斂）
 
-### Codex
+### 3.2a（已完成並合併至 `main`）
 
-從最新 main 開 feat/sem-flow-wave2。依 3.2 正式文件及 acceptance.md 第七節，完成校正、多點量測、Benchmark、局部輪廓、文字 AI 大圖相容、出版授權邊界、Excel 與外部 Agent 候選。交付可操作入口、合成案例及可重現測試，加入 Bundle 同步檢查。更新 operations.md，跑完整 check，推送分支並回報 SHA 及限制。
+已完成底圖兩點校正、局部 ROI 邊界輔助描圖轉可編輯路徑、大圖文字 AI 保護、公版深度淨化、SiC Double Trench 雙版面 Excel/CSV 解析與 MCP 知識卡片／固定版模組／Flow 補值審查，以及 Headless Bundle 同步檢查（`python run.py check`）。依 HD-23 不做真實 TEM/SEM 標線器、Benchmark 跨圖重定位與含原圖 SEM 成果匯出。
 
-### Antigravity
+### 3.2b（下一步施工｜卡通圖 Spec 標線分層＋互動精修）
 
-接續同分支，依 UIUX.md 第十節精修兩條旅程。使用真實狀態操作兩張切片、量測重用、局部修正、授權出版及 Flow 缺項補值。依 acceptance.md 第七節完成瀏覽器及回歸驗證，更新文件、推送並附畫面與未測項。
+從最新 `main` 開 `feat/spec-dimension-layers`。依 **HD-23**、`docs/product/UIUX.md` 第十節、`document-model.md` 3.2 節與 `acceptance.md` 第七節直接施工：完成卡通圖上的 **Spec 尺寸標線強化**（編號、綁定工程上下限、文字獨立拖移避讓）與 **多組標線分層切換器**（讓複雜剖面可分層開關不同組標線、避免重疊、匯出依可見組輸出）、規格面板多筆外部實測對照，以及底圖輔助描圖與 `FlowReview.vue` 在 1280×720／1440×900、停駐／HUD、明暗主題的互動精修。實跑瀏覽器驗證與 `python run.py check`，更新文件並推送。
 
 ## Phase 4 Wave 1｜製程演進
 

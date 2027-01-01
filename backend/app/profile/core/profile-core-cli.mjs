@@ -29,14 +29,6 @@ function calibrate(r, points, length, unit, revision) {
     return { points, length, unit, revision, imageId: r.imageId, sourcePxPerUm, pxPerUm };
   }
 }
-function reading(ab, line) {
-  const r = ab.referenceImage, c = ab.calibration;
-  if (ab.scaleMode !== "calibrated" || !r?.imageId || line.imageId !== r.imageId || !c?.revision || c.revision !== line.revision || c.imageId !== r.imageId || !c.points || !c.length || !inside(r, line.a) || !inside(r, line.b)) return;
-  const current = calibrate(r, c.points, c.length, c.unit, c.revision);
-  if (!current || current.sourcePxPerUm !== c.sourcePxPerUm) return;
-  const nm = distance(line.a, line.b) * 1e3 / current.sourcePxPerUm;
-  if (positive(nm)) return nm;
-}
 
 // node_modules/clipper2-ts/dist/Core.js
 var ClipType;
@@ -6640,32 +6632,14 @@ function isDescendantOf(doc, candidateId, ancestorId) {
 }
 
 // src/features/profile/commands/reference.ts
-function cloneLines(src, ids) {
-  return src.semLines?.map((line) => {
-    const copy = deepClone(line);
-    copy.id = nextUid("sem");
-    if (copy.spec) {
-      const node = ids.get(copy.spec.node);
-      if (node) copy.spec.node = node;
-      else delete copy.spec;
-    }
-    return copy;
-  });
-}
 var invalid = (reason) => ({ ok: false, code: "INVALID_NUMERIC", reason });
 function rescale(ab, cmd) {
-  const old = ab.calibration, r = ab.referenceImage;
+  const r = ab.referenceImage;
   if (cmd.points && r) {
     const c = calibrate(r, deepClone(cmd.points), Number(cmd.length), cmd.unit, crypto.randomUUID());
     if (!c) return invalid("\u8ACB\u6838\u5C0D\u5F71\u50CF\u7B49\u6BD4\u3001\u5169\u500B\u5716\u5167\u7AEF\u9EDE\u8207\u6B63\u6578\u9577\u5EA6");
     ab.calibration = c;
     ab.scaleMode = cmd.scaleMode;
-    for (const line of ab.semLines ?? []) {
-      if (line.imageId !== r.imageId) continue;
-      if (old) (line.history ??= []).push({ calibration: deepClone(old), value: line.value });
-      line.revision = c.revision;
-      line.value = reading(ab, line);
-    }
   } else {
     if (r?.imageId || !Number.isFinite(cmd.pxPerUm) || cmd.pxPerUm <= 0) return invalid("\u8ACB\u4F7F\u7528\u5169\u9EDE\u6BD4\u4F8B\u6821\u6B63");
     ab.calibration = { pxPerUm: cmd.pxPerUm, unit: cmd.unit };
@@ -6695,17 +6669,6 @@ function applyReference(doc, cmd) {
   } else if (cmd.type === "artboard.calibrate_scale") {
     const err = rescale(ab, cmd);
     if (err) return err;
-  } else if (cmd.type === "sem.accept") {
-    if (!r?.imageId || !cmd.lines.length) return invalid("\u627E\u4E0D\u5230\u91CF\u6E2C\u4F86\u6E90");
-    for (const l of cmd.lines) {
-      if (l.imageId !== r.imageId || l.revision !== ab.calibration?.revision || !inside(r, l.a) || !inside(r, l.b) || !distance(l.a, l.b) || !l.label.trim() || ab.semLines?.some((p) => p.id === l.id)) return invalid("\u7AEF\u9EDE\u3001\u5F71\u50CF\u6216\u6821\u6B63\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u78BA\u8A8D");
-      const line = deepClone(l);
-      line.value = reading(ab, line);
-      (ab.semLines ??= []).push(line);
-    }
-  } else if (cmd.type === "sem.benchmark") {
-    if (!cmd.benchmark.name.trim() || !cmd.benchmark.items.length) return invalid("\u8ACB\u547D\u540D\u4E26\u5148\u63A1\u7528\u91CF\u6E2C\u7DDA");
-    ab.benchmark = deepClone(cmd.benchmark);
   } else return;
   return { ok: true, affectedIds: [ab.id] };
 }
@@ -7540,11 +7503,9 @@ function applySingleCommand(doc, cmd, provenance) {
     if (cmd.copyFromId && !src) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u8981\u8907\u88FD\u7684\u4F86\u6E90\u756B\u677F" };
     const newAbId = nextUid("ab");
     const newIds = [];
-    let semLines;
     if (src) {
       const srcNodes = src.nodeIds.map((nid) => doc.nodes[nid]).filter((n) => Boolean(n));
       const cloned = cloneSubgraph(srcNodes, doc.bindings);
-      semLines = cloneLines(src, cloned.idMap);
       for (const copy of cloned.nodes) {
         doc.nodes[copy.id] = copy;
         newIds.push(copy.id);
@@ -7560,9 +7521,7 @@ function applySingleCommand(doc, cmd, provenance) {
       scaleMode: cmd.scaleMode ?? src?.scaleMode ?? "schematic",
       calibration: src?.calibration ? deepClone(src.calibration) : void 0,
       referenceImage: src?.referenceImage ? deepClone(src.referenceImage) : void 0,
-      nodeIds: newIds,
-      semLines,
-      benchmark: src?.benchmark && deepClone(src.benchmark)
+      nodeIds: newIds
     });
     doc.activeArtboardId = newAbId;
     return { ok: true, createdIds: [newAbId] };

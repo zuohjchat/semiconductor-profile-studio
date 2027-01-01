@@ -32,7 +32,7 @@ const currentSpec = computed<EngineeringSpec | null>(() => {
 })
 const linkedMeasurements = computed(() =>
   primaryParamKey.value && currentSpec.value
-    ? specMeasurements(props.store.activeArtboard.value, props.node.id, primaryParamKey.value, currentSpec.value)
+    ? specMeasurements(props.node.id, primaryParamKey.value, currentSpec.value)
     : [],
 )
 
@@ -252,21 +252,15 @@ function applyUpgrade() {
     </div>
 
     <details v-if="linkedMeasurements.length" class="meas-box" open>
-      <summary>實測對照（{{ linkedMeasurements.length }} 處 · 不覆寫設計值）</summary>
-      <div
-        v-for="m in linkedMeasurements"
-        :key="m.id"
-        class="meas-row"
-        :class="{ focus: store.ui.sem.focus === m.id }"
-        @click="m.source === 'sem' && (store.ui.sem.focus = m.id)"
-      >
-        <span>{{ m.label }}{{ m.source === 'legacy' ? ' (舊檔)' : '' }} · {{ m.rawText }}</span>
+      <summary>外部實測對照（{{ linkedMeasurements.length }} 筆 · 不覆寫設計值）</summary>
+      <div v-for="m in linkedMeasurements" :key="m.id" class="meas-row">
+        <span>{{ m.label }} · {{ m.rawText }}</span>
         <span v-if="m.diff" class="meas-diff">
           <template v-if="m.diff.delta !== undefined">Δ {{ m.diff.delta > 0 ? '+' : '' }}{{ m.diff.delta.toFixed(2) }} nm</template>
           <template v-if="m.diff.above"> · 超上限 {{ m.diff.above.toFixed(2) }}</template>
           <template v-if="m.diff.below"> · 低於下限 {{ m.diff.below.toFixed(2) }}</template>
         </span>
-        <span v-else class="meas-warn">{{ m.stale ? '舊校正/換圖待核對' : !m.matched ? '位置待核對' : '僅定性' }}</span>
+        <span v-else class="meas-warn">僅定性</span>
       </div>
     </details>
   </section>
