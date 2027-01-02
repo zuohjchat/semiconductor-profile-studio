@@ -1,11 +1,7 @@
-import { deepClone } from '../commands/operations'
-import type { SemanticCommand } from '../commands/types'
 import type { ProfileDocument } from '../document/types'
 import {
-  analyzeUpstreamImpact,
   extractSnapshotFromArtboard,
   getActiveVariant,
-  getEffectiveSectionState,
   getSortedSteps,
   type ResolvedStepState,
   type ResolvedTimeline,
@@ -14,13 +10,9 @@ import { resolveFlowWithBus } from '../process/replayAdapter'
 import type { ProcessStepInstance, StepCheckpointSnapshot } from '../process/types'
 import { computeEngineeringDiffsFromSnapshots, diffSnapshots } from './engineeringDiff'
 import { computeNgDiffAndTrace } from './ngTrace'
-import type {
-  CompareSourceRef,
-  ComparisonReport,
-  FinalProductDiff,
-  StepAdoptionPlan,
-  StepDiffEntry,
-} from './types'
+import type { CompareSourceRef, ComparisonReport, FinalProductDiff, StepDiffEntry } from './types'
+
+export { buildStepAdoptionPlan } from './stepAdoption'
 
 function emptySnapshot(): StepCheckpointSnapshot {
   return { nodeIds: [], nodes: {}, bindings: [] }
@@ -418,153 +410,5 @@ export function compareDocuments(
     ngSummary: ng.summary,
     summaryText: `${baselineRef.label} vs ${compareRef.label} · ${finalDiff.summaryText} · ${ng.summary.banner}`,
     computedAtMs: Date.now() - t0,
-  }
-}
-
-/**
- * Build a safe step-by-step adoption plan from `sourceVariantId` into `targetVariantId`.
- * Protects baseline (never silently overwrites baseline unless explicitly chosen), manual_override steps,
- * locked nodes, and validates upstream dependencies so partial adoption never breaks required deps!
- */
-export function buildStepAdoptionPlan(
-  doc: ProfileDocument,
-  sourceVariantId: string,
-  targetVariantId: string,
-  selectedStepIds: string[],
-  sectionId?: string,
-  opts?: { allowOverwriteManual?: boolean },
-): StepAdoptionPlan {
-  const flow = doc.processFlow
-  const baseDocUpdatedAt = doc.updatedAt
-  if (!flow) {
-    return {
-      ok: false, blockedReason: '文件尚未建立製程 Flow', sourceVariantId, targetVariantId, sectionId: '',
-      selectedStepIds, requiredDependencyIds: [], protectedSteps: [], downstreamImpactSummary: '', commands: [], baseDocUpdatedAt,
-    }
-  }
-  const secId = sectionId ?? flow.activeSectionId
-  const srcVar = flow.variants.find((v) => v.id === sourceVariantId)
-  const tgtVar = flow.variants.find((v) => v.id === targetVariantId)
-  if (!srcVar || !tgtVar) {
-    return {
-      ok: false, blockedReason: '找不到來源或目標實驗方案', sourceVariantId, targetVariantId, sectionId: secId,
-      selectedStepIds, requiredDependencyIds: [], protectedSteps: [], downstreamImpactSummary: '', commands: [], baseDocUpdatedAt,
-    }
-  }
-  if (srcVar.id === tgtVar.id) {
-    return {
-      ok: false, blockedReason: '來源與目標為同一方案，無需採用', sourceVariantId, targetVariantId, sectionId: secId,
-      selectedStepIds, requiredDependencyIds: [], protectedSteps: [], downstreamImpactSummary: '', commands: [], baseDocUpdatedAt,
-    }
-  }
-  if (selectedStepIds.length === 0) {
-    return {
-      ok: false, blockedReason: '請至少選取一個要採用的製程站點', sourceVariantId, targetVariantId, sectionId: secId,
-      selectedStepIds, requiredDependencyIds: [], protectedSteps: [], downstreamImpactSummary: '', commands: [], baseDocUpdatedAt,
-    }
-  }
-
-  const selectedSet = new Set(selectedStepIds)
-  const requiredDependencyIds: string[] = []
-  const protectedSteps: StepAdoptionPlan['protectedSteps'] = []
-  const commands: SemanticCommand[] = []
-  const impactParts: string[] = []
-
-  // Check dependency closure: if a selected step's delta_commands references a node created ONLY in an unselected upstream step of srcVar, block or report required dependency!
-  const sorted = getSortedSteps(flow)
-  const stepById = new Map(sorted.map((s) => [s.id, s]))
-
-  for (const stepId of selectedStepIds) {
-    const step = stepById.get(stepId)
-    if (!step) {
-      return {
-        ok: false, blockedReason: `找不到站點 ${stepId}（候選已過期，請重新驗證）`, sourceVariantId, targetVariantId, sectionId: secId,
-        selectedStepIds, requiredDependencyIds, protectedSteps, downstreamImpactSummary: '', commands: [], baseDocUpdatedAt,
-      }
-    }
-    const srcState = getEffectiveSectionState(step, secId, srcVar)
-    const tgtState = getEffectiveSectionState(step, secId, tgtVar)
-
-    // Check explicit upstreamStepIds dependency
-    for (const depId of srcState.upstreamStepIds ?? []) {
-      const depStep = stepById.get(depId)
-      if (!depStep) continue
-      const srcDep = getEffectiveSectionState(depStep, secId, srcVar)
-      const tgtDep = getEffectiveSectionState(depStep, secId, tgtVar)
-      if (JSON.stringify(srcDep) !== JSON.stringify(tgtDep) && !selectedSet.has(depId)) {
-        requiredDependencyIds.push(depId)
-      }
-    }
-
-    // Protect manual_override in target unless explicitly allowed
-    if (tgtState.mode === 'manual_override' && !opts?.allowOverwriteManual) {
-      protectedSteps.push({ stepId, stepCode: step.stepCode, reason: '目標站點為人工覆寫成果，已受保護不覆寫' })
-      continue
-    }
-
-    // Protect locked nodes in target checkpoint
-    if (tgtState.checkpoint && Object.values(tgtState.checkpoint.nodes).some((n) => n.locked)) {
-      protectedSteps.push({ stepId, stepCode: step.stepCode, reason: '目標站點含已鎖定物件，已受保護' })
-      continue
-    }
-
-    if (srcState.mode === 'delta_commands' && srcState.commands) {
-      commands.push({
-        type: 'flow.step_set_commands',
-        stepId,
-        sectionId: secId,
-        variantId: tgtVar.id,
-        commands: deepClone(srcState.commands),
-      })
-    } else {
-      commands.push({
-        type: 'flow.step_set_mode',
-        stepIds: [stepId],
-        sectionId: secId,
-        variantId: tgtVar.id,
-        mode: srcState.mode,
-        checkpoint: srcState.checkpoint ? deepClone(srcState.checkpoint) : undefined,
-        commands: srcState.commands ? deepClone(srcState.commands) : undefined,
-        upstreamStepIds: srcState.upstreamStepIds ? [...srcState.upstreamStepIds] : undefined,
-        independentBranch: srcState.independentBranch,
-        reason: `由「${srcVar.name}」逐站採用`,
-      })
-    }
-
-    const imp = analyzeUpstreamImpact(doc, stepId, secId, tgtVar.id)
-    if (imp) impactParts.push(`${step.stepCode}: ${imp.summaryText}`)
-  }
-
-  if (requiredDependencyIds.length > 0) {
-    const depCodes = requiredDependencyIds.map((id) => stepById.get(id)?.stepCode ?? id).join(', ')
-    return {
-      ok: false,
-      blockedReason: `部分採用缺少必要上游依賴站點（${depCodes}），請一併勾選或改為整批採用`,
-      sourceVariantId, targetVariantId, sectionId: secId, selectedStepIds,
-      requiredDependencyIds: [...new Set(requiredDependencyIds)],
-      protectedSteps, downstreamImpactSummary: impactParts.join('；'), commands: [], baseDocUpdatedAt,
-    }
-  }
-
-  if (commands.length === 0) {
-    return {
-      ok: false,
-      blockedReason: protectedSteps.length ? '所選站點皆受人工或鎖定保護，無可套用項目' : '無可採用之變更',
-      sourceVariantId, targetVariantId, sectionId: secId, selectedStepIds,
-      requiredDependencyIds: [], protectedSteps, downstreamImpactSummary: '', commands: [], baseDocUpdatedAt,
-    }
-  }
-
-  return {
-    ok: true,
-    sourceVariantId,
-    targetVariantId,
-    sectionId: secId,
-    selectedStepIds,
-    requiredDependencyIds: [],
-    protectedSteps,
-    downstreamImpactSummary: impactParts.length ? impactParts.join('；') : '無額外下游影響',
-    commands,
-    baseDocUpdatedAt,
   }
 }

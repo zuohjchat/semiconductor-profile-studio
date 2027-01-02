@@ -1,27 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import * as apiW2 from '../apiWave2'
-import {
-  buildStepAdoptionPlan,
-  compareDocuments,
-  compareStepBeforeAfter,
-  compareVariantsInDocument,
-} from '../comparison/engine'
+import { buildStepAdoptionPlan, compareDocuments, compareStepBeforeAfter, compareVariantsInDocument } from '../comparison/engine'
 import type { CompareTab, CompareViewMode, ComparisonReport } from '../comparison/types'
 import { validateDocument } from '../document/validator'
 import type { StudioStore } from '../state/studioStore'
 import type { ProcessTimelineState } from '../state/useProcessTimeline'
 import ComparisonCanvasStage from './ComparisonCanvasStage.vue'
 
-const props = defineProps<{
-  open: boolean
-  store: StudioStore
-  timeline: ProcessTimelineState
-}>()
-
-const emit = defineEmits<{
-  (e: 'close'): void
-}>()
+const props = defineProps<{ open: boolean; store: StudioStore; timeline: ProcessTimelineState }>()
+const emit = defineEmits<{ (e: 'close'): void }>()
 
 const stageRef = ref<InstanceType<typeof ComparisonCanvasStage>>()
 const sourceMode = ref<'variants' | 'step_phase' | 'external_doc'>('variants')
@@ -466,7 +454,8 @@ async function onExportComparePptx() {
 .cmp-ribbon { display: flex; align-items: center; gap: 10px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 11px; }
 .ribbon-summary { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ribbon-warn { color: #d97706; font-weight: 600; }
-.ribbon-ms { font-family: var(--font-mono); color: var(--muted); }
+.ribbon-ms, .mono-code, .mono-delta { font-family: var(--font-mono); }
+.ribbon-ms { color: var(--muted); }
 .cmp-main { flex: 1; min-height: 0; display: flex; }
 .cmp-drawer { width: 320px; min-width: 270px; max-width: 36vw; border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; background: var(--surface); min-height: 0; }
 .cmp-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); background: var(--surface-subtle); }
@@ -474,15 +463,15 @@ async function onExportComparePptx() {
 .cmp-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--surface); }
 .cmp-tabs button.danger { color: #dc2626; }
 .cmp-panel-body { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-.cmp-meta-line { font-size: 11px; color: var(--muted); padding: 2px 2px 4px; }
+.cmp-meta-line, .cmp-chk { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
 .cmp-empty { padding: 16px 8px; text-align: center; color: var(--muted); font-size: 11.5px; }
-.cmp-filter-row { display: flex; align-items: center; gap: 5px; }
+.cmp-filter-row, .card-row { display: flex; align-items: center; gap: 5px; }
+.card-row { font-size: 11.5px; }
 .cmp-search { flex: 1; height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-subtle); color: var(--ink); font-size: 11px; }
 .cmp-card { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--surface-subtle); cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
 .cmp-card.focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .cmp-card.new_ng, .cmp-card.persistent_ng { border-color: rgba(220, 38, 38, 0.5); background: rgba(220, 38, 38, 0.05); }
 .cmp-card.resolved_ng { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.05); }
-.card-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
 .flex-1 { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-sub { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
 .card-warn { font-size: 10.5px; color: #d97706; font-weight: 600; }
@@ -492,8 +481,8 @@ async function onExportComparePptx() {
 .tag.removed, .tag.new_ng, .tag.persistent_ng { background: rgba(220, 38, 38, 0.15); color: #dc2626; }
 .tag.geometry_changed, .tag.engineering_changed, .tag.needs_review { background: rgba(217, 119, 6, 0.16); color: #d97706; }
 .tag.style_only, .tag.insufficient_data { background: rgba(100, 116, 139, 0.16); color: #475569; }
-.mono-code { font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; color: var(--accent); }
-.mono-delta { font-family: var(--font-mono); font-size: 11px; font-weight: 700; margin-left: auto; }
+.mono-code { font-size: 10.5px; font-weight: 700; color: var(--accent); }
+.mono-delta { font-size: 11px; font-weight: 700; margin-left: auto; }
 .mono-delta.pos { color: #059669; }
 .mono-delta.neg { color: #dc2626; }
 .link-btn { border: none; background: transparent; color: var(--accent); font-size: 10.5px; font-weight: 600; cursor: pointer; padding: 0 3px; }
@@ -506,5 +495,4 @@ async function onExportComparePptx() {
 .chip.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .cause-chain { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
 .cause-pill { text-align: left; border: 1px dashed var(--accent); background: transparent; color: var(--accent); border-radius: 4px; padding: 2px 6px; font-size: 10.5px; cursor: pointer; }
-.cmp-chk { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
 </style>

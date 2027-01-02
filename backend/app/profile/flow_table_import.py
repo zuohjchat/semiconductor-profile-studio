@@ -41,6 +41,62 @@ def _auto_map_columns(headers: list[str]) -> dict[str, int]:
     return mapping
 
 
+def _read_cell(row: list[str], col_map: dict[str, int], field: str) -> str:
+    ci = col_map.get(field)
+    if ci is None or ci < 0 or ci >= len(row):
+        return ""
+    return str(row[ci]).strip()
+
+
+def _build_parsed_row(
+    row_idx: int,
+    raw_row: list[str],
+    step_code: str,
+    name: str,
+    sheet_name: str,
+    col_map: dict[str, int],
+    code_name_counts: dict[tuple[str, str], int],
+    issues: list[dict[str, Any]],
+) -> dict[str, Any]:
+    raw_val_str = _read_cell(raw_row, col_map, "value")
+    raw_params: dict[str, str | float] | None = None
+    if raw_val_str:
+        try:
+            num = float(raw_val_str)
+            if num != num or num in (float("inf"), float("-inf")):
+                raise ValueError("non-finite")
+            raw_params = {"value": num}
+        except ValueError:
+            raw_params = {"rawValue": raw_val_str}
+            issues.append({
+                "row": row_idx, "sheet": sheet_name, "severity": "info",
+                "reason": f"第 {row_idx} 列參數「{raw_val_str}」非純數值，已原樣保留文字",
+            })
+
+    key_raw = _read_cell(raw_row, col_map, "keyStep").lower()
+    explicit_sk = _read_cell(raw_row, col_map, "sourceKey")
+    if explicit_sk:
+        source_key, source_key_explicit = explicit_sk, True
+    elif code_name_counts[(step_code, name)] == 1:
+        source_key, source_key_explicit = f"auto:{sheet_name}:{step_code}:{name}", False
+    else:
+        source_key, source_key_explicit = None, False
+
+    return {
+        "sourceKey": source_key,
+        "sourceKeyExplicit": source_key_explicit,
+        "stepCode": step_code,
+        "name": name,
+        "category": _read_cell(raw_row, col_map, "category") if "category" in col_map else None,
+        "keyStep": key_raw in ("1", "true", "yes", "y", "是", "key") if key_raw else False,
+        "sourceRow": row_idx,
+        "sourceSheet": sheet_name,
+        "rawParams": raw_params,
+        "rawUnit": _read_cell(raw_row, col_map, "unit") if "unit" in col_map else None,
+        "sourceNote": _read_cell(raw_row, col_map, "note") if "note" in col_map else None,
+    }
+
+
 def _parse_rows_from_matrix(
     matrix: list[list[str]],
     sheet_name: str,
@@ -53,112 +109,37 @@ def _parse_rows_from_matrix(
     if "stepCode" not in col_map or "name" not in col_map:
         raise ValueError("欄位對應缺少必要欄位：站號 (stepCode) 與 站名 (name)")
 
-    rows: list[dict[str, Any]] = []
     issues: list[dict[str, Any]] = []
     seen_name_counts: dict[str, int] = {}
     code_name_counts: dict[tuple[str, str], int] = {}
     valid_entries: list[tuple[int, list[str], str, str]] = []
 
     for row_idx, raw_row in enumerate(matrix[1:], start=2):
-        # Reject formula cells explicitly — never execute external formulas!
         formula_cols = [i + 1 for i, c in enumerate(raw_row) if str(c).lstrip().startswith("=")]
         if formula_cols:
             issues.append({
-                "row": row_idx,
-                "sheet": sheet_name,
-                "severity": "error",
+                "row": row_idx, "sheet": sheet_name, "severity": "error",
                 "reason": f"第 {row_idx} 列含外部公式（欄 {formula_cols}），已拒絕執行並保留於異常清單",
             })
             continue
-
         if all(not str(c).strip() for c in raw_row):
             continue
-
-        def _read_cell(r: list[str], field: str) -> str:
-            ci = col_map.get(field)
-            if ci is None or ci < 0 or ci >= len(r):
-                return ""
-            return str(r[ci]).strip()
-
-        step_code = _read_cell(raw_row, "stepCode")
-        name = _read_cell(raw_row, "name")
+        step_code = _read_cell(raw_row, col_map, "stepCode")
+        name = _read_cell(raw_row, col_map, "name")
         if not step_code or not name:
             issues.append({
-                "row": row_idx,
-                "sheet": sheet_name,
-                "severity": "warning",
+                "row": row_idx, "sheet": sheet_name, "severity": "warning",
                 "reason": f"第 {row_idx} 列缺少站號或站名（stepCode='{step_code}', name='{name}'），未靜默略過",
             })
             continue
-
         seen_name_counts[name] = seen_name_counts.get(name, 0) + 1
         code_name_counts[(step_code, name)] = code_name_counts.get((step_code, name), 0) + 1
         valid_entries.append((row_idx, raw_row, step_code, name))
 
-    has_unit_col = "unit" in col_map
-    has_category_col = "category" in col_map
-    has_note_col = "note" in col_map
-
-    for row_idx, raw_row, step_code, name in valid_entries:
-        def _cell(field: str) -> str:
-            ci = col_map.get(field)
-            if ci is None or ci < 0 or ci >= len(raw_row):
-                return ""
-            return str(raw_row[ci]).strip()
-
-        raw_val_str = _cell("value")
-        raw_params: dict[str, str | float] | None = None
-        if raw_val_str:
-            try:
-                num = float(raw_val_str)
-                if num != num or num in (float("inf"), float("-inf")):
-                    raise ValueError("non-finite")
-                raw_params = {"value": num}
-            except ValueError:
-                raw_params = {"rawValue": raw_val_str}
-                issues.append({
-                    "row": row_idx,
-                    "sheet": sheet_name,
-                    "severity": "info",
-                    "reason": f"第 {row_idx} 列參數「{raw_val_str}」非純數值，已原樣保留文字",
-                })
-
-        unit_cell = _cell("unit")
-        unit_str: str | None = unit_cell if has_unit_col else None
-        cat_cell = _cell("category")
-        cat_str: str | None = cat_cell if has_category_col else None
-        note_cell = _cell("note")
-        note_str: str | None = note_cell if has_note_col else None
-
-        key_raw = _cell("keyStep").lower()
-        key_step = key_raw in ("1", "true", "yes", "y", "是", "key") if key_raw else False
-        explicit_sk = _cell("sourceKey")
-        if explicit_sk:
-            source_key: str | None = explicit_sk
-            source_key_explicit = True
-        elif code_name_counts[(step_code, name)] == 1:
-            # Deterministic order-independent key for unique (stepCode, name) within sheet
-            source_key = f"auto:{sheet_name}:{step_code}:{name}"
-            source_key_explicit = False
-        else:
-            # Duplicate (stepCode, name) without explicit UID — NEVER fabricate order-dependent key!
-            source_key = None
-            source_key_explicit = False
-
-        rows.append({
-            "sourceKey": source_key,
-            "sourceKeyExplicit": source_key_explicit,
-            "stepCode": step_code,  # Leading zeros preserved as string!
-            "name": name,
-            "category": cat_str,
-            "keyStep": key_step,
-            "sourceRow": row_idx,
-            "sourceSheet": sheet_name,
-            "rawParams": raw_params,
-            "rawUnit": unit_str,
-            "sourceNote": note_str,
-        })
-
+    rows = [
+        _build_parsed_row(row_idx, raw_row, step_code, name, sheet_name, col_map, code_name_counts, issues)
+        for row_idx, raw_row, step_code, name in valid_entries
+    ]
     duplicate_names = [k for k, v in seen_name_counts.items() if v > 1]
     return {
         "sheet": sheet_name,
@@ -166,11 +147,7 @@ def _parse_rows_from_matrix(
         "columnMap": col_map,
         "rows": rows,
         "issues": issues,
-        "summary": {
-            "totalParsed": len(rows),
-            "issueCount": len(issues),
-            "duplicateNameCount": len(duplicate_names),
-        },
+        "summary": {"totalParsed": len(rows), "issueCount": len(issues), "duplicateNameCount": len(duplicate_names)},
     }
 
 

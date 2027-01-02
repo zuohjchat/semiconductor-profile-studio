@@ -8698,7 +8698,7 @@ function validateAiResult(doc) {
   }
 }
 
-// src/features/profile/process/reimportDiff.ts
+// src/features/profile/process/reimportApply.ts
 function normalizeSpecUnit(raw) {
   if (!raw) return null;
   const t = raw.trim();
@@ -8714,9 +8714,170 @@ function normalizeSpecUnit(raw) {
 function extractNumericParam(rawParams) {
   if (!rawParams) return null;
   const v = rawParams.value;
-  if (typeof v === "number" && Number.isFinite(v)) return v;
-  return null;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
+function resolveOptionalString(existing, incoming) {
+  if (incoming === void 0) return { next: existing, cleared: false, changed: false };
+  const trimmed = incoming === null ? "" : incoming.trim();
+  if (trimmed === "") return { next: void 0, cleared: Boolean(existing), changed: Boolean(existing) };
+  return { next: trimmed, cleared: false, changed: (existing ?? "") !== trimmed };
+}
+function computeMatchedPatchAndChanges(found, row, newOrder) {
+  const changeDetails = [];
+  let hasEngineeringChange = false;
+  if (found.stepCode !== row.stepCode) {
+    changeDetails.push({ field: "stepCode", kind: "changed", label: `\u7AD9\u865F ${found.stepCode} \u2192 ${row.stepCode}`, before: found.stepCode, after: row.stepCode });
+  }
+  if (found.name !== row.name) {
+    changeDetails.push({ field: "name", kind: "changed", label: `\u7AD9\u540D\u300C${found.name}\u300D\u2192\u300C${row.name}\u300D`, before: found.name, after: row.name });
+  }
+  const cat = resolveOptionalString(found.category, row.category);
+  if (cat.changed) {
+    changeDetails.push({ field: "category", kind: cat.cleared ? "cleared" : "changed", label: cat.cleared ? `\u5206\u985E\u6E05\u9664\uFF08\u539F ${found.category}\uFF09` : `\u5206\u985E ${found.category || "\u7121"} \u2192 ${cat.next}`, before: found.category, after: cat.next });
+  }
+  let nextKeyStep = found.keyStep;
+  if (row.keyStep !== void 0 && Boolean(found.keyStep) !== Boolean(row.keyStep)) {
+    nextKeyStep = row.keyStep;
+    changeDetails.push({ field: "keyStep", kind: "changed", label: row.keyStep ? "\u95DC\u9375\u7AD9\u6A19\u793A\uFF1A\u5426 \u2192 \u662F" : "\u95DC\u9375\u7AD9\u6A19\u793A\uFF1A\u662F \u2192 \u5426", before: String(Boolean(found.keyStep)), after: String(Boolean(row.keyStep)) });
+  }
+  const sheet = resolveOptionalString(found.sourceSheet, row.sourceSheet);
+  if (sheet.changed && found.sourceSheet !== void 0) {
+    changeDetails.push({ field: "sourceSheet", kind: sheet.cleared ? "cleared" : "changed", label: sheet.cleared ? `\u5DE5\u4F5C\u8868\u4F86\u6E90\u6E05\u9664\uFF08\u539F ${found.sourceSheet}\uFF09` : `\u5DE5\u4F5C\u8868 ${found.sourceSheet} \u2192 ${sheet.next}`, before: found.sourceSheet, after: sheet.next });
+  }
+  const note = resolveOptionalString(found.sourceNote, row.sourceNote);
+  if (note.changed) {
+    changeDetails.push({ field: "sourceNote", kind: note.cleared ? "cleared" : "changed", label: note.cleared ? `\u5099\u8A3B\u6E05\u9664\uFF08\u539F\u300C${found.sourceNote}\u300D\uFF09` : "\u5099\u8A3B\u66F4\u65B0", before: found.sourceNote, after: note.next });
+  }
+  const sk = resolveOptionalString(found.sourceKey, row.sourceKey);
+  if (sk.changed && found.sourceKey && row.sourceKey) {
+    changeDetails.push({ field: "sourceKey", kind: "changed", label: `\u4F86\u6E90\u8B58\u5225 ${found.sourceKey} \u2192 ${sk.next}`, before: found.sourceKey, after: sk.next });
+  }
+  const nextParams = row.rawParams === void 0 ? found.rawParams : row.rawParams === null ? void 0 : deepClone(row.rawParams);
+  const unitRes = resolveOptionalString(found.rawUnit, row.rawUnit);
+  const paramsChanged = row.rawParams !== void 0 && JSON.stringify(found.rawParams ?? null) !== JSON.stringify(nextParams ?? null);
+  const unitChanged = unitRes.changed;
+  if (paramsChanged || unitChanged) {
+    const oldNum = extractNumericParam(found.rawParams);
+    const newNum = extractNumericParam(nextParams);
+    const oldUnitNorm = normalizeSpecUnit(found.rawUnit);
+    const newUnitNorm = normalizeSpecUnit(unitRes.next);
+    const oldDisp = oldNum !== null ? `${formatPreciseNumber(oldNum)}${found.rawUnit ? " " + found.rawUnit : ""}` : found.rawUnit ?? "\u7121";
+    const newDisp = newNum !== null ? `${formatPreciseNumber(newNum)}${unitRes.next ? " " + unitRes.next : ""}` : unitRes.next ?? "\u7121";
+    if (oldNum !== null && newNum !== null && oldUnitNorm && newUnitNorm && areUnitsCompatible(oldUnitNorm, newUnitNorm)) {
+      const oldInNew = convertUnitValue(oldNum, oldUnitNorm, newUnitNorm);
+      const scale = Math.max(1, Math.abs(oldInNew), Math.abs(newNum));
+      if (Math.abs(oldInNew - newNum) <= 1e-9 * scale) {
+        changeDetails.push({ field: "rawUnit", kind: "unit_display_only", label: `\u8868\u793A\u55AE\u4F4D\u8B8A\u66F4 ${oldDisp} \u2192 ${newDisp}\uFF08\u7B49\u6548\u5DE5\u7A0B\u503C\u4E0D\u8B8A\uFF09`, before: oldDisp, after: newDisp });
+      } else {
+        hasEngineeringChange = true;
+        const oldInNm = oldUnitNorm === "nm" || oldUnitNorm === "um" || oldUnitNorm === "A" ? convertUnitValue(oldNum, oldUnitNorm, "nm") : null;
+        const newInNm = newUnitNorm === "nm" || newUnitNorm === "um" || newUnitNorm === "A" ? convertUnitValue(newNum, newUnitNorm, "nm") : null;
+        const equivNote = oldInNm !== null && newInNm !== null && oldUnitNorm !== newUnitNorm ? `\uFF0C\u7B49\u6548 ${formatPreciseNumber(oldInNm)} nm \u2192 ${formatPreciseNumber(newInNm)} nm` : "";
+        changeDetails.push({ field: "engineeringValue", kind: "engineering_value", label: `\u5DE5\u7A0B\u503C\u8B8A\u66F4 ${oldDisp} \u2192 ${newDisp}${equivNote}`, before: oldDisp, after: newDisp });
+      }
+    } else {
+      if (unitChanged) {
+        hasEngineeringChange = true;
+        changeDetails.push({ field: "rawUnit", kind: unitRes.cleared ? "cleared" : "changed", label: unitRes.cleared ? `\u55AE\u4F4D\u6E05\u9664\uFF08\u539F ${found.rawUnit}\uFF09` : `\u55AE\u4F4D\u8B8A\u66F4 ${found.rawUnit || "\u7121"} \u2192 ${unitRes.next}`, before: found.rawUnit, after: unitRes.next });
+      }
+      if (paramsChanged) {
+        hasEngineeringChange = true;
+        changeDetails.push({ field: "rawParams", kind: nextParams === void 0 ? "cleared" : "changed", label: nextParams === void 0 ? "\u53C3\u6578\u5DF2\u6E05\u9664" : `\u53C3\u6578\u66F4\u65B0\uFF08${oldDisp} \u2192 ${newDisp}\uFF09`, before: oldDisp, after: newDisp });
+      }
+    }
+  }
+  return {
+    nextPatch: {
+      stepCode: row.stepCode,
+      name: row.name,
+      order: newOrder,
+      sourceKey: sk.next,
+      category: cat.next,
+      keyStep: nextKeyStep,
+      sourceRow: row.sourceRow !== void 0 ? row.sourceRow : found.sourceRow,
+      sourceSheet: sheet.next,
+      rawParams: nextParams,
+      rawUnit: unitRes.next,
+      sourceNote: note.next
+    },
+    changeDetails,
+    hasEngineeringChange
+  };
+}
+function applyReimportDiffToFlow(flow, doc, diff, policy, defaultMode = "pending") {
+  const secId = flow.activeSectionId;
+  const createdIds = [];
+  const affectedIds = [];
+  const nextSteps = [];
+  const byId = new Map(flow.steps.map((s) => [s.id, s]));
+  for (const m of diff.matched) {
+    const prev = byId.get(m.existingId);
+    const p = m.nextPatch;
+    Object.assign(prev, {
+      stepCode: p.stepCode,
+      name: p.name,
+      order: p.order,
+      sourceKey: p.sourceKey,
+      category: p.category,
+      keyStep: p.keyStep,
+      sourceRow: p.sourceRow,
+      sourceSheet: p.sourceSheet,
+      rawParams: p.rawParams ? deepClone(p.rawParams) : void 0,
+      rawUnit: p.rawUnit,
+      sourceNote: p.sourceNote
+    });
+    nextSteps.push(prev);
+    affectedIds.push(prev.id);
+  }
+  for (const a of [...diff.added, ...diff.pendingPairing]) {
+    const id = nextUid("stp");
+    nextSteps.push({
+      id,
+      sourceKey: a.incoming.sourceKey ?? void 0,
+      stepCode: a.incoming.stepCode,
+      name: a.incoming.name,
+      order: a.newOrder,
+      category: a.incoming.category ?? void 0,
+      keyStep: a.incoming.keyStep,
+      sourceRow: a.incoming.sourceRow,
+      sourceSheet: a.incoming.sourceSheet ?? void 0,
+      rawParams: a.incoming.rawParams ? deepClone(a.incoming.rawParams) : void 0,
+      rawUnit: a.incoming.rawUnit ?? void 0,
+      sourceNote: a.incoming.sourceNote ?? void 0,
+      sections: { [secId]: { sectionId: secId, mode: defaultMode, syncState: defaultMode === "pending" ? "pending" : "synced" } }
+    });
+    createdIds.push(id);
+  }
+  const extraWarnings = [...diff.warnings];
+  if (policy === "keep" && diff.removed.length > 0) {
+    let tailOrder = nextSteps.length + 1;
+    for (const r of diff.removed) {
+      r.existing.order = tailOrder++;
+      nextSteps.push(r.existing);
+    }
+    extraWarnings.push(`\u5DF2\u4FDD\u7559 ${diff.removed.length} \u500B\u672A\u5339\u914D\u65E2\u6709\u7AD9\u9EDE\uFF08\u79FB\u81F3\u6D41\u7A0B\u5C3E\u7AEF\uFF09`);
+  } else if (policy === "remove" && diff.removed.length > 0) {
+    const removedIdSet = new Set(diff.removed.map((r) => r.existing.id));
+    for (const v of flow.variants) {
+      for (const rid of removedIdSet) delete v.stepOverrides[rid];
+    }
+    const affectedChecks = (doc.designChecks ?? []).filter(
+      (c) => c.stepId && removedIdSet.has(c.stepId) || c.terms.some((t) => t.ref.stepId && removedIdSet.has(t.ref.stepId))
+    );
+    if (affectedChecks.length > 0) extraWarnings.push(`\u5DF2\u79FB\u9664 ${diff.removed.length} \u500B\u7AD9\u9EDE\uFF1B\u6709 ${affectedChecks.length} \u9805\u898F\u683C\u898F\u5247\u5F15\u7528\u5DF2\u79FB\u9664\u7AD9\u9EDE\uFF0C\u8ACB\u6838\u5C0D\u66F4\u65B0`);
+  }
+  nextSteps.sort((a, b) => a.order - b.order);
+  nextSteps.forEach((s, i) => {
+    s.order = i + 1;
+  });
+  flow.steps = nextSteps;
+  if (flow.activeStepId !== "final" && !flow.steps.some((s) => s.id === flow.activeStepId)) {
+    flow.activeStepId = flow.steps[0]?.id ?? "final";
+  }
+  return { createdIds, affectedIds, warnings: extraWarnings };
+}
+
+// src/features/profile/process/reimportDiff.ts
 function stepHasMeasurements(step) {
   for (const sec of Object.values(step.sections ?? {})) {
     for (const node of Object.values(sec.checkpoint?.nodes ?? {})) {
@@ -8759,149 +8920,6 @@ function inspectRemovedStep(step, doc, ambiguousCandidate = false) {
     ambiguousCandidate,
     workSummary: [...new Set(workSummary)]
   };
-}
-function resolveOptionalString(existing, incoming) {
-  if (incoming === void 0) return { next: existing, cleared: false, changed: false };
-  const trimmed = incoming === null ? "" : incoming.trim();
-  if (trimmed === "") {
-    return { next: void 0, cleared: Boolean(existing), changed: Boolean(existing) };
-  }
-  return { next: trimmed, cleared: false, changed: (existing ?? "") !== trimmed };
-}
-function computeMatchedPatchAndChanges(found, row, newOrder) {
-  const changeDetails = [];
-  let hasEngineeringChange = false;
-  if (found.stepCode !== row.stepCode) {
-    changeDetails.push({ field: "stepCode", kind: "changed", label: `\u7AD9\u865F ${found.stepCode} \u2192 ${row.stepCode}`, before: found.stepCode, after: row.stepCode });
-  }
-  if (found.name !== row.name) {
-    changeDetails.push({ field: "name", kind: "changed", label: `\u7AD9\u540D\u300C${found.name}\u300D\u2192\u300C${row.name}\u300D`, before: found.name, after: row.name });
-  }
-  const cat = resolveOptionalString(found.category, row.category);
-  if (cat.changed) {
-    changeDetails.push({
-      field: "category",
-      kind: cat.cleared ? "cleared" : "changed",
-      label: cat.cleared ? `\u5206\u985E\u6E05\u9664\uFF08\u539F ${found.category}\uFF09` : `\u5206\u985E ${found.category || "\u7121"} \u2192 ${cat.next}`,
-      before: found.category,
-      after: cat.next
-    });
-  }
-  let nextKeyStep = found.keyStep;
-  if (row.keyStep !== void 0 && Boolean(found.keyStep) !== Boolean(row.keyStep)) {
-    nextKeyStep = row.keyStep;
-    changeDetails.push({
-      field: "keyStep",
-      kind: "changed",
-      label: row.keyStep ? "\u95DC\u9375\u7AD9\u6A19\u793A\uFF1A\u5426 \u2192 \u662F" : "\u95DC\u9375\u7AD9\u6A19\u793A\uFF1A\u662F \u2192 \u5426",
-      before: String(Boolean(found.keyStep)),
-      after: String(Boolean(row.keyStep))
-    });
-  }
-  const sheet = resolveOptionalString(found.sourceSheet, row.sourceSheet);
-  if (sheet.changed && found.sourceSheet !== void 0) {
-    changeDetails.push({
-      field: "sourceSheet",
-      kind: sheet.cleared ? "cleared" : "changed",
-      label: sheet.cleared ? `\u5DE5\u4F5C\u8868\u4F86\u6E90\u6E05\u9664\uFF08\u539F ${found.sourceSheet}\uFF09` : `\u5DE5\u4F5C\u8868 ${found.sourceSheet} \u2192 ${sheet.next}`,
-      before: found.sourceSheet,
-      after: sheet.next
-    });
-  }
-  const note = resolveOptionalString(found.sourceNote, row.sourceNote);
-  if (note.changed) {
-    changeDetails.push({
-      field: "sourceNote",
-      kind: note.cleared ? "cleared" : "changed",
-      label: note.cleared ? `\u5099\u8A3B\u6E05\u9664\uFF08\u539F\u300C${found.sourceNote}\u300D\uFF09` : `\u5099\u8A3B\u66F4\u65B0`,
-      before: found.sourceNote,
-      after: note.next
-    });
-  }
-  const sk = resolveOptionalString(found.sourceKey, row.sourceKey);
-  if (sk.changed && found.sourceKey && row.sourceKey) {
-    changeDetails.push({
-      field: "sourceKey",
-      kind: "changed",
-      label: `\u4F86\u6E90\u8B58\u5225 ${found.sourceKey} \u2192 ${sk.next}`,
-      before: found.sourceKey,
-      after: sk.next
-    });
-  }
-  const nextParams = row.rawParams === void 0 ? found.rawParams : row.rawParams === null ? void 0 : deepClone(row.rawParams);
-  const unitRes = resolveOptionalString(found.rawUnit, row.rawUnit);
-  const paramsChanged = row.rawParams !== void 0 && JSON.stringify(found.rawParams ?? null) !== JSON.stringify(nextParams ?? null);
-  const unitChanged = unitRes.changed;
-  if (paramsChanged || unitChanged) {
-    const oldNum = extractNumericParam(found.rawParams);
-    const newNum = extractNumericParam(nextParams);
-    const oldUnitNorm = normalizeSpecUnit(found.rawUnit);
-    const newUnitNorm = normalizeSpecUnit(unitRes.next);
-    const oldDisp = oldNum !== null ? `${formatPreciseNumber(oldNum)}${found.rawUnit ? " " + found.rawUnit : ""}` : found.rawUnit ?? "\u7121";
-    const newDisp = newNum !== null ? `${formatPreciseNumber(newNum)}${unitRes.next ? " " + unitRes.next : ""}` : unitRes.next ?? "\u7121";
-    if (oldNum !== null && newNum !== null && oldUnitNorm && newUnitNorm && areUnitsCompatible(oldUnitNorm, newUnitNorm)) {
-      const oldInNew = convertUnitValue(oldNum, oldUnitNorm, newUnitNorm);
-      const scale = Math.max(1, Math.abs(oldInNew), Math.abs(newNum));
-      const equivalent = Math.abs(oldInNew - newNum) <= 1e-9 * scale;
-      if (equivalent) {
-        changeDetails.push({
-          field: "rawUnit",
-          kind: "unit_display_only",
-          label: `\u8868\u793A\u55AE\u4F4D\u8B8A\u66F4 ${oldDisp} \u2192 ${newDisp}\uFF08\u7B49\u6548\u5DE5\u7A0B\u503C\u4E0D\u8B8A\uFF09`,
-          before: oldDisp,
-          after: newDisp
-        });
-      } else {
-        hasEngineeringChange = true;
-        const oldInNm = oldUnitNorm === "nm" || oldUnitNorm === "um" || oldUnitNorm === "A" ? convertUnitValue(oldNum, oldUnitNorm, "nm") : null;
-        const newInNm = newUnitNorm === "nm" || newUnitNorm === "um" || newUnitNorm === "A" ? convertUnitValue(newNum, newUnitNorm, "nm") : null;
-        const equivNote = oldInNm !== null && newInNm !== null && oldUnitNorm !== newUnitNorm ? `\uFF0C\u7B49\u6548 ${formatPreciseNumber(oldInNm)} nm \u2192 ${formatPreciseNumber(newInNm)} nm` : "";
-        changeDetails.push({
-          field: "engineeringValue",
-          kind: "engineering_value",
-          label: `\u5DE5\u7A0B\u503C\u8B8A\u66F4 ${oldDisp} \u2192 ${newDisp}${equivNote}`,
-          before: oldDisp,
-          after: newDisp
-        });
-      }
-    } else {
-      if (unitChanged) {
-        hasEngineeringChange = true;
-        changeDetails.push({
-          field: "rawUnit",
-          kind: unitRes.cleared ? "cleared" : "changed",
-          label: unitRes.cleared ? `\u55AE\u4F4D\u6E05\u9664\uFF08\u539F ${found.rawUnit}\uFF09` : `\u55AE\u4F4D\u8B8A\u66F4 ${found.rawUnit || "\u7121"} \u2192 ${unitRes.next}`,
-          before: found.rawUnit,
-          after: unitRes.next
-        });
-      }
-      if (paramsChanged) {
-        hasEngineeringChange = true;
-        const clearedParams = nextParams === void 0;
-        changeDetails.push({
-          field: "rawParams",
-          kind: clearedParams ? "cleared" : "changed",
-          label: clearedParams ? "\u53C3\u6578\u5DF2\u6E05\u9664" : `\u53C3\u6578\u66F4\u65B0\uFF08${oldDisp} \u2192 ${newDisp}\uFF09`,
-          before: oldDisp,
-          after: newDisp
-        });
-      }
-    }
-  }
-  const nextPatch = {
-    stepCode: row.stepCode,
-    name: row.name,
-    order: newOrder,
-    sourceKey: sk.next,
-    category: cat.next,
-    keyStep: nextKeyStep,
-    sourceRow: row.sourceRow !== void 0 ? row.sourceRow : found.sourceRow,
-    sourceSheet: sheet.next,
-    rawParams: nextParams,
-    rawUnit: unitRes.next,
-    sourceNote: note.next
-  };
-  return { nextPatch, changeDetails, hasEngineeringChange };
 }
 function previewReimportSteps(existingSteps, incomingRows, doc, manualPairings) {
   const matched = [];
@@ -9075,89 +9093,6 @@ function previewReimportSteps(existingSteps, incomingRows, doc, manualPairings) 
     removedWithWorkCount,
     pendingPairingCount: pendingPairing.length
   };
-}
-function applyReimportDiffToFlow(flow, doc, diff, policy, defaultMode = "pending") {
-  const secId = flow.activeSectionId;
-  const createdIds = [];
-  const affectedIds = [];
-  const nextSteps = [];
-  const byId = new Map(flow.steps.map((s) => [s.id, s]));
-  for (const m of diff.matched) {
-    const prev = byId.get(m.existingId);
-    const p = m.nextPatch;
-    prev.stepCode = p.stepCode;
-    prev.name = p.name;
-    prev.order = p.order;
-    prev.sourceKey = p.sourceKey;
-    prev.category = p.category;
-    prev.keyStep = p.keyStep;
-    prev.sourceRow = p.sourceRow;
-    prev.sourceSheet = p.sourceSheet;
-    prev.rawParams = p.rawParams ? deepClone(p.rawParams) : void 0;
-    prev.rawUnit = p.rawUnit;
-    prev.sourceNote = p.sourceNote;
-    nextSteps.push(prev);
-    affectedIds.push(prev.id);
-  }
-  const newEntries = [
-    ...diff.added.map((a) => ({ incoming: a.incoming, newOrder: a.newOrder })),
-    ...diff.pendingPairing.map((p) => ({ incoming: p.incoming, newOrder: p.newOrder }))
-  ];
-  for (const a of newEntries) {
-    const id = nextUid("stp");
-    const step = {
-      id,
-      sourceKey: a.incoming.sourceKey ?? void 0,
-      stepCode: a.incoming.stepCode,
-      name: a.incoming.name,
-      order: a.newOrder,
-      category: a.incoming.category ?? void 0,
-      keyStep: a.incoming.keyStep,
-      sourceRow: a.incoming.sourceRow,
-      sourceSheet: a.incoming.sourceSheet ?? void 0,
-      rawParams: a.incoming.rawParams ? deepClone(a.incoming.rawParams) : void 0,
-      rawUnit: a.incoming.rawUnit ?? void 0,
-      sourceNote: a.incoming.sourceNote ?? void 0,
-      sections: {
-        [secId]: {
-          sectionId: secId,
-          mode: defaultMode,
-          syncState: defaultMode === "pending" ? "pending" : "synced"
-        }
-      }
-    };
-    nextSteps.push(step);
-    createdIds.push(id);
-  }
-  const extraWarnings = [...diff.warnings];
-  if (policy === "keep" && diff.removed.length > 0) {
-    let tailOrder = nextSteps.length + 1;
-    for (const r of diff.removed) {
-      r.existing.order = tailOrder++;
-      nextSteps.push(r.existing);
-    }
-    extraWarnings.push(`\u5DF2\u4FDD\u7559 ${diff.removed.length} \u500B\u672A\u5339\u914D\u65E2\u6709\u7AD9\u9EDE\uFF08\u79FB\u81F3\u6D41\u7A0B\u5C3E\u7AEF\uFF09`);
-  } else if (policy === "remove" && diff.removed.length > 0) {
-    const removedIdSet = new Set(diff.removed.map((r) => r.existing.id));
-    for (const v of flow.variants) {
-      for (const rid of removedIdSet) delete v.stepOverrides[rid];
-    }
-    const affectedChecks = (doc.designChecks ?? []).filter(
-      (c) => c.stepId && removedIdSet.has(c.stepId) || c.terms.some((t) => t.ref.stepId && removedIdSet.has(t.ref.stepId))
-    );
-    if (affectedChecks.length > 0) {
-      extraWarnings.push(`\u5DF2\u79FB\u9664 ${diff.removed.length} \u500B\u7AD9\u9EDE\uFF1B\u6709 ${affectedChecks.length} \u9805\u898F\u683C\u898F\u5247\u5F15\u7528\u5DF2\u79FB\u9664\u7AD9\u9EDE\uFF0C\u8ACB\u6838\u5C0D\u66F4\u65B0`);
-    }
-  }
-  nextSteps.sort((a, b) => a.order - b.order);
-  nextSteps.forEach((s, i) => {
-    s.order = i + 1;
-  });
-  flow.steps = nextSteps;
-  if (flow.activeStepId !== "final" && !flow.steps.some((s) => s.id === flow.activeStepId)) {
-    flow.activeStepId = flow.steps[0]?.id ?? "final";
-  }
-  return { createdIds, affectedIds, warnings: extraWarnings };
 }
 
 // src/features/profile/process/impact.ts

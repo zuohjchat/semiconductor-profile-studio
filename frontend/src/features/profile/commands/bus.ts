@@ -7,14 +7,7 @@ import { aiRestriction, validateAiResult } from './aiSafety'
 import { applyWave2Command } from './wave2Handlers'
 import { applyDimensionCommand, assignUniqueNumbersToClonedDimensions, refreshDimensionNodeLabel } from './dimensionHandlers'
 import { applyFlowCommand } from '../process/flowHandlers'
-import {
-  checkLiveFlowEditGuard,
-  isMultiIdGeneratorCommand,
-  persistCanvasEditsToTarget,
-  projectFlowActiveStepOnDoc,
-  recordExecutedStepCommand,
-  type LiveStepTarget,
-} from '../process/stepBridge'
+import { checkLiveFlowEditGuard, isMultiIdGeneratorCommand, persistCanvasEditsToTarget, projectFlowActiveStepOnDoc, recordExecutedStepCommand, type LiveStepTarget } from '../process/stepBridge'
 import { detachDimensionsForRemovedTargets, detachParametricDimensionsOnConvert, syncDimensionsForNodes } from '../annotations/specDimensions'
 import { applyAlignment, applyAutoTidy, applyBooleanOp, applyZOrder, convertNodeToPath, deepClone, getActiveArtboard, getNodeBounds, isDescendantOf, mirrorNodeX, nextUid, shiftNode, validateNodeGeometry, withReplayIds } from './operations'
 import type { CommandResult, DispatchOptions, SemanticCommand } from './types'
@@ -325,11 +318,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   return { ok: false, code: 'INVALID_COMMAND', reason: '未支援的命令類型' }
 }
 
-function replayMiniDocWithBus(
-  mini: ProfileDocument,
-  _abId: string,
-  cmds: SemanticCommand[],
-): { ok: true; doc: ProfileDocument } | { ok: false; reason: string } {
+function replayMiniDocWithBus(mini: ProfileDocument, _abId: string, cmds: SemanticCommand[]): { ok: true; doc: ProfileDocument } | { ok: false; reason: string } {
   const b = new ProfileCommandBus(mini)
   const r = b.dispatchBatch(cmds, { skipHistory: true })
   return r.ok ? { ok: true, doc: b.getDocument() } : { ok: false, reason: r.reason }
@@ -377,12 +366,7 @@ export class ProfileCommandBus {
     return true
   }
 
-  setFlowView(patch: {
-    sectionId?: string
-    variantId?: string
-    stepId?: string
-    viewPhase?: 'after' | 'before' | 'delta'
-  }): boolean {
+  setFlowView(patch: { sectionId?: string; variantId?: string; stepId?: string; viewPhase?: 'after' | 'before' | 'delta' }): boolean {
     const flow = this.doc.processFlow
     if (!flow) return false
     if (patch.sectionId && !flow.sections.some((s) => s.id === patch.sectionId)) return false
