@@ -8,23 +8,55 @@ import type { StudioStore } from '../state/studioStore'
 
 const props = defineProps<{ store: StudioStore; node: ProfileNode }>()
 
-const primaryParamKey = computed(() => {
-  if (props.node.type === 'trench') return 'oxideThick'
-  if (props.node.type === 'layer') return 'thickness'
-  if (props.node.type === 'branch') return 'length'
-  if (props.node.type === 'implant') return 'height'
-  return ''
-})
+const PARAM_OPTIONS: Record<string, Array<{ key: string; label: string; defUnit: SpecUnit }>> = {
+  trench: [
+    { key: 'oxideThick', label: '閘氧 / 側壁氧化厚 (t_ox)', defUnit: 'nm' },
+    { key: 'bottomOxideThick', label: '底部氧化厚 (Bottom GOX)', defUnit: 'nm' },
+    { key: 'depth', label: '溝槽深度 (Depth)', defUnit: 'um' },
+    { key: 'width', label: '溝槽上寬 (Top Width)', defUnit: 'um' },
+    { key: 'bottomWidth', label: '溝槽底寬 (Bottom Width)', defUnit: 'um' },
+    { key: 'radius', label: '底部圓角 (Radius)', defUnit: 'nm' },
+    { key: 'taperAngle', label: '側壁傾角 (Angle)', defUnit: 'deg' },
+    { key: 'pitch', label: 'Cell Pitch', defUnit: 'um' },
+    { key: 'spacing', label: '溝槽間距 (Spacing)', defUnit: 'um' },
+  ],
+  layer: [
+    { key: 'thickness', label: '層厚規格 (Thickness)', defUnit: 'um' },
+    { key: 'width', label: '寬度 (Width)', defUnit: 'um' },
+  ],
+  branch: [
+    { key: 'length', label: '分支長度 (Length)', defUnit: 'um' },
+    { key: 'angleDeg', label: '分支角度 (Angle)', defUnit: 'deg' },
+  ],
+  implant: [
+    { key: 'height', label: '摻雜深度 (Depth)', defUnit: 'um' },
+    { key: 'width', label: '摻雜寬度 (Width)', defUnit: 'um' },
+  ],
+}
 
-const paramLabel = computed(() => {
-  const map: Record<string, string> = {
-    oxideThick: '閘氧厚度 (t_ox)',
-    thickness: '層厚規格 (Thickness)',
-    length: '分支長度 (Length)',
-    height: '摻雜深度 (Depth)',
-  }
-  return map[primaryParamKey.value] ?? '工程規格'
-})
+const paramChoices = computed(() => PARAM_OPTIONS[props.node.type] ?? [])
+const selectedParamKey = ref('')
+
+watch(
+  () => props.node.id,
+  () => {
+    const choices = paramChoices.value
+    selectedParamKey.value = choices[0]?.key ?? ''
+  },
+  { immediate: true },
+)
+
+const primaryParamKey = computed(() => selectedParamKey.value)
+const paramLabel = computed(
+  () => paramChoices.value.find((p) => p.key === primaryParamKey.value)?.label ?? '工程規格',
+)
+
+const measLoc = ref('')
+const measSource = ref('TEM')
+const measVal = ref('')
+const measUnit = ref<SpecUnit>('nm')
+const measCalibrated = ref(true)
+const showAddMeas = ref(false)
 
 const currentSpec = computed<EngineeringSpec | null>(() => {
   if (!primaryParamKey.value) return null
@@ -145,6 +177,42 @@ function createSharedFromCurrent() {
   }
 }
 
+function addExternalMeasurement() {
+  if (!primaryParamKey.value || !currentSpec.value) return
+  const val = parseOptNum(measVal.value)
+  if (val === undefined || val <= 0) {
+    props.store.showToast('請輸入大於 0 的實測數值', 'warn')
+    return
+  }
+  const res = props.store.dispatch({
+    type: 'spec.add_measurement',
+    nodeId: props.node.id,
+    paramKey: primaryParamKey.value,
+    measurement: {
+      value: val,
+      unit: measUnit.value,
+      source: measSource.value.trim() || 'TEM',
+      location: measLoc.value.trim() || undefined,
+      calibrated: measCalibrated.value,
+    },
+  })
+  if (res.ok) {
+    measVal.value = ''
+    measLoc.value = ''
+    props.store.showToast('已新增外部實測對照（設計規格未變動）')
+  }
+}
+
+function removeExternalMeasurement(measurementId: string) {
+  if (!primaryParamKey.value) return
+  props.store.dispatch({
+    type: 'spec.remove_measurement',
+    nodeId: props.node.id,
+    paramKey: primaryParamKey.value,
+    measurementId,
+  })
+}
+
 function clearModuleOverride(key: string) {
   const mref = props.node.moduleRef
   if (!mref) return
@@ -201,10 +269,13 @@ function applyUpgrade() {
 <template>
   <section v-if="primaryParamKey" class="spec-sec">
     <div class="spec-hdr">
-      <span>工程規格真值 · {{ paramLabel }}</span>
+      <span>工程規格真值</span>
       <span v-if="boundSharedVar" class="shared-pill">🔗 共用 {{ sharedUsageCount }} 處</span>
     </div>
-    <p class="spec-note">調整視覺厚度不改工程真值；僅修改此處規格才更新設計值與綁定標註。</p>
+    <select v-if="paramChoices.length > 1" v-model="selectedParamKey" class="bind-sel" aria-label="選擇工程規格參數">
+      <option v-for="p in paramChoices" :key="p.key" :value="p.key">{{ p.label }}</option>
+    </select>
+    <p class="spec-note">調整視覺厚度不改工程真值；外部實測僅供被動對照，永不覆寫設計規格。</p>
 
     <div class="spec-grid">
       <label>
@@ -252,16 +323,40 @@ function applyUpgrade() {
       <button type="button" class="s-btn primary" @click="createSharedFromCurrent">建立</button>
     </div>
 
-    <details v-if="linkedMeasurements.length" class="meas-box" open>
-      <summary>外部實測對照（{{ linkedMeasurements.length }} 筆 · 不覆寫設計值）</summary>
-      <div v-for="m in linkedMeasurements" :key="m.id" class="meas-row">
-        <span>{{ m.label }} · {{ m.rawText }}</span>
+    <details v-if="currentSpec" class="meas-box" :open="linkedMeasurements.length > 0 || showAddMeas">
+      <summary>
+        外部實測對照（{{ linkedMeasurements.length }} 筆 · 不覆寫設計值）
+      </summary>
+      <div v-for="m in linkedMeasurements" :key="m.id" class="meas-row" :class="m.status">
+        <div class="meas-top">
+          <span>{{ m.label }} · <strong>{{ m.rawText }}</strong></span>
+          <span class="meas-tag" :class="m.status">
+            {{ m.status === 'pass' ? '合格' : m.status === 'above' ? '超上限' : m.status === 'below' ? '低於下限' : '未校正' }}
+          </span>
+          <button type="button" class="ov-clear" title="移除此筆實測" @click.stop="removeExternalMeasurement(m.id)">✕</button>
+        </div>
         <span v-if="m.diff" class="meas-diff">
           <template v-if="m.diff.delta !== undefined">Δ {{ m.diff.delta > 0 ? '+' : '' }}{{ m.diff.delta.toFixed(2) }} nm</template>
-          <template v-if="m.diff.above"> · 超上限 {{ m.diff.above.toFixed(2) }}</template>
-          <template v-if="m.diff.below"> · 低於下限 {{ m.diff.below.toFixed(2) }}</template>
+          <template v-else>僅上下限區間</template>
+          <template v-if="m.diff.above"> · 超上限 +{{ m.diff.above.toFixed(2) }} nm</template>
+          <template v-if="m.diff.below"> · 低於下限 -{{ m.diff.below.toFixed(2) }} nm</template>
         </span>
-        <span v-else class="meas-warn">僅定性</span>
+        <span v-else class="meas-warn">僅定性紀錄（未校正或非長度單位）</span>
+      </div>
+      <div class="meas-add">
+        <div class="meas-add-row">
+          <input v-model="measLoc" placeholder="位置（如 Left Wall）" />
+          <input v-model="measSource" placeholder="來源（如 TEM）" />
+        </div>
+        <div class="meas-add-row">
+          <input v-model="measVal" type="number" step="any" placeholder="實測數值" @keydown.enter="addExternalMeasurement" />
+          <select v-model="measUnit">
+            <option value="nm">nm</option>
+            <option value="um">μm</option>
+            <option value="A">Å</option>
+          </select>
+          <button type="button" class="s-btn primary" @click="addExternalMeasurement">＋ 紀錄</button>
+        </div>
       </div>
     </details>
   </section>
@@ -322,8 +417,16 @@ function applyUpgrade() {
 .up-ch { color: var(--muted); }
 .meas-box { font-size: 10.5px; padding: 5px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg); }
 .meas-box summary { cursor: pointer; font-weight: 600; color: var(--fg); }
-.meas-row { display: flex; flex-direction: column; gap: 1px; padding: 3px 4px; border-radius: 4px; margin-top: 3px; cursor: pointer; }
-.meas-row.focus { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.meas-diff { font-family: var(--font-mono); color: var(--accent); }
-.meas-warn { color: var(--muted); }
+.meas-row { display: flex; flex-direction: column; gap: 1px; padding: 4px 5px; border-radius: 4px; margin-top: 4px; border: 1px solid var(--border); }
+.meas-row.above, .meas-row.below { border-color: rgba(220, 38, 38, 0.45); background: rgba(220, 38, 38, 0.05); }
+.meas-top { display: flex; align-items: center; gap: 4px; justify-content: space-between; }
+.meas-tag { font-size: 9.5px; padding: 1px 5px; border-radius: 3px; font-weight: 700; }
+.meas-tag.pass { background: rgba(16, 185, 129, 0.14); color: #059669; }
+.meas-tag.above, .meas-tag.below { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+.meas-tag.uncalibrated { background: rgba(100, 116, 139, 0.16); color: var(--muted); }
+.meas-diff { font-family: var(--font-mono); color: var(--accent); font-size: 10px; }
+.meas-warn { color: var(--muted); font-size: 10px; }
+.meas-add { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); }
+.meas-add-row { display: flex; gap: 4px; }
+.meas-add-row input, .meas-add-row select { flex: 1; min-width: 0; height: 24px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--fg); font-size: 10.5px; }
 </style>

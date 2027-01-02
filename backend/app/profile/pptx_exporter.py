@@ -208,12 +208,19 @@ def _render_artboard_slide(
         )
         shapes_added += 1
 
-    # Gather visible nodes & pre-compute horizontal breakLine Y coordinates for smart label placement
+    # Gather visible nodes & respect hidden DimensionGroups (3.2b)
+    hidden_dim_groups = {
+        g.get("id") for g in (doc.get("dimensionGroups") or [])
+        if isinstance(g, dict) and g.get("visible") is False
+    }
     visible_nodes: list[dict[str, Any]] = []
     for nid in ab.get("nodeIds") or []:
         n = nodes.get(nid)
-        if n and n.get("visible") is not False:
-            visible_nodes.append(n)
+        if not n or n.get("visible") is False:
+            continue
+        if n.get("type") == "dimension" and n.get("dimGroupId") in hidden_dim_groups:
+            continue
+        visible_nodes.append(n)
 
     structural_nodes = [n for n in visible_nodes if n.get("type") not in ("insetZoom", "group")]
     break_ys = [

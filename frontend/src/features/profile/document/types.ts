@@ -24,11 +24,14 @@ export interface ProvenanceRecord {
 export type SpecUnit = 'nm' | 'um' | 'A' | 'deg' | 'ratio'
 
 export interface MeasurementObservation {
+  id?: string
   value: number
   unit: SpecUnit
   source: string
   calibrated?: boolean
   location?: string
+  note?: string
+  recordedAt?: string
 }
 
 export interface EngineeringSpec {
@@ -38,7 +41,50 @@ export interface EngineeringSpec {
   unit: SpecUnit
   sharedVarId?: string | null
   provenance?: ProvenanceRecord
+  /** Legacy single measurement record (kept for backward compatibility) */
   measurement?: MeasurementObservation
+  /** Passive external measurement observations (never overwrites design spec) */
+  measurements?: MeasurementObservation[]
+}
+
+export type DimensionFeatureKind =
+  | 'layer_thickness'
+  | 'trench_depth'
+  | 'trench_top_width'
+  | 'trench_bottom_width'
+  | 'trench_radius'
+  | 'trench_taper_angle'
+  | 'trench_sidewall_oxide'
+  | 'trench_bottom_oxide'
+  | 'branch_length'
+  | 'branch_angle'
+  | 'branch_entry_width'
+  | 'branch_tip_width'
+  | 'implant_depth'
+  | 'implant_width'
+  | 'spacing'
+  | 'pitch'
+  | 'manual'
+
+export type DimensionLocation =
+  | 'left_sidewall'
+  | 'right_sidewall'
+  | 'bottom'
+  | 'top'
+  | 'center'
+  | 'left'
+  | 'right'
+  | 'between'
+  | 'custom'
+
+export type DimensionStatus = 'ok' | 'missing_spec' | 'detached' | 'needs_anchor'
+
+export interface DimensionGroup {
+  id: string
+  name: string
+  visible: boolean
+  color?: string
+  order?: number
 }
 
 export interface SharedSpecVariable {
@@ -200,8 +246,24 @@ export interface DimensionNode extends NodeBase {
   y2: number
   label: string
   targetNodeId?: string
+  secondaryTargetNodeId?: string
   targetParam?: string
+  featureKind?: DimensionFeatureKind
+  location?: DimensionLocation
   autoSync?: boolean
+  dimNumber?: string
+  manualNumber?: boolean
+  dimGroupId?: string | null
+  labelX?: number
+  labelY?: number
+  manualLabelPos?: boolean
+  manualLabelText?: boolean
+  displayName?: string
+  showName?: boolean
+  precision?: number
+  status?: DimensionStatus
+  statusReason?: string
+  autoKey?: string
 }
 
 export interface InsetZoomNode extends NodeBase {
@@ -313,5 +375,6 @@ export interface ProfileDocument {
   bindings: StructuralBinding[]
   components: SavedComponent[]
   sharedSpecs?: Record<string, SharedSpecVariable>
+  dimensionGroups?: DimensionGroup[]
   provenance: ProvenanceRecord
 }

@@ -5,6 +5,7 @@ import type { ProfileNode } from '../document/types'
 import type { BranchLockMode } from '../geometry/types'
 import { MATERIAL_LIST, SEMICONDUCTOR_SYMBOLS, getMaterialColor } from '../materials/catalog'
 import type { StudioStore } from '../state/studioStore'
+import DimensionInspectorSection from './DimensionInspectorSection.vue'
 import ReferenceInspector from './ReferenceInspector.vue'
 import SpecInspectorSection from './SpecInspectorSection.vue'
 
@@ -133,8 +134,9 @@ function onDelete() {
           </div>
         </section>
         <section class="sec">
-          <div class="sec-title">群組、收藏與操作</div>
+          <div class="sec-title">群組、自動標線與操作</div>
           <div class="btn-grid">
+            <button type="button" class="soft-btn accent-soft" @click="store.openAutoDimPreview()">📐 自動標線</button>
             <button type="button" class="soft-btn" @click="onGroup">建立群組</button>
             <button type="button" class="soft-btn" @click="onSaveComponent">★ 存為我的元件</button>
             <button type="button" class="soft-btn" @click="onMirror">水平鏡射</button>
@@ -258,6 +260,8 @@ function onDelete() {
           </label>
         </section>
 
+        <DimensionInspectorSection v-if="singleNode.type === 'dimension'" :store="store" :node="singleNode" />
+
         <SpecInspectorSection :store="store" :node="singleNode" />
 
         <section v-if="'mat' in singleNode || 'fillMat' in singleNode" class="sec">
@@ -284,6 +288,7 @@ function onDelete() {
             <label class="num-box"><span>Pitch</span><input v-model.number="arrayPitch" type="number" step="10" /></label>
           </div>
           <div class="btn-grid">
+            <button v-if="singleNode.type !== 'dimension'" type="button" class="soft-btn accent-soft" @click="store.openAutoDimPreview()">📐 自動標線</button>
             <button type="button" class="soft-btn" @click="onArrayHorizontal">水平陣列複製</button>
             <button type="button" class="soft-btn" @click="onMirror">水平鏡射</button>
             <button v-if="singleNode.type === 'trench' || singleNode.type === 'branch' || singleNode.type === 'layer' || singleNode.type === 'implant'" type="button" class="soft-btn" @click="onConvertToPath(singleNode.id)">轉自由路徑</button>

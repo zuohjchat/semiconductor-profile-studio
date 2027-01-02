@@ -53,21 +53,65 @@ export function deviation(nm: number | undefined, spec: EngineeringSpec, matched
   const { nominal, min, max } = spec
   if ([nominal, min, max].some(v => v !== undefined && !Number.isFinite(v)) ||
       (min !== undefined && max !== undefined && min > max)) return
-  return {
-    delta: nominal === undefined ? undefined : nm - nominal * k,
-    above: max === undefined ? undefined : Math.max(0, nm - max * k),
-    below: min === undefined ? undefined : Math.max(0, min * k - nm),
-  }
+  const delta = nominal === undefined ? undefined : Number((nm - nominal * k).toFixed(4))
+  const above = max === undefined ? undefined : Number(Math.max(0, nm - max * k).toFixed(4))
+  const below = min === undefined ? undefined : Number(Math.max(0, min * k - nm).toFixed(4))
+  return { delta, above, below }
 }
 
 export interface SpecMeasurementItem {
   id: string
   label: string
-  source: 'legacy'
+  location: string
+  sourceName: string
+  source: 'legacy' | 'external'
   nm?: number
+  rawValue: number
+  unit: EngineeringSpec['unit']
   rawText: string
   matched: boolean
+  status: 'pass' | 'above' | 'below' | 'uncalibrated'
   diff?: ReturnType<typeof deviation>
+}
+
+function formatUnitDisplay(unit: EngineeringSpec['unit']): string {
+  return unit === 'um' ? 'μm' : unit === 'A' ? 'Å' : unit === 'deg' ? '°' : unit === 'ratio' ? '' : unit
+}
+
+function buildMeasurementItem(
+  id: string,
+  obs: NonNullable<EngineeringSpec['measurement']>,
+  source: 'legacy' | 'external',
+  spec: EngineeringSpec,
+): SpecMeasurementItem {
+  const k = obs.unit === 'um' ? 1000 : obs.unit === 'nm' ? 1 : obs.unit === 'A' ? 0.1 : 0
+  const calibrated = obs.calibrated !== false
+  const nm = calibrated && k && positive(obs.value) ? Number((obs.value * k).toFixed(4)) : undefined
+  const diff = deviation(nm, spec, calibrated)
+  const status: SpecMeasurementItem['status'] = !calibrated || !diff
+    ? 'uncalibrated'
+    : (diff.above ?? 0) > 0
+      ? 'above'
+      : (diff.below ?? 0) > 0
+        ? 'below'
+        : 'pass'
+  const unitDisp = formatUnitDisplay(obs.unit)
+  const location = obs.location?.trim() || ''
+  const sourceName = obs.source?.trim() || '外部實測'
+  return {
+    id,
+    label: location ? `${location} (${sourceName})` : sourceName,
+    location,
+    sourceName,
+    source,
+    nm,
+    rawValue: obs.value,
+    unit: obs.unit,
+    rawText: `${obs.value} ${unitDisp}`.trim(),
+    matched: calibrated,
+    status,
+    diff,
+  }
 }
 
 export function specMeasurements(
@@ -75,17 +119,17 @@ export function specMeasurements(
   paramKey: string,
   spec: EngineeringSpec,
 ): SpecMeasurementItem[] {
-  const legacy = spec.measurement
-  if (!legacy) return []
-  const k = legacy.unit === 'um' ? 1000 : legacy.unit === 'nm' ? 1 : legacy.unit === 'A' ? 0.1 : 0
-  const nm = legacy.calibrated && k && positive(legacy.value) ? legacy.value * k : undefined
-  return [{
-    id: `legacy_${nodeId}_${paramKey}`,
-    label: legacy.location || legacy.source || '外部實測紀錄',
-    source: 'legacy',
-    nm,
-    rawText: `${legacy.value} ${legacy.unit === 'um' ? 'μm' : legacy.unit === 'A' ? 'Å' : legacy.unit}`,
-    matched: Boolean(legacy.calibrated),
-    diff: deviation(nm, spec, Boolean(legacy.calibrated)),
-  }]
+  const out: SpecMeasurementItem[] = []
+  if (spec.measurement) {
+    // Legacy single measurement required explicit calibrated: true to compute deviation
+    const legacyObs = { ...spec.measurement, calibrated: Boolean(spec.measurement.calibrated) }
+    out.push(buildMeasurementItem(`legacy_${nodeId}_${paramKey}`, legacyObs, 'legacy', spec))
+  }
+  if (Array.isArray(spec.measurements)) {
+    spec.measurements.forEach((m, idx) => {
+      const id = m.id || `meas_${nodeId}_${paramKey}_${idx + 1}`
+      out.push(buildMeasurementItem(id, m, 'external', spec))
+    })
+  }
+  return out
 }

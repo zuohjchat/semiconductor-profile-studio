@@ -6305,7 +6305,21 @@ function getActiveArtboard(doc, artboardId) {
   return doc.artboards.find((a) => a.id === id) ?? doc.artboards[0];
 }
 function getNodeBounds(n) {
-  if (n.type === "dimension" || n.type === "breakLine" || n.type === "sectionLine") {
+  if (n.type === "dimension") {
+    const xs = [n.x1, n.x2];
+    const ys = [n.y1, n.y2];
+    if (n.labelX !== void 0) xs.push(n.labelX - 36, n.labelX + 36);
+    if (n.labelY !== void 0) ys.push(n.labelY - 10, n.labelY + 10);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys) - 8;
+    return {
+      x: minX,
+      y: minY,
+      w: Math.max(10, Math.max(...xs) - minX),
+      h: Math.max(16, Math.max(...ys) - minY + 8)
+    };
+  }
+  if (n.type === "breakLine" || n.type === "sectionLine") {
     return {
       x: Math.min(n.x1, n.x2),
       y: Math.min(n.y1, n.y2) - 8,
@@ -6374,7 +6388,14 @@ function validateNodeGeometry(node) {
 }
 function shiftNode(node, dx, dy) {
   const c = deepClone(node);
-  if (c.type === "dimension" || c.type === "breakLine" || c.type === "sectionLine") {
+  if (c.type === "dimension") {
+    c.x1 += dx;
+    c.x2 += dx;
+    c.y1 += dy;
+    c.y2 += dy;
+    if (c.labelX !== void 0) c.labelX += dx;
+    if (c.labelY !== void 0) c.labelY += dy;
+  } else if (c.type === "breakLine" || c.type === "sectionLine") {
     c.x1 += dx;
     c.x2 += dx;
     c.y1 += dy;
@@ -6409,7 +6430,15 @@ function shiftNode(node, dx, dy) {
 function mirrorNodeX(node, axisX) {
   const c = deepClone(node);
   const mx = (v) => 2 * axisX - v;
-  if (c.type === "dimension" || c.type === "breakLine" || c.type === "sectionLine") {
+  if (c.type === "dimension") {
+    c.x1 = mx(c.x1);
+    c.x2 = mx(c.x2);
+    if (c.labelX !== void 0) c.labelX = mx(c.labelX);
+    if (c.location === "left_sidewall") c.location = "right_sidewall";
+    else if (c.location === "right_sidewall") c.location = "left_sidewall";
+    else if (c.location === "left") c.location = "right";
+    else if (c.location === "right") c.location = "left";
+  } else if (c.type === "breakLine" || c.type === "sectionLine") {
     c.x1 = mx(c.x1);
     c.x2 = mx(c.x2);
   } else if (c.type === "insetZoom") {
@@ -6706,8 +6735,27 @@ function cloneSubgraph(sourceNodes, sourceBindings, transform2 = (n) => deepClon
     if (copy.type === "branch") {
       copy.attachTrenchId = copy.attachTrenchId && idMap.has(copy.attachTrenchId) ? idMap.get(copy.attachTrenchId) : null;
     }
-    if (copy.type === "callout" || copy.type === "dimension") {
+    if (copy.type === "callout") {
       copy.targetNodeId = copy.targetNodeId && idMap.has(copy.targetNodeId) ? idMap.get(copy.targetNodeId) : void 0;
+    }
+    if (copy.type === "dimension") {
+      const hadPrimary = Boolean(copy.targetNodeId);
+      const hadSecondary = Boolean(copy.secondaryTargetNodeId);
+      const mappedPrimary = copy.targetNodeId && idMap.has(copy.targetNodeId) ? idMap.get(copy.targetNodeId) : void 0;
+      const mappedSecondary = copy.secondaryTargetNodeId && idMap.has(copy.secondaryTargetNodeId) ? idMap.get(copy.secondaryTargetNodeId) : void 0;
+      copy.targetNodeId = mappedPrimary;
+      copy.secondaryTargetNodeId = mappedSecondary;
+      if (hadPrimary && !mappedPrimary || hadSecondary && !mappedSecondary) {
+        copy.status = "detached";
+        copy.statusReason = "\u8907\u88FD\u672A\u542B\u539F\u76EE\u6A19\u7D50\u69CB\uFF0C\u5DF2\u89E3\u9664\u95DC\u806F";
+        copy.autoKey = void 0;
+        if (!copy.manualLabelText) {
+          const base = copy.displayName || copy.name || "\u6A19\u7DDA";
+          copy.label = copy.dimNumber ? `[${copy.dimNumber}] [\u5DF2\u5931\u806F] ${base}` : `[\u5DF2\u5931\u806F] ${base}`;
+        }
+      } else if (mappedPrimary && copy.featureKind) {
+        copy.autoKey = `${mappedPrimary}:${mappedSecondary ?? ""}:${copy.featureKind}:${copy.location ?? "center"}`;
+      }
     }
     if (copy.moduleRef) {
       copy.moduleRef = { ...deepClone(copy.moduleRef), instanceId: nextUid("minst") };
@@ -6811,8 +6859,11 @@ function checkAiCommandGuard(doc, cmd, provenance) {
   if (cmd.type === "node.ungroup") {
     return checkIdsProtected(doc, [cmd.groupId], "\u89E3\u6563\u7FA4\u7D44");
   }
-  if (cmd.type === "spec.set" || cmd.type === "spec.bind_shared" || cmd.type === "spec.unbind_shared") {
-    return checkIdsProtected(doc, [cmd.nodeId], "\u4FEE\u6539\u5DE5\u7A0B\u898F\u683C");
+  if (cmd.type === "spec.set" || cmd.type === "spec.bind_shared" || cmd.type === "spec.unbind_shared" || cmd.type === "spec.add_measurement" || cmd.type === "spec.remove_measurement") {
+    return checkIdsProtected(doc, [cmd.nodeId], "\u4FEE\u6539\u5DE5\u7A0B\u898F\u683C\u6216\u5BE6\u6E2C\u7D00\u9304");
+  }
+  if (cmd.type === "dim.assign_group") {
+    return checkIdsProtected(doc, cmd.ids, "\u8B8A\u66F4\u6A19\u7DDA\u7FA4\u7D44");
   }
   if (cmd.type === "spec.create_shared" && cmd.bindTargets?.length) {
     return checkIdsProtected(doc, cmd.bindTargets.map((t) => t.nodeId), "\u7D81\u5B9A\u5171\u7528\u898F\u683C");
@@ -7005,10 +7056,10 @@ var MATERIALS = {
 var MATERIAL_LIST = Object.values(MATERIALS);
 
 // src/features/profile/commands/aiSafety.ts
-var lengths = /* @__PURE__ */ new Set(["x", "y", "w", "h", "tx", "ty", "x1", "y1", "x2", "y2", "radius", "oxideThick", "taper", "length", "originX", "originY", "entryW", "tipW"]);
+var lengths = /* @__PURE__ */ new Set(["x", "y", "w", "h", "tx", "ty", "x1", "y1", "x2", "y2", "labelX", "labelY", "radius", "oxideThick", "taper", "length", "originX", "originY", "entryW", "tipW"]);
 var materials = /* @__PURE__ */ new Set(["mat", "oxideMat", "fillMat", "lowerFillMat"]);
-var textFields = /* @__PURE__ */ new Set(["text", "label"]);
-var flags = /* @__PURE__ */ new Set(["bottomEtch", "splitPoly"]);
+var textFields = /* @__PURE__ */ new Set(["text", "label", "displayName", "dimNumber"]);
+var flags = /* @__PURE__ */ new Set(["bottomEtch", "splitPoly", "showName", "manualLabelPos"]);
 var specAliases = {
   h: ["depth", "height", "thickness"],
   w: ["width"],
@@ -7113,7 +7164,8 @@ function aiRestriction(doc, cmd) {
     if (n.type === "path") return checkAiPathAdd(n);
     if (!Object.hasOwn(required, n.type)) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
     const fields = required[n.type].split(" ");
-    if (fields.some((k) => !validValue(k, Reflect.get(n, k))) || Object.keys(n).some((k) => !fields.includes(k) && !["id", "type", "name", "visible", "locked", "thin", "provenance", "roleTag"].includes(k)) || n.type === "layer" && typeof n.thin !== "boolean") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+    const extraDimKeys = n.type === "dimension" ? ["targetNodeId", "secondaryTargetNodeId", "targetParam", "featureKind", "location", "autoSync", "dimNumber", "dimGroupId", "labelX", "labelY", "displayName", "showName", "precision", "status", "statusReason", "autoKey"] : [];
+    if (fields.some((k) => !validValue(k, Reflect.get(n, k))) || Object.keys(n).some((k) => !fields.includes(k) && !extraDimKeys.includes(k) && !["id", "type", "name", "visible", "locked", "thin", "provenance", "roleTag"].includes(k)) || n.type === "layer" && typeof n.thin !== "boolean") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
     return;
   }
   if (cmd.type === "node.boolean") return checkAiBoolean(doc, ab, cmd);
@@ -7145,6 +7197,15 @@ function aiRestriction(doc, cmd) {
     if (cmd.sourceArtboardId !== ab.id || cmd.targetArtboardIds.length !== 1 || cmd.targetArtboardIds[0] !== ab.id || cmd.syncAnnotations || cmd.pubStyle || !values.length || !values.every(([k, v]) => k === "showLegend" ? typeof v === "boolean" : typeof v === "number" && (k === "fontSize" && v >= 6 && v <= 72 || k === "strokeWidth" && v >= 0.1 && v <= 10))) return "\u53EA\u5141\u8A31\u4FEE\u6539\u76EE\u524D\u756B\u677F\u5B57\u7D1A\u3001\u7DDA\u5BEC\u548C\u5716\u4F8B";
     return;
   }
+  if (cmd.type === "dim_group.create") {
+    if (typeof cmd.name !== "string" || !cmd.name.trim() || cmd.name.length > 60) return "\u6A19\u7DDA\u7FA4\u7D44\u540D\u7A31\u7121\u6548";
+    return;
+  }
+  if (cmd.type === "dim.auto_generate") {
+    if (cmd.artboardId !== void 0 && cmd.artboardId !== ab.id) return "AI \u50C5\u53EF\u70BA\u76EE\u524D\u756B\u677F\u63D0\u51FA\u81EA\u52D5\u6A19\u7DDA\u5019\u9078";
+    if (cmd.overrideSpecs && Object.keys(cmd.overrideSpecs).length > 0) return "AI \u81EA\u52D5\u6A19\u7DDA\u4E0D\u53EF\u76F4\u63A5\u8986\u5BEB\u5DE5\u7A0B\u898F\u683C\u503C";
+    return;
+  }
   return "\u5019\u9078\u4E0D\u5141\u8A31\u6B64\u547D\u4EE4\uFF0C\u8ACB\u5728\u7DE8\u8F2F\u5668\u4E2D\u624B\u52D5\u64CD\u4F5C";
 }
 function validateAiResult(doc) {
@@ -7160,6 +7221,481 @@ function validateAiResult(doc) {
   }
   if (doc.bindings.some((b) => !b.detached && (!exists(b.sourceId) || !exists(b.targetId)))) {
     return { ok: false, code: "INVALID_COMMAND", reason: "\u7D50\u69CB\u4F9D\u9644\u5DF2\u5931\u6548" };
+  }
+}
+
+// src/features/profile/annotations/dimensionGeometry.ts
+function computeFeatureEndpoints(node, featureKind, location, secondary) {
+  if (featureKind === "layer_thickness" && node.type === "layer") {
+    const x = location === "left" ? node.x - 18 : node.x + node.w + 18;
+    const midY = node.y + node.h / 2;
+    return {
+      x1: x,
+      y1: node.y,
+      x2: x,
+      y2: node.y + node.h,
+      defaultLabelX: location === "left" ? x - 52 : x + 56,
+      defaultLabelY: midY
+    };
+  }
+  if (node.type === "trench") {
+    return computeTrenchFeatureEndpoints(node, featureKind, location, secondary);
+  }
+  if (node.type === "implant") {
+    if (featureKind === "implant_depth") {
+      const x = location === "left" ? node.x - 16 : node.x + node.w + 16;
+      return {
+        x1: x,
+        y1: node.y,
+        x2: x,
+        y2: node.y + node.h,
+        defaultLabelX: location === "left" ? x - 50 : x + 52,
+        defaultLabelY: node.y + node.h / 2
+      };
+    }
+    if (featureKind === "implant_width") {
+      const y = node.y + node.h + 16;
+      return {
+        x1: node.x,
+        y1: y,
+        x2: node.x + node.w,
+        y2: y,
+        defaultLabelX: node.x + node.w / 2,
+        defaultLabelY: y + 16
+      };
+    }
+  }
+  if (node.type === "branch") {
+    return computeBranchFeatureEndpoints(node, featureKind);
+  }
+  if ((featureKind === "pitch" || featureKind === "spacing") && secondary) {
+    return computePairwiseEndpoints(node, secondary, featureKind);
+  }
+  return null;
+}
+function computeTrenchFeatureEndpoints(t, kind, loc, secondary) {
+  if (kind === "trench_depth") {
+    const x = loc === "left" ? t.x - 20 : t.x + t.w + 20;
+    return {
+      x1: x,
+      y1: t.y,
+      x2: x,
+      y2: t.y + t.h,
+      defaultLabelX: loc === "left" ? x - 54 : x + 54,
+      defaultLabelY: t.y + t.h / 2
+    };
+  }
+  if (kind === "trench_top_width") {
+    const y = t.y - 18;
+    return {
+      x1: t.x,
+      y1: y,
+      x2: t.x + t.w,
+      y2: y,
+      defaultLabelX: t.x + t.w / 2,
+      defaultLabelY: y - 15
+    };
+  }
+  if (kind === "trench_bottom_width") {
+    const bw = Math.max(8, t.w - 2 * t.taper);
+    const x1 = t.x + (t.w - bw) / 2;
+    const y = t.y + t.h + 18;
+    return {
+      x1,
+      y1: y,
+      x2: x1 + bw,
+      y2: y,
+      defaultLabelX: t.x + t.w / 2,
+      defaultLabelY: y + 16
+    };
+  }
+  if (kind === "trench_radius") {
+    const r = Math.max(4, t.radius);
+    const cx = t.x + t.taper + r;
+    const cy = t.y + t.h - r;
+    return {
+      x1: cx,
+      y1: cy,
+      x2: cx - r * 0.707,
+      y2: cy + r * 0.707,
+      defaultLabelX: t.x - 42,
+      defaultLabelY: t.y + t.h + 14
+    };
+  }
+  if (kind === "trench_taper_angle") {
+    const x1 = t.x + t.w;
+    const y1 = t.y + t.h * 0.28;
+    const x2 = t.x + t.w - t.taper * 0.65;
+    const y2 = t.y + t.h * 0.65;
+    return {
+      x1,
+      y1,
+      x2,
+      y2,
+      defaultLabelX: t.x + t.w + 56,
+      defaultLabelY: (y1 + y2) / 2
+    };
+  }
+  if (kind === "trench_sidewall_oxide") {
+    const ox = Math.max(2, t.oxideThick);
+    const midY = t.y + t.h * 0.42;
+    const taperAtMid = t.taper * 0.42;
+    if (loc === "right_sidewall") {
+      const outerX2 = t.x + t.w - taperAtMid;
+      return {
+        x1: outerX2 - ox,
+        y1: midY,
+        x2: outerX2,
+        y2: midY,
+        defaultLabelX: outerX2 + 58,
+        defaultLabelY: midY - 12
+      };
+    }
+    const outerX = t.x + taperAtMid;
+    return {
+      x1: outerX,
+      y1: midY,
+      x2: outerX + ox,
+      y2: midY,
+      defaultLabelX: outerX - 58,
+      defaultLabelY: midY - 12
+    };
+  }
+  if (kind === "trench_bottom_oxide") {
+    const ox = Math.max(2, t.oxideThick);
+    const cx = t.x + t.w / 2;
+    const by = t.y + t.h;
+    return {
+      x1: cx,
+      y1: by - ox,
+      x2: cx,
+      y2: by,
+      defaultLabelX: cx + 64,
+      defaultLabelY: by + 26
+    };
+  }
+  if ((kind === "pitch" || kind === "spacing") && secondary) {
+    return computePairwiseEndpoints(t, secondary, kind);
+  }
+  return null;
+}
+function computeBranchFeatureEndpoints(b, kind) {
+  const solved = solveBranchGeometry(b);
+  const tipX = solved.ok ? solved.data.tipX : b.originX + b.length;
+  const tipY = solved.ok ? solved.data.tipY : b.originY;
+  if (kind === "branch_length") {
+    const dx = tipX - b.originX;
+    const dy = tipY - b.originY;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len * 16;
+    const ny = dx / len * 16;
+    return {
+      x1: b.originX + nx,
+      y1: b.originY + ny,
+      x2: tipX + nx,
+      y2: tipY + ny,
+      defaultLabelX: (b.originX + tipX) / 2 + nx * 1.8,
+      defaultLabelY: (b.originY + tipY) / 2 + ny * 1.8
+    };
+  }
+  if (kind === "branch_angle") {
+    return {
+      x1: b.originX,
+      y1: b.originY,
+      x2: b.originX + 26,
+      y2: b.originY,
+      defaultLabelX: b.originX + 42,
+      defaultLabelY: b.originY - 14
+    };
+  }
+  return null;
+}
+function computePairwiseEndpoints(a, b, kind) {
+  const ba = getNodeBounds(a);
+  const bb = getNodeBounds(b);
+  const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba];
+  const topY = Math.min(left.y, right.y) - (kind === "pitch" ? 38 : 22);
+  if (kind === "pitch") {
+    const x12 = left.x + left.w / 2;
+    const x22 = right.x + right.w / 2;
+    return {
+      x1: x12,
+      y1: topY,
+      x2: x22,
+      y2: topY,
+      defaultLabelX: (x12 + x22) / 2,
+      defaultLabelY: topY - 14
+    };
+  }
+  const x1 = left.x + left.w;
+  const x2 = right.x;
+  return {
+    x1,
+    y1: topY,
+    x2,
+    y2: topY,
+    defaultLabelX: (x1 + x2) / 2,
+    defaultLabelY: topY - 14
+  };
+}
+
+// src/features/profile/annotations/specDimensions.ts
+var DEFAULT_DIMENSION_GROUP_PRESETS = [
+  { id: "dg_trench", name: "Trench Geometry", color: "#2563eb" },
+  { id: "dg_oxide", name: "Oxide Thickness", color: "#0d9488" },
+  { id: "dg_layer", name: "Layer Thickness", color: "#7c3aed" },
+  { id: "dg_implant", name: "Implant Profile", color: "#d97706" },
+  { id: "dg_pitch", name: "Cell Pitch & Spacing", color: "#dc2626" },
+  { id: "dg_contact", name: "Contact", color: "#475569" }
+];
+function defaultGroupKeyForFeature(kind) {
+  if (kind === "trench_sidewall_oxide" || kind === "trench_bottom_oxide") return "dg_oxide";
+  if (kind === "layer_thickness") return "dg_layer";
+  if (kind === "implant_depth" || kind === "implant_width") return "dg_implant";
+  if (kind === "pitch" || kind === "spacing") return "dg_pitch";
+  return "dg_trench";
+}
+function formatSpecWithPrecision(spec, precision) {
+  const u = spec.unit === "um" ? "\u03BCm" : spec.unit === "A" ? "\xC5" : spec.unit === "deg" ? "\xB0" : spec.unit === "ratio" ? "" : spec.unit;
+  const fmt = (n) => {
+    if (precision !== void 0 && Number.isInteger(precision) && precision >= 0 && precision <= 4) {
+      return n.toFixed(precision);
+    }
+    return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
+  };
+  if (spec.nominal !== void 0 && spec.min !== void 0 && spec.max !== void 0) {
+    const plus = Number((spec.max - spec.nominal).toFixed(4));
+    const minus = Number((spec.nominal - spec.min).toFixed(4));
+    if (Math.abs(plus - minus) < 1e-6 && plus > 0) {
+      return `${fmt(spec.nominal)} \xB1 ${fmt(plus)} ${u}`.trim();
+    }
+    return `${fmt(spec.nominal)} (${fmt(spec.min)}\u2013${fmt(spec.max)}) ${u}`.trim();
+  }
+  if (spec.nominal !== void 0) return `${fmt(spec.nominal)} ${u}`.trim();
+  if (spec.min !== void 0 && spec.max !== void 0) return `${fmt(spec.min)}\u2013${fmt(spec.max)} ${u}`.trim();
+  if (spec.min !== void 0) return `\u2265 ${fmt(spec.min)} ${u}`.trim();
+  if (spec.max !== void 0) return `\u2264 ${fmt(spec.max)} ${u}`.trim();
+  return "";
+}
+function formatDimensionLabel(dim, spec, fallbackText) {
+  const valueText = spec ? formatSpecWithPrecision(spec, dim.precision) : fallbackText ?? "";
+  const namePart = dim.showName !== false && dim.displayName?.trim() ? dim.displayName.trim() : "";
+  const numPart = dim.dimNumber?.trim() ? `[${dim.dimNumber.trim()}] ` : "";
+  if (dim.status === "detached") {
+    const base = namePart || dim.name || "\u6A19\u7DDA";
+    return `${numPart}[\u5DF2\u5931\u806F] ${base}`.trim();
+  }
+  if (!valueText) {
+    const base = namePart || dim.name || "\u5F85\u88DC\u898F\u683C";
+    return `${numPart}${base} (\u5F85\u88DC\u898F\u683C)`.trim();
+  }
+  return namePart ? `${numPart}${namePart}: ${valueText}` : `${numPart}${valueText}`;
+}
+function allocateNextDimNumber(doc, artboardId, extraUsed = /* @__PURE__ */ new Set()) {
+  const ab = doc.artboards.find((a) => a.id === artboardId);
+  const usedNums = /* @__PURE__ */ new Set();
+  const usedStrings = new Set(extraUsed);
+  for (const nid of ab?.nodeIds ?? []) {
+    const n = doc.nodes[nid];
+    if (n?.type === "dimension" && n.dimNumber) {
+      usedStrings.add(n.dimNumber.trim());
+      const m = /^D(\d+)$/i.exec(n.dimNumber.trim());
+      if (m) usedNums.add(Number(m[1]));
+    }
+  }
+  for (const s of extraUsed) {
+    const m = /^D(\d+)$/i.exec(s.trim());
+    if (m) usedNums.add(Number(m[1]));
+  }
+  let idx = 1;
+  while (usedNums.has(idx) || usedStrings.has(`D${idx}`)) idx++;
+  const allocated = `D${idx}`;
+  extraUsed.add(allocated);
+  return allocated;
+}
+function buildAutoDimKey(targetNodeId, featureKind, location, secondaryTargetNodeId) {
+  return `${targetNodeId}:${secondaryTargetNodeId ?? ""}:${featureKind}:${location}`;
+}
+function resolveSpecForNodeParam(node, paramKey, featureKind) {
+  if (paramKey && node.specs?.[paramKey]) {
+    return { spec: node.specs[paramKey] };
+  }
+  if (node.type === "trench" && (featureKind === "trench_bottom_oxide" || paramKey === "bottomOxideThick")) {
+    if (node.specs?.bottomOxideThick) return { spec: node.specs.bottomOxideThick };
+    if (node.specs?.oxideThick) return { spec: node.specs.oxideThick };
+  }
+  if (node.type === "trench" && (featureKind === "trench_sidewall_oxide" || paramKey === "sidewallOxide")) {
+    if (node.specs?.sidewallOxide) return { spec: node.specs.sidewallOxide };
+    if (node.specs?.oxideThick) return { spec: node.specs.oxideThick };
+  }
+  if (node.type === "layer" && (paramKey === "thickness" || featureKind === "layer_thickness")) {
+    if (node.specs?.thickness) return { spec: node.specs.thickness };
+    if (node.physicalSpec?.trim()) return { spec: null, fallbackText: node.physicalSpec.trim() };
+  }
+  if (node.type === "implant" && (paramKey === "depth" || paramKey === "height")) {
+    if (node.specs?.depth) return { spec: node.specs.depth };
+    if (node.specs?.height) return { spec: node.specs.height };
+  }
+  return { spec: null };
+}
+function syncDimensionsForNodes(doc, changedNodeIds) {
+  const changed = new Set(changedNodeIds);
+  if (!changed.size) return [];
+  const updated = [];
+  for (const node of Object.values(doc.nodes)) {
+    if (node.type !== "dimension") continue;
+    const hitsPrimary = Boolean(node.targetNodeId && changed.has(node.targetNodeId));
+    const hitsSecondary = Boolean(node.secondaryTargetNodeId && changed.has(node.secondaryTargetNodeId));
+    if (!hitsPrimary && !hitsSecondary) continue;
+    const target = node.targetNodeId ? doc.nodes[node.targetNodeId] : void 0;
+    const secondary = node.secondaryTargetNodeId ? doc.nodes[node.secondaryTargetNodeId] : void 0;
+    if (!target || node.secondaryTargetNodeId && !secondary) continue;
+    if (node.featureKind === "trench_bottom_oxide" && target.type === "trench" && (target.bottomEtch || target.oxideThick <= 0)) {
+      node.status = "detached";
+      node.statusReason = "\u5E95\u90E8\u6C27\u5316\u819C\u5DF2\u79FB\u9664";
+      if (!node.manualLabelText) node.label = formatDimensionLabel(node, null);
+      updated.push(node.id);
+      continue;
+    }
+    if (node.featureKind === "trench_sidewall_oxide" && target.type === "trench" && target.oxideThick <= 0) {
+      node.status = "detached";
+      node.statusReason = "\u5074\u58C1\u6C27\u5316\u819C\u539A\u5EA6\u70BA 0";
+      if (!node.manualLabelText) node.label = formatDimensionLabel(node, null);
+      updated.push(node.id);
+      continue;
+    }
+    if (node.featureKind && node.featureKind !== "manual") {
+      const prevMidX = (node.x1 + node.x2) / 2;
+      const prevMidY = (node.y1 + node.y2) / 2;
+      const ep = computeFeatureEndpoints(target, node.featureKind, node.location ?? "center", secondary);
+      if (ep) {
+        node.x1 = Number(ep.x1.toFixed(2));
+        node.y1 = Number(ep.y1.toFixed(2));
+        node.x2 = Number(ep.x2.toFixed(2));
+        node.y2 = Number(ep.y2.toFixed(2));
+        const nextMidX = (node.x1 + node.x2) / 2;
+        const nextMidY = (node.y1 + node.y2) / 2;
+        if (node.manualLabelPos && node.labelX !== void 0 && node.labelY !== void 0) {
+          node.labelX = Number((node.labelX + (nextMidX - prevMidX)).toFixed(2));
+          node.labelY = Number((node.labelY + (nextMidY - prevMidY)).toFixed(2));
+        } else if (!node.manualLabelPos) {
+          node.labelX = Number(ep.defaultLabelX.toFixed(2));
+          node.labelY = Number(ep.defaultLabelY.toFixed(2));
+        }
+        updated.push(node.id);
+      }
+    }
+    if (node.autoSync !== false && node.targetParam) {
+      const resolved = resolveSpecForNodeParam(target, node.targetParam, node.featureKind);
+      if (resolved.spec || resolved.fallbackText) {
+        node.status = "ok";
+        node.statusReason = void 0;
+        if (!node.manualLabelText) {
+          node.label = formatDimensionLabel(node, resolved.spec, resolved.fallbackText);
+        }
+      }
+    }
+  }
+  return updated;
+}
+function syncDimensionsForSpecChange(doc, nodeId, paramKey, spec) {
+  const updated = [];
+  const target = doc.nodes[nodeId];
+  for (const node of Object.values(doc.nodes)) {
+    if (node.type !== "dimension" || node.targetNodeId !== nodeId) continue;
+    const matchesParam = node.targetParam === paramKey || paramKey === "oxideThick" && (node.featureKind === "trench_sidewall_oxide" || node.featureKind === "trench_bottom_oxide") && !target?.specs?.[node.targetParam ?? ""];
+    if (!matchesParam) continue;
+    if (spec === null) {
+      node.status = "missing_spec";
+      node.statusReason = "\u5DE5\u7A0B\u898F\u683C\u5DF2\u89E3\u9664";
+      if (!node.manualLabelText) {
+        node.label = formatDimensionLabel(node, null);
+      }
+      updated.push(node.id);
+    } else if (node.autoSync !== false) {
+      node.status = "ok";
+      node.statusReason = void 0;
+      if (!node.manualLabelText) {
+        if (!node.dimNumber && !node.displayName && !node.featureKind) {
+          node.label = formatSpecWithPrecision(spec, node.precision);
+        } else {
+          node.label = formatDimensionLabel(node, spec);
+        }
+      }
+      updated.push(node.id);
+    }
+  }
+  return updated;
+}
+function detachDimensionsForRemovedTargets(doc, removedIds, reason = "\u76EE\u6A19\u7D50\u69CB\u5DF2\u522A\u9664") {
+  const removed = new Set(removedIds);
+  if (!removed.size) return [];
+  const updated = [];
+  for (const node of Object.values(doc.nodes)) {
+    if (node.type !== "dimension") continue;
+    const hitPrimary = Boolean(node.targetNodeId && removed.has(node.targetNodeId));
+    const hitSecondary = Boolean(node.secondaryTargetNodeId && removed.has(node.secondaryTargetNodeId));
+    if (!hitPrimary && !hitSecondary) continue;
+    if (hitPrimary) node.targetNodeId = void 0;
+    if (hitSecondary) node.secondaryTargetNodeId = void 0;
+    node.status = "detached";
+    node.statusReason = reason;
+    if (!node.manualLabelText) {
+      node.label = formatDimensionLabel(node, null);
+    }
+    updated.push(node.id);
+  }
+  return updated;
+}
+function detachParametricDimensionsOnConvert(doc, nodeId) {
+  const updated = [];
+  for (const node of Object.values(doc.nodes)) {
+    if (node.type !== "dimension" || node.targetNodeId !== nodeId) continue;
+    if (node.featureKind && node.featureKind !== "manual") {
+      node.status = "detached";
+      node.statusReason = "\u76EE\u6A19\u5DF2\u8F49\u70BA\u81EA\u7531\u8DEF\u5F91\uFF0C\u7121\u6CD5\u81EA\u52D5\u8FFD\u8E64\u53C3\u6578\u5E7E\u4F55";
+      if (!node.manualLabelText) {
+        node.label = formatDimensionLabel(node, null);
+      }
+      updated.push(node.id);
+    }
+  }
+  return updated;
+}
+function resolveInitialLabelCollisions(dims, ab) {
+  const placed = [];
+  const pillW = (d) => Math.max(72, d.label.length * 6.5 + 16);
+  const pillH = 20;
+  for (const d of dims) {
+    if (d.manualLabelPos) {
+      const lx = d.labelX ?? (d.x1 + d.x2) / 2;
+      const ly = d.labelY ?? (d.y1 + d.y2) / 2;
+      placed.push({ x: lx - pillW(d) / 2, y: ly - pillH / 2, w: pillW(d), h: pillH });
+    }
+  }
+  for (const d of dims) {
+    if (d.manualLabelPos) continue;
+    let lx = d.labelX ?? (d.x1 + d.x2) / 2;
+    let ly = d.labelY ?? (d.y1 + d.y2) / 2;
+    const w = pillW(d);
+    const isHorizontal = Math.abs(d.x2 - d.x1) >= Math.abs(d.y2 - d.y1);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const box = { x: lx - w / 2, y: ly - pillH / 2, w, h: pillH };
+      const overlaps = placed.some(
+        (p) => box.x < p.x + p.w + 4 && box.x + box.w + 4 > p.x && box.y < p.y + p.h + 3 && box.y + box.h + 3 > p.y
+      );
+      if (!overlaps) break;
+      if (isHorizontal) {
+        ly += attempt % 2 === 0 ? -22 : 22;
+      } else {
+        ly += 22;
+      }
+    }
+    lx = Math.max(w / 2 + 6, Math.min(ab.width - w / 2 - 6, lx));
+    ly = Math.max(28, Math.min(ab.height - 14, ly));
+    d.labelX = Number(lx.toFixed(2));
+    d.labelY = Number(ly.toFixed(2));
+    placed.push({ x: lx - w / 2, y: ly - pillH / 2, w, h: pillH });
   }
 }
 
@@ -7215,13 +7751,7 @@ function validateSpecRange(spec) {
   return null;
 }
 function syncBoundDimensions(doc, nodeId, paramKey, spec) {
-  const text = formatSpecLabel(spec);
-  if (!text) return;
-  for (const node of Object.values(doc.nodes)) {
-    if (node.type === "dimension" && node.targetNodeId === nodeId && node.targetParam === paramKey && node.autoSync !== false) {
-      node.label = text;
-    }
-  }
+  syncDimensionsForSpecChange(doc, nodeId, paramKey, spec);
 }
 function applyParamToModuleNode(node, paramKey, value) {
   const rec = node;
@@ -7271,6 +7801,7 @@ function applyWave2Command(doc, cmd, provenance) {
     if (node.locked) return { ok: false, code: "LOCKED", reason: `\u7BC0\u9EDE\u300C${node.name}\u300D\u5DF2\u9396\u5B9A`, targetId: node.id };
     if (cmd.spec === null) {
       if (node.specs) delete node.specs[cmd.paramKey];
+      syncBoundDimensions(doc, node.id, cmd.paramKey, null);
       return { ok: true, affectedIds: [node.id] };
     }
     const err = validateSpecRange(cmd.spec);
@@ -7501,6 +8032,7 @@ function applyWave2Command(doc, cmd, provenance) {
       node.moduleRef.overrides = { ...node.moduleRef.overrides ?? {}, [cmd.paramKey]: cmd.value };
       applyParamToModuleNode(node, cmd.paramKey, cmd.value);
     }
+    syncDimensionsForNodes(doc, targets.map((n) => n.id));
     return { ok: true, affectedIds: targets.map((n) => n.id) };
   }
   if (cmd.type === "module.clear_override") {
@@ -7510,6 +8042,7 @@ function applyWave2Command(doc, cmd, provenance) {
       if (node.moduleRef?.overrides) delete node.moduleRef.overrides[cmd.paramKey];
       if (cmd.defaultValue !== void 0) applyParamToModuleNode(node, cmd.paramKey, cmd.defaultValue);
     }
+    syncDimensionsForNodes(doc, targets.map((n) => n.id));
     return { ok: true, affectedIds: targets.map((n) => n.id) };
   }
   if (cmd.type === "module.upgrade_instance") {
@@ -7526,7 +8059,504 @@ function applyWave2Command(doc, cmd, provenance) {
         applyParamToModuleNode(node, k, v);
       }
     }
+    syncDimensionsForNodes(doc, targets.map((n) => n.id));
     return { ok: true, affectedIds: targets.map((n) => n.id) };
+  }
+  return null;
+}
+
+// src/features/profile/annotations/autoDimension.ts
+var STRUCTURAL_TYPES = /* @__PURE__ */ new Set(["layer", "trench", "branch", "implant", "path"]);
+function getCalibratedDistance(ab, x1, y1, x2, y2) {
+  if (ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0)) return void 0;
+  if (ab.referenceImage?.distorted) return void 0;
+  const px = Math.hypot(x2 - x1, y2 - y1);
+  if (!(px > 0)) return void 0;
+  const um = px / ab.calibration.pxPerUm;
+  if (ab.calibration.unit === "nm" || um < 0.2) {
+    return { value: Number((um * 1e3).toFixed(1)), unit: "nm" };
+  }
+  return { value: Number(um.toFixed(3)), unit: "um" };
+}
+function findExistingDimension(doc, ab, autoKey, targetNodeId, featureKind, location, targetParam, secondaryTargetNodeId) {
+  for (const nid of ab.nodeIds) {
+    const n = doc.nodes[nid];
+    if (!n || n.type !== "dimension") continue;
+    if (n.autoKey && n.autoKey === autoKey) return n;
+    if (n.targetNodeId === targetNodeId && (n.secondaryTargetNodeId ?? void 0) === secondaryTargetNodeId && n.featureKind === featureKind && (n.location ?? "center") === location) {
+      return n;
+    }
+    if (!n.featureKind && !secondaryTargetNodeId && n.targetNodeId === targetNodeId && n.targetParam === targetParam) {
+      return n;
+    }
+  }
+  return void 0;
+}
+function resolveGroupMeta(doc, featureKind) {
+  const presetId = defaultGroupKeyForFeature(featureKind);
+  const existing = (doc.dimensionGroups ?? []).find((g) => g.id === presetId);
+  if (existing) return { id: existing.id, name: existing.name };
+  const preset = DEFAULT_DIMENSION_GROUP_PRESETS.find((p) => p.id === presetId) ?? DEFAULT_DIMENSION_GROUP_PRESETS[0];
+  return { id: preset.id, name: preset.name };
+}
+function pushCandidate(out, doc, ab, node, featureKind, location, targetParam, displayName, secondary, includeMissingSpec = true) {
+  const ep = computeFeatureEndpoints(node, featureKind, location, secondary);
+  if (!ep) return;
+  const autoKey = buildAutoDimKey(node.id, featureKind, location, secondary?.id);
+  const existing = findExistingDimension(doc, ab, autoKey, node.id, featureKind, location, targetParam, secondary?.id);
+  const resolved = resolveSpecForNodeParam(node, targetParam, featureKind);
+  const calVal = !resolved.spec && !resolved.fallbackText ? getCalibratedDistance(ab, ep.x1, ep.y1, ep.x2, ep.y2) : void 0;
+  const effectiveSpec = resolved.spec ?? (calVal ? { nominal: calVal.value, unit: calVal.unit } : null);
+  const hasValue = Boolean(effectiveSpec || resolved.fallbackText);
+  if (!hasValue && !includeMissingSpec && !existing) return;
+  const grp = resolveGroupMeta(doc, featureKind);
+  const tempDim = {
+    id: "preview",
+    type: "dimension",
+    name: displayName,
+    visible: true,
+    locked: false,
+    x1: ep.x1,
+    y1: ep.y1,
+    x2: ep.x2,
+    y2: ep.y2,
+    label: "",
+    displayName,
+    showName: true,
+    status: hasValue ? "ok" : "missing_spec"
+  };
+  const previewLabel = formatDimensionLabel(tempDim, effectiveSpec, resolved.fallbackText);
+  out.push({
+    autoKey,
+    targetNodeId: node.id,
+    secondaryTargetNodeId: secondary?.id,
+    targetName: secondary ? `${node.name} \u2194 ${secondary.name}` : node.name,
+    featureKind,
+    location,
+    targetParam,
+    displayName,
+    groupId: grp.id,
+    groupName: grp.name,
+    x1: Number(ep.x1.toFixed(2)),
+    y1: Number(ep.y1.toFixed(2)),
+    x2: Number(ep.x2.toFixed(2)),
+    y2: Number(ep.y2.toFixed(2)),
+    labelX: Number(ep.defaultLabelX.toFixed(2)),
+    labelY: Number(ep.defaultLabelY.toFixed(2)),
+    spec: resolved.spec,
+    fallbackText: resolved.fallbackText,
+    calibratedValue: calVal,
+    state: existing ? "existing" : "new",
+    status: hasValue ? "ok" : "missing_spec",
+    existingDimId: existing?.id,
+    reason: existing ? `\u5DF2\u6709\u6A19\u7DDA ${existing.dimNumber ? `[${existing.dimNumber}] ` : ""}${existing.name}\uFF08\u4E0D\u6703\u91CD\u8907\u5EFA\u7ACB\uFF09` : hasValue ? calVal ? "\u4F86\u81EA\u5DF2\u6821\u6B63\u7B49\u6BD4\u4F8B\u756B\u677F\u91CF\u6E2C" : "\u4F86\u81EA\u7BC0\u9EDE\u5DE5\u7A0B\u898F\u683C" : "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C\uFF08\u53EF\u50C5\u986F\u793A\u540D\u7A31\u6216\u65BC\u6B64\u88DC\u503C\uFF0C\u4E0D\u4EE5\u793A\u610F\u50CF\u7D20\u5145\u6578\uFF09",
+    previewLabel
+  });
+}
+function generateAutoDimensionCandidates(doc, opts = {}) {
+  const ab = getActiveArtboard(doc, opts.artboardId);
+  const includeMissing = opts.includeMissingSpec !== false;
+  const rawSel = (opts.selectedIds ?? []).filter((id) => ab.nodeIds.includes(id) && Boolean(doc.nodes[id]));
+  const expandedSel = rawSel.length ? expandWithGroupDescendants(doc, rawSel).filter((n) => n.visible && STRUCTURAL_TYPES.has(n.type)) : [];
+  const scope = expandedSel.length > 0 ? "selection" : "artboard";
+  const targets = scope === "selection" ? expandedSel : ab.nodeIds.map((id) => doc.nodes[id]).filter((n) => Boolean(n && n.visible && STRUCTURAL_TYPES.has(n.type)));
+  const scopeLabel = scope === "selection" ? `\u5DF2\u9078\u53D6 ${targets.length} \u500B\u7D50\u69CB\uFF08${targets.slice(0, 3).map((n) => n.name).join("\u3001")}${targets.length > 3 ? "\u2026" : ""}\uFF09` : `\u76EE\u524D\u756B\u677F\u300C${ab.name}\u300D\u5168\u90E8\u53EF\u898B\u7D50\u69CB\uFF08${targets.length} \u500B\uFF09`;
+  const candidates = [];
+  for (const node of targets) {
+    if (node.type === "layer") {
+      pushCandidate(candidates, doc, ab, node, "layer_thickness", "right", "thickness", `${node.name} \u539A\u5EA6`, void 0, includeMissing);
+    } else if (node.type === "trench") {
+      pushCandidate(candidates, doc, ab, node, "trench_depth", "right", "depth", `${node.name} \u6DF1\u5EA6`, void 0, includeMissing);
+      pushCandidate(candidates, doc, ab, node, "trench_top_width", "top", "width", `${node.name} \u4E0A\u5BEC`, void 0, includeMissing);
+      if (node.taper > 0 || node.specs?.bottomWidth) {
+        pushCandidate(candidates, doc, ab, node, "trench_bottom_width", "bottom", "bottomWidth", `${node.name} \u5E95\u5BEC`, void 0, includeMissing);
+      }
+      if (node.radius > 0 && (node.specs?.radius || includeMissing)) {
+        pushCandidate(candidates, doc, ab, node, "trench_radius", "bottom", "radius", `${node.name} \u5E95\u5713\u89D2`, void 0, includeMissing);
+      }
+      if (node.taper > 0 && (node.specs?.taperAngle || ab.scaleMode === "calibrated")) {
+        pushCandidate(candidates, doc, ab, node, "trench_taper_angle", "right", "taperAngle", `${node.name} \u5074\u58C1\u89D2`, void 0, includeMissing);
+      }
+      if (node.oxideThick > 0) {
+        pushCandidate(candidates, doc, ab, node, "trench_sidewall_oxide", "left_sidewall", node.specs?.sidewallOxide ? "sidewallOxide" : "oxideThick", `${node.name} \u5074\u58C1\u6C27\u5316\u539A`, void 0, includeMissing);
+        if (!node.bottomEtch) {
+          pushCandidate(candidates, doc, ab, node, "trench_bottom_oxide", "bottom", node.specs?.bottomOxideThick ? "bottomOxideThick" : "oxideThick", `${node.name} \u5E95\u90E8\u6C27\u5316\u539A`, void 0, includeMissing);
+        }
+      }
+      if (node.stepped) {
+        const b = getNodeBounds(node);
+        const grp = resolveGroupMeta(doc, "trench_top_width");
+        candidates.push({
+          autoKey: buildAutoDimKey(node.id, "manual", "custom"),
+          targetNodeId: node.id,
+          targetName: node.name,
+          featureKind: "manual",
+          location: "custom",
+          targetParam: "steppedWidth",
+          displayName: `${node.name} \u968E\u68AF\u6BB5\u5BEC\u5EA6`,
+          groupId: grp.id,
+          groupName: grp.name,
+          x1: b.x,
+          y1: b.y + b.h * node.stepped.depthRatio,
+          x2: b.x + b.w,
+          y2: b.y + b.h * node.stepped.depthRatio,
+          labelX: b.x + b.w / 2,
+          y2Label: 0,
+          labelY: b.y + b.h * node.stepped.depthRatio - 14,
+          spec: node.specs?.steppedWidth ?? null,
+          state: "ambiguous",
+          status: "needs_anchor",
+          reason: "\u968E\u68AF\u6E9D\u69FD\u542B\u591A\u6BB5\u5BEC\u5EA6\uFF0C\u5EFA\u8B70\u624B\u52D5\u6307\u5B9A\u91CF\u6E2C\u7AEF\u9EDE\u6216\u9078\u64C7\u5C0D\u61C9\u6BB5",
+          previewLabel: `${node.name} \u968E\u68AF\u5BEC\u5EA6 (\u5F85\u6307\u5B9A\u7AEF\u9EDE)`
+        });
+      }
+    } else if (node.type === "implant") {
+      pushCandidate(candidates, doc, ab, node, "implant_depth", "right", node.specs?.depth ? "depth" : "height", `${node.name} \u6DF1\u5EA6`, void 0, includeMissing);
+      pushCandidate(candidates, doc, ab, node, "implant_width", "bottom", "width", `${node.name} \u5BEC\u5EA6`, void 0, includeMissing);
+    } else if (node.type === "branch") {
+      pushCandidate(candidates, doc, ab, node, "branch_length", "center", "length", `${node.name} \u9577\u5EA6`, void 0, includeMissing);
+      pushCandidate(candidates, doc, ab, node, "branch_angle", "center", "angleDeg", `${node.name} \u89D2\u5EA6`, void 0, includeMissing);
+    } else if (node.type === "path") {
+      const b = getNodeBounds(node);
+      const grp = resolveGroupMeta(doc, "manual");
+      candidates.push({
+        autoKey: buildAutoDimKey(node.id, "manual", "custom"),
+        targetNodeId: node.id,
+        targetName: node.name,
+        featureKind: "manual",
+        location: "custom",
+        targetParam: "custom",
+        displayName: `${node.name} \u81EA\u8A02\u91CF\u6E2C`,
+        groupId: grp.id,
+        groupName: grp.name,
+        x1: b.x,
+        y1: b.y - 12,
+        x2: b.x + b.w,
+        y2: b.y - 12,
+        labelX: b.x + b.w / 2,
+        labelY: b.y - 26,
+        spec: null,
+        state: "ambiguous",
+        status: "needs_anchor",
+        reason: "\u81EA\u7531\u8DEF\u5F91\u7121\u6CD5\u552F\u4E00\u5224\u65B7\u91CF\u6E2C\u7279\u5FB5\uFF0C\u8ACB\u63A1\u7528\u5F8C\u624B\u52D5\u62D6\u66F3\u7AEF\u9EDE\u4E26\u8F38\u5165\u5DE5\u7A0B\u898F\u683C",
+        previewLabel: `${node.name} (\u624B\u52D5\u7AEF\u9EDE)`
+      });
+    }
+  }
+  const trenches = targets.filter((n) => n.type === "trench").sort((a, b) => a.x - b.x);
+  for (let i = 0; i < trenches.length - 1; i++) {
+    const a = trenches[i];
+    const b = trenches[i + 1];
+    if (b.x > a.x + a.w + 4) {
+      pushCandidate(candidates, doc, ab, a, "pitch", "between", "pitch", "Cell Pitch", b, includeMissing);
+      pushCandidate(candidates, doc, ab, a, "spacing", "between", "spacing", "Trench \u9593\u8DDD", b, includeMissing);
+    }
+  }
+  return {
+    artboardId: ab.id,
+    artboardName: ab.name,
+    scope,
+    scopeLabel,
+    candidates,
+    newCount: candidates.filter((c) => c.state === "new").length,
+    existingCount: candidates.filter((c) => c.state === "existing").length,
+    ambiguousCount: candidates.filter((c) => c.state === "ambiguous").length
+  };
+}
+function buildAutoDimensionCommands(doc, selectedCandidates, opts = {}) {
+  const ab = getActiveArtboard(doc, opts.artboardId);
+  const cmds = [];
+  const existingGroupIds = new Set((doc.dimensionGroups ?? []).map((g) => g.id));
+  const createdGroupIds = /* @__PURE__ */ new Set();
+  const usedNumbers = /* @__PURE__ */ new Set();
+  const existingDims = ab.nodeIds.map((id) => doc.nodes[id]).filter((n) => Boolean(n && n.type === "dimension"));
+  const newDims = [];
+  for (const c of selectedCandidates) {
+    if (c.state === "existing") continue;
+    const groupId = opts.overrideGroupId ?? c.groupId;
+    if (groupId && !existingGroupIds.has(groupId) && !createdGroupIds.has(groupId)) {
+      const preset = DEFAULT_DIMENSION_GROUP_PRESETS.find((p) => p.id === groupId);
+      cmds.push({
+        type: "dim_group.create",
+        id: groupId,
+        name: preset?.name ?? c.groupName,
+        color: preset?.color ?? "#2563eb",
+        visible: true
+      });
+      createdGroupIds.add(groupId);
+    }
+    const overrideSpec = opts.overrideSpecs?.[c.autoKey];
+    if (overrideSpec && c.targetParam && c.targetParam !== "custom") {
+      cmds.push({
+        type: "spec.set",
+        nodeId: c.targetNodeId,
+        paramKey: c.targetParam,
+        spec: overrideSpec
+      });
+    }
+    const effectiveSpec = overrideSpec ?? c.spec ?? (c.calibratedValue ? { nominal: c.calibratedValue.value, unit: c.calibratedValue.unit } : null);
+    const dimNumber = allocateNextDimNumber(doc, ab.id, usedNumbers);
+    const status = c.state === "ambiguous" && !overrideSpec ? "needs_anchor" : effectiveSpec || c.fallbackText ? "ok" : "missing_spec";
+    const dimNode = {
+      id: nextUid("dm"),
+      type: "dimension",
+      name: `${dimNumber} ${c.displayName}`,
+      visible: true,
+      locked: false,
+      x1: c.x1,
+      y1: c.y1,
+      x2: c.x2,
+      y2: c.y2,
+      label: "",
+      targetNodeId: c.targetNodeId,
+      secondaryTargetNodeId: c.secondaryTargetNodeId,
+      targetParam: c.targetParam,
+      featureKind: c.featureKind,
+      location: c.location,
+      autoSync: true,
+      dimNumber,
+      manualNumber: false,
+      dimGroupId: groupId ?? null,
+      labelX: c.labelX,
+      labelY: c.labelY,
+      manualLabelPos: false,
+      manualLabelText: false,
+      displayName: c.displayName,
+      showName: true,
+      status,
+      statusReason: status === "missing_spec" ? "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C" : status === "needs_anchor" ? "\u8ACB\u78BA\u8A8D\u91CF\u6E2C\u7AEF\u9EDE" : void 0,
+      autoKey: c.autoKey,
+      roleTag: c.groupName
+    };
+    dimNode.label = formatDimensionLabel(dimNode, effectiveSpec, c.fallbackText);
+    newDims.push(dimNode);
+  }
+  const combined = [
+    ...existingDims.map((d) => ({ ...d, manualLabelPos: true })),
+    ...newDims
+  ];
+  resolveInitialLabelCollisions(combined, ab);
+  for (const dimNode of newDims) {
+    cmds.push({ type: "node.add", node: dimNode, artboardId: ab.id });
+  }
+  return cmds;
+}
+
+// src/features/profile/commands/dimensionHandlers.ts
+function ensureDimensionGroup(doc, id, name, color = "#2563eb", visible = true) {
+  if (!doc.dimensionGroups) doc.dimensionGroups = [];
+  const existing = doc.dimensionGroups.find((g) => g.id === id);
+  if (existing) return existing;
+  const grp = {
+    id,
+    name: name.trim() || id,
+    visible,
+    color,
+    order: doc.dimensionGroups.length
+  };
+  doc.dimensionGroups.push(grp);
+  return grp;
+}
+function refreshDimensionNodeLabel(doc, dim) {
+  if (dim.manualLabelText) return;
+  if (dim.status === "detached") {
+    dim.label = formatDimensionLabel(dim, null);
+    return;
+  }
+  if (dim.autoSync === false || !dim.targetNodeId || !dim.targetParam) return;
+  const target = doc.nodes[dim.targetNodeId];
+  if (!target) {
+    dim.status = "detached";
+    dim.statusReason = "\u627E\u4E0D\u5230\u7D81\u5B9A\u76EE\u6A19";
+    dim.label = formatDimensionLabel(dim, null);
+    return;
+  }
+  const resolved = resolveSpecForNodeParam(target, dim.targetParam, dim.featureKind);
+  if (resolved.spec || resolved.fallbackText) {
+    dim.status = "ok";
+    dim.statusReason = void 0;
+    dim.label = formatDimensionLabel(dim, resolved.spec, resolved.fallbackText);
+  } else {
+    dim.status = "missing_spec";
+    dim.label = formatDimensionLabel(dim, null);
+  }
+}
+function assignUniqueNumbersToClonedDimensions(doc, artboardId, clonedIds) {
+  const ab = getActiveArtboard(doc, artboardId);
+  const cloneSet = new Set(clonedIds);
+  const existingNums = /* @__PURE__ */ new Set();
+  for (const nid of ab.nodeIds) {
+    if (cloneSet.has(nid)) continue;
+    const n = doc.nodes[nid];
+    if (n?.type === "dimension" && n.dimNumber) existingNums.add(n.dimNumber.trim());
+  }
+  for (const cid of clonedIds) {
+    const n = doc.nodes[cid];
+    if (!n || n.type !== "dimension" || !n.dimNumber) continue;
+    if (existingNums.has(n.dimNumber.trim())) {
+      const nextNum = allocateNextDimNumber(doc, ab.id, existingNums);
+      n.dimNumber = nextNum;
+      n.manualNumber = false;
+      if (!n.manualLabelText) refreshDimensionNodeLabel(doc, n);
+    } else {
+      existingNums.add(n.dimNumber.trim());
+    }
+  }
+}
+function applyDimensionCommand(doc, cmd, provenance) {
+  if (cmd.type === "dim_group.create") {
+    if (!doc.dimensionGroups) doc.dimensionGroups = [];
+    const id = cmd.id?.trim() || nextUid("dg");
+    if (doc.dimensionGroups.some((g) => g.id === id)) {
+      return { ok: false, code: "DUPLICATE_ID", reason: `\u6A19\u7DDA\u7FA4\u7D44 ${id} \u5DF2\u5B58\u5728`, targetId: id };
+    }
+    const name = cmd.name.trim();
+    if (!name) return { ok: false, code: "INVALID_COMMAND", reason: "\u6A19\u7DDA\u7FA4\u7D44\u540D\u7A31\u4E0D\u53EF\u70BA\u7A7A\u767D" };
+    const presetColor = DEFAULT_DIMENSION_GROUP_PRESETS[doc.dimensionGroups.length % DEFAULT_DIMENSION_GROUP_PRESETS.length]?.color ?? "#2563eb";
+    doc.dimensionGroups.push({
+      id,
+      name,
+      visible: cmd.visible !== false,
+      color: cmd.color || presetColor,
+      order: doc.dimensionGroups.length
+    });
+    return { ok: true, createdIds: [id] };
+  }
+  if (cmd.type === "dim_group.update") {
+    const grp = (doc.dimensionGroups ?? []).find((g) => g.id === cmd.id);
+    if (!grp) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u6A19\u7DDA\u7FA4\u7D44 ${cmd.id}`, targetId: cmd.id };
+    if (cmd.name !== void 0 && cmd.name.trim()) grp.name = cmd.name.trim();
+    if (cmd.color !== void 0) grp.color = cmd.color;
+    if (cmd.visible !== void 0) grp.visible = cmd.visible;
+    return { ok: true, affectedIds: [grp.id] };
+  }
+  if (cmd.type === "dim_group.delete") {
+    const groups = doc.dimensionGroups ?? [];
+    const idx = groups.findIndex((g) => g.id === cmd.id);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u6A19\u7DDA\u7FA4\u7D44 ${cmd.id}`, targetId: cmd.id };
+    const reassign = cmd.reassignToGroupId ?? null;
+    if (reassign && !groups.some((g) => g.id === reassign)) {
+      return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u76EE\u6A19\u7FA4\u7D44 ${reassign}`, targetId: reassign };
+    }
+    groups.splice(idx, 1);
+    const affected = [cmd.id];
+    for (const node of Object.values(doc.nodes)) {
+      if (node.type === "dimension" && node.dimGroupId === cmd.id) {
+        node.dimGroupId = reassign;
+        affected.push(node.id);
+      }
+    }
+    return { ok: true, affectedIds: affected };
+  }
+  if (cmd.type === "dim_group.set_visibility") {
+    const groups = doc.dimensionGroups ?? [];
+    const affected = [];
+    for (const [gid, vis] of Object.entries(cmd.visibility)) {
+      const grp = groups.find((g) => g.id === gid);
+      if (!grp) continue;
+      grp.visible = Boolean(vis);
+      affected.push(gid);
+    }
+    return { ok: true, affectedIds: affected };
+  }
+  if (cmd.type === "dim.assign_group") {
+    if (cmd.dimGroupId && !(doc.dimensionGroups ?? []).some((g) => g.id === cmd.dimGroupId)) {
+      return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u6A19\u7DDA\u7FA4\u7D44 ${cmd.dimGroupId}`, targetId: cmd.dimGroupId };
+    }
+    const affected = [];
+    for (const id of cmd.ids) {
+      const n = doc.nodes[id];
+      if (!n || n.type !== "dimension") continue;
+      if (n.locked) return { ok: false, code: "LOCKED", reason: `\u6A19\u7DDA\u300C${n.name}\u300D\u5DF2\u9396\u5B9A`, targetId: n.id };
+      n.dimGroupId = cmd.dimGroupId;
+      affected.push(n.id);
+    }
+    return { ok: true, affectedIds: affected };
+  }
+  if (cmd.type === "dim.auto_generate") {
+    const ab = getActiveArtboard(doc, cmd.artboardId);
+    const preview = generateAutoDimensionCandidates(doc, {
+      artboardId: ab.id,
+      selectedIds: cmd.targetIds,
+      includeMissingSpec: cmd.includeMissingSpec !== false
+    });
+    const keyFilter = cmd.candidateKeys ? new Set(cmd.candidateKeys) : null;
+    const chosen = preview.candidates.filter(
+      (c) => c.state !== "existing" && (!keyFilter || keyFilter.has(c.autoKey))
+    );
+    if (!chosen.length) {
+      return { ok: true, createdIds: [], warnings: ["\u6C92\u6709\u9700\u8981\u65B0\u589E\u7684\u6A19\u7DDA\u5019\u9078\uFF08\u65E2\u6709\u6A19\u7DDA\u5DF2\u53BB\u91CD\u4FDD\u7559\uFF09"] };
+    }
+    const subCmds = buildAutoDimensionCommands(doc, chosen, {
+      artboardId: ab.id,
+      overrideSpecs: cmd.overrideSpecs,
+      overrideGroupId: cmd.defaultGroupId
+    });
+    const createdIds = [];
+    const affectedIds = [];
+    for (const sub of subCmds) {
+      if (sub.type === "dim_group.create") {
+        ensureDimensionGroup(doc, sub.id || nextUid("dg"), sub.name, sub.color, sub.visible);
+      } else if (sub.type === "spec.set" && sub.spec) {
+        const target = doc.nodes[sub.nodeId];
+        if (!target || target.locked) continue;
+        const err = validateSpecRange(sub.spec);
+        if (err) return { ok: false, code: "SPEC_RANGE_INVALID", reason: err, targetId: sub.nodeId };
+        target.specs = {
+          ...target.specs ?? {},
+          [sub.paramKey]: { ...deepClone(sub.spec), provenance: { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } }
+        };
+        affectedIds.push(target.id);
+      } else if (sub.type === "node.add") {
+        const node = deepClone(sub.node);
+        node.provenance = { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+        doc.nodes[node.id] = node;
+        ab.nodeIds.push(node.id);
+        createdIds.push(node.id);
+      }
+    }
+    return { ok: true, createdIds, affectedIds };
+  }
+  if (cmd.type === "spec.add_measurement") {
+    const node = doc.nodes[cmd.nodeId];
+    if (!node) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7BC0\u9EDE ${cmd.nodeId}`, targetId: cmd.nodeId };
+    if (node.locked) return { ok: false, code: "LOCKED", reason: `\u7BC0\u9EDE\u300C${node.name}\u300D\u5DF2\u9396\u5B9A`, targetId: node.id };
+    const spec = node.specs?.[cmd.paramKey];
+    if (!spec) {
+      return { ok: false, code: "NOT_FOUND", reason: `\u7BC0\u9EDE\u300C${node.name}\u300D\u5C1A\u672A\u8A2D\u5B9A ${cmd.paramKey} \u8A2D\u8A08\u898F\u683C\uFF0C\u7121\u6CD5\u639B\u8F09\u5BE6\u6E2C\u5C0D\u7167`, targetId: node.id };
+    }
+    const m = cmd.measurement;
+    if (!Number.isFinite(m.value) || m.value <= 0) {
+      return { ok: false, code: "SPEC_RANGE_INVALID", reason: "\u5916\u90E8\u5BE6\u6E2C\u6578\u503C\u5FC5\u9808\u70BA\u6709\u9650\u6B63\u6578", targetId: node.id };
+    }
+    const id = m.id?.trim() || nextUid("meas");
+    const entry = {
+      ...deepClone(m),
+      id,
+      calibrated: m.calibrated !== false,
+      source: m.source.trim() || "\u5916\u90E8\u5BE6\u6E2C",
+      location: m.location?.trim() || void 0,
+      recordedAt: m.recordedAt ?? (/* @__PURE__ */ new Date()).toISOString()
+    };
+    spec.measurements = [...spec.measurements ?? [], entry];
+    return { ok: true, createdIds: [id], affectedIds: [node.id] };
+  }
+  if (cmd.type === "spec.remove_measurement") {
+    const node = doc.nodes[cmd.nodeId];
+    if (!node) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7BC0\u9EDE ${cmd.nodeId}`, targetId: cmd.nodeId };
+    if (node.locked) return { ok: false, code: "LOCKED", reason: `\u7BC0\u9EDE\u300C${node.name}\u300D\u5DF2\u9396\u5B9A`, targetId: node.id };
+    const spec = node.specs?.[cmd.paramKey];
+    if (!spec) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u898F\u683C ${cmd.paramKey}`, targetId: node.id };
+    if (cmd.measurementId === `legacy_${node.id}_${cmd.paramKey}`) {
+      delete spec.measurement;
+      return { ok: true, affectedIds: [node.id] };
+    }
+    const before = spec.measurements?.length ?? 0;
+    spec.measurements = (spec.measurements ?? []).filter((m) => m.id !== cmd.measurementId);
+    if (spec.measurements.length === before) {
+      return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u5BE6\u6E2C\u7D00\u9304 ${cmd.measurementId}`, targetId: cmd.measurementId };
+    }
+    return { ok: true, affectedIds: [node.id] };
   }
   return null;
 }
@@ -7641,6 +8671,14 @@ function applySingleCommand(doc, cmd, provenance) {
     const check = validateNodeGeometry(next);
     if (!check.ok) return check;
     doc.nodes[cmd.id] = next;
+    if (next.type === "dimension") {
+      const dp = cmd.patch;
+      if (dp.label !== void 0 && dp.manualLabelText === void 0) next.manualLabelText = true;
+      if (dp.dimNumber !== void 0 && dp.manualNumber === void 0) next.manualNumber = true;
+      refreshDimensionNodeLabel(doc, next);
+    } else {
+      syncDimensionsForNodes(doc, [cmd.id]);
+    }
     return { ok: true, affectedIds: [cmd.id] };
   }
   if (cmd.type === "node.delete") {
@@ -7666,6 +8704,7 @@ function applySingleCommand(doc, cmd, provenance) {
     if (deleted.length) {
       const delSet = new Set(deleted);
       doc.bindings = doc.bindings.filter((b) => !delSet.has(b.sourceId) && !delSet.has(b.targetId));
+      detachDimensionsForRemovedTargets(doc, deleted, "\u76EE\u6A19\u7D50\u69CB\u5DF2\u522A\u9664");
     }
     return { ok: true, affectedIds: deleted };
   }
@@ -7685,6 +8724,7 @@ function applySingleCommand(doc, cmd, provenance) {
       created.push(copy.id);
     }
     doc.bindings.push(...cloned.bindings);
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created);
     return { ok: true, createdIds: created };
   }
   if (cmd.type === "node.array_horizontal") {
@@ -7704,6 +8744,7 @@ function applySingleCommand(doc, cmd, provenance) {
       }
       doc.bindings.push(...cloned.bindings);
     }
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created);
     return { ok: true, createdIds: created };
   }
   if (cmd.type === "node.mirror_horizontal") {
@@ -7721,6 +8762,7 @@ function applySingleCommand(doc, cmd, provenance) {
       created.push(copy.id);
     }
     doc.bindings.push(...cloned.bindings);
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created);
     return { ok: true, createdIds: created };
   }
   if (cmd.type === "node.group") {
@@ -7797,13 +8839,18 @@ function applySingleCommand(doc, cmd, provenance) {
     return { ok: true, affectedIds: [cmd.id] };
   }
   if (cmd.type === "node.z_order") return applyZOrder(getActiveArtboard(doc, cmd.artboardId), cmd.ids, cmd.direction);
-  if (cmd.type === "node.boolean") return applyBooleanOp(doc, cmd.ids, cmd.op, provenance);
+  if (cmd.type === "node.boolean") {
+    const res = applyBooleanOp(doc, cmd.ids, cmd.op, provenance);
+    if (res.ok && res.affectedIds?.length) detachDimensionsForRemovedTargets(doc, res.affectedIds, "\u76EE\u6A19\u5DF2\u57F7\u884C\u5E03\u6797\u904B\u7B97\u66FF\u63DB");
+    return res;
+  }
   if (cmd.type === "node.convert_to_path") {
     const cur = doc.nodes[cmd.id];
     if (!cur) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u7BC0\u9EDE" };
     const converted = convertNodeToPath(cur);
     if (!converted) return { ok: false, code: "INVALID_COMMAND", reason: "\u6B64\u985E\u578B\u7BC0\u9EDE\u7121\u6CD5\u8F49\u70BA\u81EA\u7531\u8DEF\u5F91" };
     doc.nodes[cmd.id] = converted;
+    detachParametricDimensionsOnConvert(doc, cmd.id);
     return { ok: true, affectedIds: [cmd.id] };
   }
   if (cmd.type === "trench.remove_film_region") {
@@ -7813,9 +8860,14 @@ function applySingleCommand(doc, cmd, provenance) {
     const check = validateNodeGeometry(next);
     if (!check.ok) return check;
     doc.nodes[cmd.id] = next;
+    syncDimensionsForNodes(doc, [cmd.id]);
     return { ok: true, affectedIds: [cmd.id] };
   }
-  if (cmd.type === "node.align") return applyAlignment(doc, cmd.ids, cmd.mode);
+  if (cmd.type === "node.align") {
+    const res = applyAlignment(doc, cmd.ids, cmd.mode);
+    if (res.ok && res.affectedIds?.length) syncDimensionsForNodes(doc, res.affectedIds);
+    return res;
+  }
   if (cmd.type === "component.save") {
     const valid = expandWithGroupDescendants(doc, cmd.ids);
     if (!valid.length) return { ok: false, code: "INVALID_COMMAND", reason: "\u8ACB\u5148\u9078\u53D6\u81F3\u5C11\u4E00\u500B\u7269\u4EF6\u518D\u5B58\u70BA\u500B\u4EBA\u5143\u4EF6" };
@@ -7860,6 +8912,7 @@ function applySingleCommand(doc, cmd, provenance) {
       created.push(copy.id);
     }
     doc.bindings.push(...cloned.bindings);
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created);
     return { ok: true, createdIds: created };
   }
   if (cmd.type === "component.delete") {
@@ -7870,6 +8923,8 @@ function applySingleCommand(doc, cmd, provenance) {
   }
   const wave2Res = applyWave2Command(doc, cmd, provenance);
   if (wave2Res) return wave2Res;
+  const dimRes = applyDimensionCommand(doc, cmd, provenance);
+  if (dimRes) return dimRes;
   return { ok: false, code: "INVALID_COMMAND", reason: "\u672A\u652F\u63F4\u7684\u547D\u4EE4\u985E\u578B" };
 }
 var ProfileCommandBus = class {
@@ -8386,6 +9441,92 @@ var COMMAND_SCHEMAS = [
       versionNum: { type: "number", description: "\u56FA\u5B9A\u7248\u672C\u865F" },
       mode: { type: "string", description: "pinned | clone" },
       nodes: { type: "array", description: "\u6A21\u7D44\u7BC0\u9EDE\u5B9A\u7FA9" }
+    }
+  },
+  {
+    type: "dim.auto_generate",
+    description: "\u4F9D\u78BA\u5B9A\u6027\u5E7E\u4F55\u7279\u5FB5\u8207\u5DF2\u77E5\u5DE5\u7A0B\u898F\u683C\u81EA\u52D5\u7522\u751F\u6A19\u7DDA\u5019\u9078\uFF08\u4E0D\u4EE5\u793A\u610F\u50CF\u7D20\u5145\u6578\u3001\u81EA\u52D5\u53BB\u91CD\u3001\u652F\u63F4\u9078\u53D6\u6216\u5168\u756B\u677F\uFF09",
+    aiAllowed: true,
+    required: [],
+    properties: {
+      artboardId: { type: "string", description: "\u76EE\u6A19\u756B\u677F ID\uFF08\u9078\u586B\uFF0C\u7701\u7565\u70BA\u76EE\u524D\u756B\u677F\uFF09" },
+      targetIds: { type: "array", description: "\u9650\u5B9A\u7D50\u69CB\u7BC0\u9EDE ID \u9663\u5217\uFF08\u7701\u7565\u5247\u70BA\u76EE\u524D\u756B\u677F\u5168\u90E8\u53EF\u898B\u7D50\u69CB\uFF09" },
+      candidateKeys: { type: "array", description: "\u50C5\u63A1\u7528\u6307\u5B9A\u7684 autoKey \u5019\u9078\u6E05\u55AE\uFF08\u9078\u586B\uFF09" },
+      includeMissingSpec: { type: "boolean", description: "\u662F\u5426\u5305\u542B\u5C1A\u7121\u898F\u683C\u503C\u7684\u540D\u7A31\u6A19\u7DDA\u5019\u9078" }
+    }
+  },
+  {
+    type: "dim_group.create",
+    description: "\u5EFA\u7ACB\u6A19\u7DDA\u5206\u5C64\u7FA4\u7D44\uFF08\u7368\u7ACB\u65BC\u5716\u5F62\u5716\u5C64\u8207\u88FD\u7A0B\u7AD9\u5E8F\uFF09",
+    aiAllowed: true,
+    required: ["name"],
+    properties: {
+      id: { type: "string", description: "\u81EA\u8A02\u7FA4\u7D44 ID\uFF08\u9078\u586B\uFF09" },
+      name: { type: "string", description: "\u7FA4\u7D44\u540D\u7A31\uFF08\u5982 Trench Geometry / Oxide Thickness\uFF09" },
+      color: { type: "string", description: "\u6A19\u7DDA\u7FA4\u7D44\u8B58\u5225\u8272\uFF08\u9078\u586B\uFF09" },
+      visible: { type: "boolean", description: "\u521D\u59CB\u53EF\u898B\u6027\uFF08\u9810\u8A2D true\uFF09" }
+    }
+  },
+  {
+    type: "dim_group.update",
+    description: "\u4FEE\u6539\u6A19\u7DDA\u5206\u5C64\u7FA4\u7D44\u540D\u7A31\u3001\u984F\u8272\u6216\u53EF\u898B\u6027",
+    aiAllowed: false,
+    required: ["id"],
+    properties: {
+      id: { type: "string", description: "\u6A19\u7DDA\u7FA4\u7D44 ID" },
+      name: { type: "string", description: "\u65B0\u540D\u7A31" },
+      visible: { type: "boolean", description: "\u662F\u5426\u986F\u793A" }
+    }
+  },
+  {
+    type: "dim_group.delete",
+    description: "\u522A\u9664\u6A19\u7DDA\u5206\u5C64\u7FA4\u7D44\uFF08\u4E0D\u522A\u9664\u6A19\u7DDA\u672C\u9AD4\uFF0C\u53EF\u91CD\u65B0\u6307\u6D3E\u7FA4\u7D44\uFF09",
+    aiAllowed: false,
+    required: ["id"],
+    properties: {
+      id: { type: "string", description: "\u6A19\u7DDA\u7FA4\u7D44 ID" },
+      reassignToGroupId: { type: "string", description: "\u6210\u54E1\u6539\u6D3E\u81F3\u76EE\u6A19\u7FA4\u7D44 ID\uFF08\u9078\u586B\uFF09" }
+    }
+  },
+  {
+    type: "dim_group.set_visibility",
+    description: "\u6279\u6B21\u8A2D\u5B9A\u591A\u500B\u6A19\u7DDA\u7FA4\u7D44\u7684\u53EF\u898B\u6027\uFF08\u652F\u63F4\u7368\u986F\u8207\u6062\u5FA9\u539F\u7D44\u5408\uFF0C\u4E00\u6B21 Undo\uFF09",
+    aiAllowed: false,
+    required: ["visibility"],
+    properties: {
+      visibility: { type: "object", description: "Record<groupId, boolean>" }
+    }
+  },
+  {
+    type: "dim.assign_group",
+    description: "\u5C07\u591A\u7B46\u5C3A\u5BF8\u6A19\u7DDA\u79FB\u52D5\u81F3\u6307\u5B9A\u6A19\u7DDA\u7FA4\u7D44",
+    aiAllowed: false,
+    required: ["ids", "dimGroupId"],
+    properties: {
+      ids: { type: "array", description: "DimensionNode ID \u9663\u5217" },
+      dimGroupId: { type: "string", description: "\u76EE\u6A19\u7FA4\u7D44 ID \u6216 null\uFF08\u672A\u5206\u7D44\uFF09" }
+    }
+  },
+  {
+    type: "spec.add_measurement",
+    description: "\u65B0\u589E\u88AB\u52D5\u5916\u90E8\u5BE6\u6E2C\u7D00\u9304\u81F3\u6307\u5B9A\u5DE5\u7A0B\u898F\u683C\uFF08\u6C38\u4E0D\u8986\u5BEB\u8A2D\u8A08\u898F\u683C\u503C\uFF09",
+    aiAllowed: false,
+    required: ["nodeId", "paramKey", "measurement"],
+    properties: {
+      nodeId: { type: "string", description: "\u7BC0\u9EDE ID" },
+      paramKey: { type: "string", description: "\u898F\u683C\u53C3\u6578\u9375" },
+      measurement: { type: "object", description: "{ value, unit, source, location?, calibrated? }" }
+    }
+  },
+  {
+    type: "spec.remove_measurement",
+    description: "\u79FB\u9664\u6307\u5B9A\u7684\u5916\u90E8\u5BE6\u6E2C\u5C0D\u7167\u7D00\u9304",
+    aiAllowed: false,
+    required: ["nodeId", "paramKey", "measurementId"],
+    properties: {
+      nodeId: { type: "string", description: "\u7BC0\u9EDE ID" },
+      paramKey: { type: "string", description: "\u898F\u683C\u53C3\u6578\u9375" },
+      measurementId: { type: "string", description: "\u5BE6\u6E2C\u7D00\u9304 ID" }
     }
   }
 ];

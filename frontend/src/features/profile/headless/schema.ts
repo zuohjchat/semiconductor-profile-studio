@@ -271,4 +271,90 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
       nodes: { type: 'array', description: '模組節點定義' },
     },
   },
+  {
+    type: 'dim.auto_generate',
+    description: '依確定性幾何特徵與已知工程規格自動產生標線候選（不以示意像素充數、自動去重、支援選取或全畫板）',
+    aiAllowed: true,
+    required: [],
+    properties: {
+      artboardId: { type: 'string', description: '目標畫板 ID（選填，省略為目前畫板）' },
+      targetIds: { type: 'array', description: '限定結構節點 ID 陣列（省略則為目前畫板全部可見結構）' },
+      candidateKeys: { type: 'array', description: '僅採用指定的 autoKey 候選清單（選填）' },
+      includeMissingSpec: { type: 'boolean', description: '是否包含尚無規格值的名稱標線候選' },
+    },
+  },
+  {
+    type: 'dim_group.create',
+    description: '建立標線分層群組（獨立於圖形圖層與製程站序）',
+    aiAllowed: true,
+    required: ['name'],
+    properties: {
+      id: { type: 'string', description: '自訂群組 ID（選填）' },
+      name: { type: 'string', description: '群組名稱（如 Trench Geometry / Oxide Thickness）' },
+      color: { type: 'string', description: '標線群組識別色（選填）' },
+      visible: { type: 'boolean', description: '初始可見性（預設 true）' },
+    },
+  },
+  {
+    type: 'dim_group.update',
+    description: '修改標線分層群組名稱、顏色或可見性',
+    aiAllowed: false,
+    required: ['id'],
+    properties: {
+      id: { type: 'string', description: '標線群組 ID' },
+      name: { type: 'string', description: '新名稱' },
+      visible: { type: 'boolean', description: '是否顯示' },
+    },
+  },
+  {
+    type: 'dim_group.delete',
+    description: '刪除標線分層群組（不刪除標線本體，可重新指派群組）',
+    aiAllowed: false,
+    required: ['id'],
+    properties: {
+      id: { type: 'string', description: '標線群組 ID' },
+      reassignToGroupId: { type: 'string', description: '成員改派至目標群組 ID（選填）' },
+    },
+  },
+  {
+    type: 'dim_group.set_visibility',
+    description: '批次設定多個標線群組的可見性（支援獨顯與恢復原組合，一次 Undo）',
+    aiAllowed: false,
+    required: ['visibility'],
+    properties: {
+      visibility: { type: 'object', description: 'Record<groupId, boolean>' },
+    },
+  },
+  {
+    type: 'dim.assign_group',
+    description: '將多筆尺寸標線移動至指定標線群組',
+    aiAllowed: false,
+    required: ['ids', 'dimGroupId'],
+    properties: {
+      ids: { type: 'array', description: 'DimensionNode ID 陣列' },
+      dimGroupId: { type: 'string', description: '目標群組 ID 或 null（未分組）' },
+    },
+  },
+  {
+    type: 'spec.add_measurement',
+    description: '新增被動外部實測紀錄至指定工程規格（永不覆寫設計規格值）',
+    aiAllowed: false,
+    required: ['nodeId', 'paramKey', 'measurement'],
+    properties: {
+      nodeId: { type: 'string', description: '節點 ID' },
+      paramKey: { type: 'string', description: '規格參數鍵' },
+      measurement: { type: 'object', description: '{ value, unit, source, location?, calibrated? }' },
+    },
+  },
+  {
+    type: 'spec.remove_measurement',
+    description: '移除指定的外部實測對照紀錄',
+    aiAllowed: false,
+    required: ['nodeId', 'paramKey', 'measurementId'],
+    properties: {
+      nodeId: { type: 'string', description: '節點 ID' },
+      paramKey: { type: 'string', description: '規格參數鍵' },
+      measurementId: { type: 'string', description: '實測紀錄 ID' },
+    },
+  },
 ]

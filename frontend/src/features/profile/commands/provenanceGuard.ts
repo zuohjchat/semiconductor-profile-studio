@@ -88,8 +88,11 @@ export function checkAiCommandGuard(
   if (cmd.type === 'node.ungroup') {
     return checkIdsProtected(doc, [cmd.groupId], '解散群組')
   }
-  if (cmd.type === 'spec.set' || cmd.type === 'spec.bind_shared' || cmd.type === 'spec.unbind_shared') {
-    return checkIdsProtected(doc, [cmd.nodeId], '修改工程規格')
+  if (cmd.type === 'spec.set' || cmd.type === 'spec.bind_shared' || cmd.type === 'spec.unbind_shared' || cmd.type === 'spec.add_measurement' || cmd.type === 'spec.remove_measurement') {
+    return checkIdsProtected(doc, [cmd.nodeId], '修改工程規格或實測紀錄')
+  }
+  if (cmd.type === 'dim.assign_group') {
+    return checkIdsProtected(doc, cmd.ids, '變更標線群組')
   }
   if (cmd.type === 'spec.create_shared' && cmd.bindTargets?.length) {
     return checkIdsProtected(doc, cmd.bindTargets.map((t) => t.nodeId), '綁定共用規格')

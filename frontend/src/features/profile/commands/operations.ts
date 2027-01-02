@@ -48,7 +48,21 @@ export function getActiveArtboard(doc: ProfileDocument, artboardId?: string): Ar
 }
 
 export function getNodeBounds(n: ProfileNode): { x: number; y: number; w: number; h: number } {
-  if (n.type === 'dimension' || n.type === 'breakLine' || n.type === 'sectionLine') {
+  if (n.type === 'dimension') {
+    const xs = [n.x1, n.x2]
+    const ys = [n.y1, n.y2]
+    if (n.labelX !== undefined) xs.push(n.labelX - 36, n.labelX + 36)
+    if (n.labelY !== undefined) ys.push(n.labelY - 10, n.labelY + 10)
+    const minX = Math.min(...xs)
+    const minY = Math.min(...ys) - 8
+    return {
+      x: minX,
+      y: minY,
+      w: Math.max(10, Math.max(...xs) - minX),
+      h: Math.max(16, Math.max(...ys) - minY + 8),
+    }
+  }
+  if (n.type === 'breakLine' || n.type === 'sectionLine') {
     return {
       x: Math.min(n.x1, n.x2),
       y: Math.min(n.y1, n.y2) - 8,
@@ -119,7 +133,11 @@ export function validateNodeGeometry(node: ProfileNode): CommandResult {
 
 export function shiftNode(node: ProfileNode, dx: number, dy: number): ProfileNode {
   const c = deepClone(node)
-  if (c.type === 'dimension' || c.type === 'breakLine' || c.type === 'sectionLine') {
+  if (c.type === 'dimension') {
+    c.x1 += dx; c.x2 += dx; c.y1 += dy; c.y2 += dy
+    if (c.labelX !== undefined) c.labelX += dx
+    if (c.labelY !== undefined) c.labelY += dy
+  } else if (c.type === 'breakLine' || c.type === 'sectionLine') {
     c.x1 += dx; c.x2 += dx; c.y1 += dy; c.y2 += dy
   } else if (c.type === 'insetZoom') {
     c.x += dx; c.y += dy; c.viewX += dx; c.viewY += dy
@@ -144,7 +162,14 @@ export function shiftNode(node: ProfileNode, dx: number, dy: number): ProfileNod
 export function mirrorNodeX(node: ProfileNode, axisX: number): ProfileNode {
   const c = deepClone(node)
   const mx = (v: number) => 2 * axisX - v
-  if (c.type === 'dimension' || c.type === 'breakLine' || c.type === 'sectionLine') {
+  if (c.type === 'dimension') {
+    c.x1 = mx(c.x1); c.x2 = mx(c.x2)
+    if (c.labelX !== undefined) c.labelX = mx(c.labelX)
+    if (c.location === 'left_sidewall') c.location = 'right_sidewall'
+    else if (c.location === 'right_sidewall') c.location = 'left_sidewall'
+    else if (c.location === 'left') c.location = 'right'
+    else if (c.location === 'right') c.location = 'left'
+  } else if (c.type === 'breakLine' || c.type === 'sectionLine') {
     c.x1 = mx(c.x1); c.x2 = mx(c.x2)
   } else if (c.type === 'insetZoom') {
     c.x = mx(c.x + c.w); c.viewX = mx(c.viewX + c.viewW)

@@ -31,7 +31,13 @@ ALLOWED_NODE_TYPE_KEYS: dict[str, set[str]] = {
     "group": {"childIds", "collapsed"},
     "arrowGroup": {"x", "y", "w", "h", "count", "label"},
     "callout": {"x", "y", "tx", "ty", "text", "targetNodeId"},
-    "dimension": {"x1", "y1", "x2", "y2", "label", "targetNodeId", "targetParam", "autoSync"},
+    "dimension": {
+        "x1", "y1", "x2", "y2", "label", "targetNodeId", "secondaryTargetNodeId",
+        "targetParam", "featureKind", "location", "autoSync",
+        "dimNumber", "manualNumber", "dimGroupId", "labelX", "labelY",
+        "manualLabelPos", "manualLabelText", "displayName", "showName",
+        "precision", "status", "statusReason", "autoKey",
+    },
     "insetZoom": {"x", "y", "w", "h", "viewX", "viewY", "viewW", "viewH", "zoom", "label"},
     "breakLine": {"x1", "y1", "x2", "y2", "orientation", "amplitude"},
     "sectionLine": {"x1", "y1", "x2", "y2", "label", "kind"},
@@ -93,9 +99,11 @@ def _clean_specs(raw_specs: Any) -> dict[str, Any] | None:
 
 def _clean_artboards(
     raw_artboards: list[Any], raw_nodes: dict[str, Any], selected_set: set[Any], removed_items: list[str],
+    hidden_dim_groups: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
     clean_artboards: list[dict[str, Any]] = []
     kept_node_ids: set[str] = set()
+    hidden_groups = hidden_dim_groups or set()
     for ab in raw_artboards:
         if not isinstance(ab, dict):
             continue
@@ -110,7 +118,7 @@ def _clean_artboards(
             node = raw_nodes.get(nid)
             if not isinstance(node, dict):
                 continue
-            if node.get("visible") is False:
+            if node.get("visible") is False or (node.get("type") == "dimension" and node.get("dimGroupId") in hidden_groups):
                 removed_items.append(f"隱藏物件：{node.get('name', nid)}")
                 continue
             ab_node_ids.append(nid)
@@ -174,7 +182,9 @@ def sanitize_for_public_publish(
     selected_set = set(selected_artboard_ids) if selected_artboard_ids else {a.get("id") for a in raw_artboards}
     raw_nodes = doc.get("nodes") if isinstance(doc.get("nodes"), dict) else {}
 
-    clean_artboards, kept_node_ids = _clean_artboards(raw_artboards, raw_nodes, selected_set, removed_items)
+    raw_dim_groups = doc.get("dimensionGroups") if isinstance(doc.get("dimensionGroups"), list) else []
+    hidden_dim_groups = {g.get("id") for g in raw_dim_groups if isinstance(g, dict) and g.get("visible") is False and isinstance(g.get("id"), str)}
+    clean_artboards, kept_node_ids = _clean_artboards(raw_artboards, raw_nodes, selected_set, removed_items, hidden_dim_groups)
     if not clean_artboards:
         raise ValueError("至少必須選取一個有效畫板才能發布")
     clean_nodes = _clean_nodes(raw_nodes, kept_node_ids, removed_items, review_warnings)
@@ -205,6 +215,12 @@ def sanitize_for_public_publish(
             k: _scalars(v, ("id", "name", "unit", "nominal", "min", "max"))
             for k, v in doc["sharedSpecs"].items() if isinstance(v, dict)
         }
+    clean_dim_groups = [
+        _scalars(g, ("id", "name", "visible", "color", "order"))
+        for g in raw_dim_groups if isinstance(g, dict) and g.get("visible") is not False and isinstance(g.get("id"), str)
+    ]
+    if clean_dim_groups:
+        sanitized["dimensionGroups"] = clean_dim_groups
     _scan_text_warnings(sanitized["name"], "文件名稱", review_warnings)
     sanitized = _redact(sanitized)
     canonical = json.dumps(sanitized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

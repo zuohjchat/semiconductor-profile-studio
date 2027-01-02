@@ -1,36 +1,12 @@
 import { applyReference } from './reference'
-import type {
-  BranchNode,
-  GroupNode,
-  ProfileDocument,
-  ProfileNode,
-  ProvenanceSource,
-  TrenchNode,
-} from '../document/types'
-import {
-  cloneSubgraph,
-  expandWithGroupDescendants,
-  extractInternalBindings,
-} from './cloneHelper'
+import type { BranchNode, GroupNode, ProfileDocument, ProfileNode, ProvenanceSource, TrenchNode } from '../document/types'
+import { cloneSubgraph, expandWithGroupDescendants, extractInternalBindings } from './cloneHelper'
 import { checkAiCommandGuard } from './provenanceGuard'
 import { aiRestriction, validateAiResult } from './aiSafety'
 import { applyWave2Command } from './wave2Handlers'
-import {
-  applyAlignment,
-  applyAutoTidy,
-  applyBooleanOp,
-  applyZOrder,
-  convertNodeToPath,
-  deepClone,
-  getActiveArtboard,
-  getNodeBounds,
-  isDescendantOf,
-  mirrorNodeX,
-  nextUid,
-  shiftNode,
-  validateNodeGeometry,
-  withReplayIds,
-} from './operations'
+import { applyDimensionCommand, assignUniqueNumbersToClonedDimensions, refreshDimensionNodeLabel } from './dimensionHandlers'
+import { detachDimensionsForRemovedTargets, detachParametricDimensionsOnConvert, syncDimensionsForNodes } from '../annotations/specDimensions'
+import { applyAlignment, applyAutoTidy, applyBooleanOp, applyZOrder, convertNodeToPath, deepClone, getActiveArtboard, getNodeBounds, isDescendantOf, mirrorNodeX, nextUid, shiftNode, validateNodeGeometry, withReplayIds } from './operations'
 import type { CommandResult, DispatchOptions, SemanticCommand } from './types'
 
 export { deepClone, getActiveArtboard, getNodeBounds, nextUid }
@@ -146,6 +122,14 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     const check = validateNodeGeometry(next)
     if (!check.ok) return check
     doc.nodes[cmd.id] = next
+    if (next.type === 'dimension') {
+      const dp = cmd.patch as Partial<typeof next>
+      if (dp.label !== undefined && dp.manualLabelText === undefined) next.manualLabelText = true
+      if (dp.dimNumber !== undefined && dp.manualNumber === undefined) next.manualNumber = true
+      refreshDimensionNodeLabel(doc, next)
+    } else {
+      syncDimensionsForNodes(doc, [cmd.id])
+    }
     return { ok: true, affectedIds: [cmd.id] }
   }
   if (cmd.type === 'node.delete') {
@@ -169,6 +153,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     if (deleted.length) {
       const delSet = new Set(deleted)
       doc.bindings = doc.bindings.filter((b) => !delSet.has(b.sourceId) && !delSet.has(b.targetId))
+      detachDimensionsForRemovedTargets(doc, deleted, '目標結構已刪除')
     }
     return { ok: true, affectedIds: deleted }
   }
@@ -188,6 +173,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
       created.push(copy.id)
     }
     doc.bindings.push(...cloned.bindings)
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created)
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'node.array_horizontal') {
@@ -207,6 +193,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
       }
       doc.bindings.push(...cloned.bindings)
     }
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created)
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'node.mirror_horizontal') {
@@ -224,6 +211,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
       created.push(copy.id)
     }
     doc.bindings.push(...cloned.bindings)
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created)
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'node.group') {
@@ -285,13 +273,18 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     return { ok: true, affectedIds: [cmd.id] }
   }
   if (cmd.type === 'node.z_order') return applyZOrder(getActiveArtboard(doc, cmd.artboardId), cmd.ids, cmd.direction)
-  if (cmd.type === 'node.boolean') return applyBooleanOp(doc, cmd.ids, cmd.op, provenance)
+  if (cmd.type === 'node.boolean') {
+    const res = applyBooleanOp(doc, cmd.ids, cmd.op, provenance)
+    if (res.ok && res.affectedIds?.length) detachDimensionsForRemovedTargets(doc, res.affectedIds, '目標已執行布林運算替換')
+    return res
+  }
   if (cmd.type === 'node.convert_to_path') {
     const cur = doc.nodes[cmd.id]
     if (!cur) return { ok: false, code: 'NOT_FOUND', reason: '找不到節點' }
     const converted = convertNodeToPath(cur)
     if (!converted) return { ok: false, code: 'INVALID_COMMAND', reason: '此類型節點無法轉為自由路徑' }
     doc.nodes[cmd.id] = converted
+    detachParametricDimensionsOnConvert(doc, cmd.id)
     return { ok: true, affectedIds: [cmd.id] }
   }
   if (cmd.type === 'trench.remove_film_region') {
@@ -301,9 +294,14 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     const check = validateNodeGeometry(next)
     if (!check.ok) return check
     doc.nodes[cmd.id] = next
+    syncDimensionsForNodes(doc, [cmd.id])
     return { ok: true, affectedIds: [cmd.id] }
   }
-  if (cmd.type === 'node.align') return applyAlignment(doc, cmd.ids, cmd.mode)
+  if (cmd.type === 'node.align') {
+    const res = applyAlignment(doc, cmd.ids, cmd.mode)
+    if (res.ok && res.affectedIds?.length) syncDimensionsForNodes(doc, res.affectedIds)
+    return res
+  }
   if (cmd.type === 'component.save') {
     const valid = expandWithGroupDescendants(doc, cmd.ids)
     if (!valid.length) return { ok: false, code: 'INVALID_COMMAND', reason: '請先選取至少一個物件再存為個人元件' }
@@ -348,6 +346,7 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
       created.push(copy.id)
     }
     doc.bindings.push(...cloned.bindings)
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created)
     return { ok: true, createdIds: created }
   }
   if (cmd.type === 'component.delete') {
@@ -358,6 +357,8 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   }
   const wave2Res = applyWave2Command(doc, cmd, provenance)
   if (wave2Res) return wave2Res
+  const dimRes = applyDimensionCommand(doc, cmd, provenance)
+  if (dimRes) return dimRes
   return { ok: false, code: 'INVALID_COMMAND', reason: '未支援的命令類型' }
 }
 

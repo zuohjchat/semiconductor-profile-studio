@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import type { GroupNode, ProfileNode } from '../document/types'
 import { getMaterialColor } from '../materials/catalog'
 import { createBasicShapeNode, createNodeFromTool, type StudioStore } from '../state/studioStore'
+import DimensionLayerPanel from './DimensionLayerPanel.vue'
 import StructureTreeRow from './StructureTreeRow.vue'
 
 const props = defineProps<{ store: StudioStore }>()
@@ -194,7 +195,14 @@ function onDropRoot() {
 <template>
   <aside class="tree-panel" :class="{ collapsed: store.ui.leftCollapsed, hud: store.ui.workspace === 'hud' }" aria-label="結構樹">
     <div class="panel-hdr">
-      <span class="panel-title">結構樹 <span class="count-pill">{{ store.activeNodes.value.length }}</span></span>
+      <div class="mode-switch">
+        <button type="button" class="ms-btn" :class="{ active: store.ui.leftTab === 'tree' }" @click="store.ui.leftTab = 'tree'">
+          結構樹 <span class="count-pill">{{ store.activeNodes.value.length }}</span>
+        </button>
+        <button type="button" class="ms-btn" :class="{ active: store.ui.leftTab === 'dimLayers' }" @click="store.ui.leftTab = 'dimLayers'">
+          標線分層
+        </button>
+      </div>
       <div class="hdr-actions">
         <div class="add-wrap">
           <button type="button" class="mini-btn add-btn" title="快速新增物件或空白群組" aria-label="快速新增" @click.stop="toggleAddMenu">＋</button>
@@ -215,6 +223,9 @@ function onDropRoot() {
       </div>
     </div>
 
+    <DimensionLayerPanel v-if="store.ui.leftTab === 'dimLayers'" :store="store" />
+
+    <template v-else>
     <div class="view-tabs" role="tablist" aria-label="結構樹檢視模式">
       <button type="button" class="vtab" :class="{ active: store.ui.treeViewMode === 'category' }" @click="store.ui.treeViewMode = 'category'">依結構分類</button>
       <button type="button" class="vtab" :class="{ active: store.ui.treeViewMode === 'zorder' }" @click="store.ui.treeViewMode = 'zorder'">依繪製順序</button>
@@ -285,6 +296,7 @@ function onDropRoot() {
         />
       </template>
     </div>
+    </template>
   </aside>
 </template>
 
@@ -294,6 +306,9 @@ function onDropRoot() {
 .tree-panel.hud { position: absolute; left: 12px; top: 12px; bottom: 66px; width: 230px; border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow-lg); }
 .panel-hdr { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--line); flex: none; }
 .panel-title { font-size: 11.5px; font-weight: 700; color: var(--ink-secondary); display: inline-flex; align-items: center; gap: 6px; }
+.mode-switch { display: inline-flex; gap: 3px; align-items: center; }
+.ms-btn { border: none; background: transparent; color: var(--muted); font-size: 11px; font-weight: 700; padding: 3px 6px; border-radius: 5px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.ms-btn.active { background: var(--accent-soft); color: var(--accent); }
 .hdr-actions { display: inline-flex; align-items: center; gap: 2px; }
 .add-wrap { position: relative; }
 .add-btn { font-weight: 700; color: var(--accent); }

@@ -96,6 +96,32 @@ export type SemanticCommand =
       newDefaults: Record<string, number | string | boolean>
       preservedOverrides?: Record<string, number | string | boolean>
     }
+  | { type: 'dim_group.create'; id?: string; name: string; color?: string; visible?: boolean }
+  | { type: 'dim_group.update'; id: string; name?: string; color?: string; visible?: boolean }
+  | { type: 'dim_group.delete'; id: string; reassignToGroupId?: string | null }
+  | { type: 'dim_group.set_visibility'; visibility: Record<string, boolean> }
+  | { type: 'dim.assign_group'; ids: string[]; dimGroupId: string | null }
+  | {
+      type: 'dim.auto_generate'
+      artboardId?: string
+      targetIds?: string[]
+      candidateKeys?: string[]
+      defaultGroupId?: string | null
+      includeMissingSpec?: boolean
+      overrideSpecs?: Record<string, EngineeringSpec>
+    }
+  | {
+      type: 'spec.add_measurement'
+      nodeId: string
+      paramKey: string
+      measurement: import('../document/types').MeasurementObservation
+    }
+  | {
+      type: 'spec.remove_measurement'
+      nodeId: string
+      paramKey: string
+      measurementId: string
+    }
 
 export interface DispatchOptions {
   seed?: string

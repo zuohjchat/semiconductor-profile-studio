@@ -65,12 +65,11 @@ Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與�
 - 已完成外部 Agent 與 SiC Double Trench Excel Flow POC（`flow.py`、`flow_import.py` 支援列向 CSV 與轉置 XLSX、`FlowReview.vue` 來源格位定位與缺項補值、MCP 擴充 Semantic Card／規格區間／固定版模組／Flow 提交及 JSON 備援）。
 - 已強化站台公版／縮圖／索引白名單淨化，並將 Headless CLI Bundle 同步驗證（`node frontend/scripts/build-headless.mjs --check`）納入 `python run.py check`。真實企業 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 仍待企業環境驗證。
 
-### V2.0 · Wave 2b（3.2b）｜卡通圖 Spec 標線與多組標線分層切換（⏭ 下一步施工）
+### V2.0 · Wave 2b（3.2b）｜卡通圖 Spec 標線與多組標線分層切換（✅ 核心與可操作介面完成，待同分支 UX 精修）
 
-- 由選取或目前畫板自動建立可定位的 Spec 標線，依 UIUX 第十節預覽與採用。重跑保留手動調整。
-- 強化卡通圖上的 **Spec 尺寸標線工具**（編號、綁定工程規格上下限、文字避讓獨立拖移），作為製程跑完後供 TEM 量測之設計規格標註。
-- 建立 **多組標線分層／群組切換器（Spec Dimension Layers）**，讓複雜剖面可分層開關不同組標線（如溝槽幾何、氧化膜厚、間距），徹底解決標線重疊，並依當前可見標線組匯出 SVG／PNG／PPTX。
-- 規格面板支援被動紀錄／對照多筆外部實測數據（不覆寫設計值），並完成底圖描圖、標線分組與 Excel Flow 補值在 1280×720／1440×900、雙工作區與明暗主題的 UIUX 精修。
+- 已完成離線確定性**自動標線引擎**（`annotations/dimensionGeometry.ts`、`annotations/specDimensions.ts`、`annotations/autoDimension.ts`、`panels/AutoDimPanel.vue`、`canvas/AutoDimPreviewOverlay.vue`）：支援選取結構或全畫板自動辨識層厚、溝槽深度／上下寬／圓角／側壁角／側壁與底部氧化膜厚、摻雜、分支與 Pitch／間距，不以示意像素充數，提供預覽、部分採用、去重、歧義提示與一次 Undo／Redo。
+- 已完成**可靠標線關聯生命週期與多組標線分層管理**（`commands/dimensionHandlers.ts`、`panels/DimensionLayerPanel.vue`、`panels/DimensionInspectorSection.vue`）：區分規格真值、幾何端點、標線文字、獨立文字拖移位置（`labelX`/`labelY`）與群組可見性，完整處理移動、改形、規格更新／解除、複製、陣列、鏡射、刪除、轉自由路徑、模組覆寫／升版與存檔重開，並支援穩定編號、獨顯／恢復與多筆移動群組。
+- 已完成**規格多筆外部實測被動對照**（`spec.add_measurement`／`spec.remove_measurement`、`document/sem.ts`、`panels/SpecInspectorSection.vue`）：支援 Å／nm／μm 換算、僅上下限不捏造標稱值、超規量與相對標稱差，且永不覆寫設計規格；並完整整合 SVG／PNG／原生可編輯 PPTX（含獨立文字引線與隱藏群組排除）與公版白名單淨化。後續由下一位 Antigravity 於同分支進行進階視覺美感與互動精修。
 
 ## Phase 4（V3.0）｜Multi-Step 製程演進推演與跨站差異比較（Impact Diff）
 

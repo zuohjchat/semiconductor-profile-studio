@@ -117,6 +117,10 @@ defineProps<{
           <template v-if="store.ui.selectedIds.length === 1 && !n.locked && n.type === 'branch'">
             <circle :cx="computeBranchRender(n).tipX" :cy="computeBranchRender(n).tipY" r="5.5" fill="#ffffff" stroke="#ea580c" stroke-width="2" data-handle="branchTip" :data-id="n.id" style="cursor:move" />
           </template>
+          <template v-if="store.ui.selectedIds.length === 1 && !n.locked && n.type === 'dimension'">
+            <circle :cx="n.x1" :cy="n.y1" r="5" fill="#ffffff" stroke="#ea580c" stroke-width="2" data-handle="dimP1" :data-id="n.id" style="cursor:move" />
+            <circle :cx="n.x2" :cy="n.y2" r="5" fill="#ffffff" stroke="#ea580c" stroke-width="2" data-handle="dimP2" :data-id="n.id" style="cursor:move" />
+          </template>
           <template v-if="store.ui.selectedIds.length === 1 && !n.locked && n.type === 'path'">
             <g v-for="(a, idx) in n.anchors" :key="idx">
               <line v-if="a.inHandle" :x1="a.x" :y1="a.y" :x2="a.inHandle.x" :y2="a.inHandle.y" stroke="#64748b" stroke-width="1" />

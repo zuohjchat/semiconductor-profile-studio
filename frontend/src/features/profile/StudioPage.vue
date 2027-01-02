@@ -6,6 +6,7 @@ import * as apiW2 from './apiWave2'
 import GhostOverlay from './canvas/GhostOverlay.vue'
 import StudioCanvas from './canvas/StudioCanvas.vue'
 import { downloadTextFile } from './canvas/renderHelpers'
+import AutoDimPanel from './panels/AutoDimPanel.vue'
 import CommandPalette from './panels/CommandPalette.vue'
 import ContextMenu from './panels/ContextMenu.vue'
 import GhostCandidateBar from './panels/GhostCandidateBar.vue'
@@ -291,6 +292,7 @@ function onGlobalKeyDown(e: KeyboardEvent) {
     store.ui.libraryOpen = false
     store.ui.commandPaletteOpen = false
     store.ui.contextMenu.open = false
+    store.closeAutoDimPreview()
     store.setTool('select')
     return
   }
@@ -366,6 +368,7 @@ onUnmounted(() => {
         @loaded="activeCandidate = $event; if (!$event) focusedGhostNodeId = null"
         @focus-node="focusedGhostNodeId = $event"
       />
+      <AutoDimPanel :store="store" />
       <InspectorPanel :store="store" />
     </div>
 

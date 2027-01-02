@@ -10,6 +10,7 @@ import type {
 import { cloneSubgraph } from './cloneHelper'
 import { isNodeProtected } from './provenanceGuard'
 import { deepClone, getActiveArtboard, getNodeBounds, nextUid, shiftNode } from './operations'
+import { syncDimensionsForNodes, syncDimensionsForSpecChange } from '../annotations/specDimensions'
 import type { CommandResult, SemanticCommand } from './types'
 
 const LENGTH_UNITS: SpecUnit[] = ['nm', 'um', 'A']
@@ -67,14 +68,8 @@ export function validateSpecRange(spec: Pick<EngineeringSpec, 'nominal' | 'min' 
   return null
 }
 
-function syncBoundDimensions(doc: ProfileDocument, nodeId: string, paramKey: string, spec: EngineeringSpec) {
-  const text = formatSpecLabel(spec)
-  if (!text) return
-  for (const node of Object.values(doc.nodes)) {
-    if (node.type === 'dimension' && node.targetNodeId === nodeId && node.targetParam === paramKey && node.autoSync !== false) {
-      node.label = text
-    }
-  }
+function syncBoundDimensions(doc: ProfileDocument, nodeId: string, paramKey: string, spec: EngineeringSpec | null) {
+  syncDimensionsForSpecChange(doc, nodeId, paramKey, spec)
 }
 
 function applyParamToModuleNode(node: ProfileNode, paramKey: string, value: number | string | boolean) {
@@ -131,6 +126,7 @@ export function applyWave2Command(
     if (node.locked) return { ok: false, code: 'LOCKED', reason: `節點「${node.name}」已鎖定`, targetId: node.id }
     if (cmd.spec === null) {
       if (node.specs) delete node.specs[cmd.paramKey]
+      syncBoundDimensions(doc, node.id, cmd.paramKey, null)
       return { ok: true, affectedIds: [node.id] }
     }
     const err = validateSpecRange(cmd.spec)
@@ -377,6 +373,7 @@ export function applyWave2Command(
       node.moduleRef!.overrides = { ...(node.moduleRef!.overrides ?? {}), [cmd.paramKey]: cmd.value }
       applyParamToModuleNode(node, cmd.paramKey, cmd.value)
     }
+    syncDimensionsForNodes(doc, targets.map((n) => n.id))
     return { ok: true, affectedIds: targets.map((n) => n.id) }
   }
 
@@ -387,6 +384,7 @@ export function applyWave2Command(
       if (node.moduleRef?.overrides) delete node.moduleRef.overrides[cmd.paramKey]
       if (cmd.defaultValue !== undefined) applyParamToModuleNode(node, cmd.paramKey, cmd.defaultValue)
     }
+    syncDimensionsForNodes(doc, targets.map((n) => n.id))
     return { ok: true, affectedIds: targets.map((n) => n.id) }
   }
 
@@ -404,6 +402,7 @@ export function applyWave2Command(
         applyParamToModuleNode(node, k, v)
       }
     }
+    syncDimensionsForNodes(doc, targets.map((n) => n.id))
     return { ok: true, affectedIds: targets.map((n) => n.id) }
   }
 

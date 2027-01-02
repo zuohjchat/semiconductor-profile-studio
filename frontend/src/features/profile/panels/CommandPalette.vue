@@ -27,7 +27,16 @@ const allItems = computed<PaletteItem[]>(() => {
   const items: PaletteItem[] = []
   const ab = props.store.activeArtboard.value
 
-  items.push({ id:'studio-ai', group:'工程', label:'Studio AI · 建單站初稿或修改選取', run: () => emit('studio-ai') })
+  items.push(
+    { id: 'studio-ai', group: '工程', label: 'Studio AI · 建單站初稿或修改選取', run: () => emit('studio-ai') },
+    { id: 'auto-dim', group: '工程', label: '📐 自動產生工程規格標線（預覽 / 去重 / 一次復原）', run: () => props.store.openAutoDimPreview() },
+    {
+      id: 'dim-layers',
+      group: '工程',
+      label: '切換至標線分層管理（群組開關 / 獨顯 / 批次移動）',
+      run: () => { props.store.ui.leftCollapsed = false; props.store.ui.leftTab = 'dimLayers' },
+    },
+  )
 
   // Tools
   for (const [key, meta] of Object.entries(TOOL_META)) {

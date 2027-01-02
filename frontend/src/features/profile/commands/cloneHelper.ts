@@ -64,11 +64,31 @@ export function cloneSubgraph(
           ? idMap.get(copy.attachTrenchId)!
           : null
     }
-    if (copy.type === 'callout' || copy.type === 'dimension') {
+    if (copy.type === 'callout') {
       copy.targetNodeId =
         copy.targetNodeId && idMap.has(copy.targetNodeId)
           ? idMap.get(copy.targetNodeId)!
           : undefined
+    }
+    if (copy.type === 'dimension') {
+      const hadPrimary = Boolean(copy.targetNodeId)
+      const hadSecondary = Boolean(copy.secondaryTargetNodeId)
+      const mappedPrimary = copy.targetNodeId && idMap.has(copy.targetNodeId) ? idMap.get(copy.targetNodeId)! : undefined
+      const mappedSecondary = copy.secondaryTargetNodeId && idMap.has(copy.secondaryTargetNodeId) ? idMap.get(copy.secondaryTargetNodeId)! : undefined
+      copy.targetNodeId = mappedPrimary
+      copy.secondaryTargetNodeId = mappedSecondary
+      if ((hadPrimary && !mappedPrimary) || (hadSecondary && !mappedSecondary)) {
+        // Cloned without its target structure: never dangle or show stale engineering value
+        copy.status = 'detached'
+        copy.statusReason = '複製未含原目標結構，已解除關聯'
+        copy.autoKey = undefined
+        if (!copy.manualLabelText) {
+          const base = copy.displayName || copy.name || '標線'
+          copy.label = copy.dimNumber ? `[${copy.dimNumber}] [已失聯] ${base}` : `[已失聯] ${base}`
+        }
+      } else if (mappedPrimary && copy.featureKind) {
+        copy.autoKey = `${mappedPrimary}:${mappedSecondary ?? ''}:${copy.featureKind}:${copy.location ?? 'center'}`
+      }
     }
     if (copy.moduleRef) {
       // Independent clones get a fresh instanceId so editing one never pollutes the source

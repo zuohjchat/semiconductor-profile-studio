@@ -138,6 +138,12 @@ function onFileChange(e: Event) {
         <button
           type="button"
           class="tb-mini"
+          title="依選取結構或目前畫板自動產生工程規格標線（預覽、去重、一次復原）"
+          @click="store.openAutoDimPreview()"
+        >📐 自動標線</button>
+        <button
+          type="button"
+          class="tb-mini"
           title="一鍵整理圖面：統一線寬字級、文字避讓與更新右側材料圖例"
           @click="onAutoTidy"
         >✨ 整理</button>

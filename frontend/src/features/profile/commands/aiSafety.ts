@@ -4,10 +4,10 @@ import { MATERIALS } from '../materials/catalog'
 import { validateNodeGeometry } from './operations'
 import type { CommandError, SemanticCommand } from './types'
 
-const lengths = new Set(['x','y','w','h','tx','ty','x1','y1','x2','y2','radius','oxideThick','taper','length','originX','originY','entryW','tipW'])
+const lengths = new Set(['x','y','w','h','tx','ty','x1','y1','x2','y2','labelX','labelY','radius','oxideThick','taper','length','originX','originY','entryW','tipW'])
 const materials = new Set(['mat','oxideMat','fillMat','lowerFillMat'])
-const textFields = new Set(['text','label'])
-const flags = new Set(['bottomEtch','splitPoly'])
+const textFields = new Set(['text','label','displayName','dimNumber'])
+const flags = new Set(['bottomEtch','splitPoly','showName','manualLabelPos'])
 const specAliases: Record<string,string[]> = {
   h: ['depth','height','thickness'], w: ['width'], oxideThick: ['oxideThickness','thickness','tox'],
 }
@@ -123,8 +123,11 @@ export function aiRestriction(doc: ProfileDocument, cmd: SemanticCommand): strin
     if (n.type === 'path') return checkAiPathAdd(n)
     if (!Object.hasOwn(required, n.type)) return '只允許在目前畫板新增可編輯的結構或標註'
     const fields = required[n.type].split(' ')
+    const extraDimKeys = n.type === 'dimension'
+      ? ['targetNodeId','secondaryTargetNodeId','targetParam','featureKind','location','autoSync','dimNumber','dimGroupId','labelX','labelY','displayName','showName','precision','status','statusReason','autoKey']
+      : []
     if (fields.some(k => !validValue(k, Reflect.get(n,k))) ||
-      Object.keys(n).some(k => !fields.includes(k) && !['id','type','name','visible','locked','thin','provenance','roleTag'].includes(k)) ||
+      Object.keys(n).some(k => !fields.includes(k) && !extraDimKeys.includes(k) && !['id','type','name','visible','locked','thin','provenance','roleTag'].includes(k)) ||
       (n.type === 'layer' && typeof n.thin !== 'boolean')) return '新物件缺少參數或含未授權欄位'
     return
   }
@@ -165,6 +168,15 @@ export function aiRestriction(doc: ProfileDocument, cmd: SemanticCommand): strin
         cmd.syncAnnotations || cmd.pubStyle || !values.length || !values.every(([k,v]) =>
           k === 'showLegend' ? typeof v === 'boolean' : typeof v === 'number' &&
           ((k === 'fontSize' && v >= 6 && v <= 72) || (k === 'strokeWidth' && v >= 0.1 && v <= 10)))) return '只允許修改目前畫板字級、線寬和圖例'
+    return
+  }
+  if (cmd.type === 'dim_group.create') {
+    if (typeof cmd.name !== 'string' || !cmd.name.trim() || cmd.name.length > 60) return '標線群組名稱無效'
+    return
+  }
+  if (cmd.type === 'dim.auto_generate') {
+    if (cmd.artboardId !== undefined && cmd.artboardId !== ab.id) return 'AI 僅可為目前畫板提出自動標線候選'
+    if (cmd.overrideSpecs && Object.keys(cmd.overrideSpecs).length > 0) return 'AI 自動標線不可直接覆寫工程規格值'
     return
   }
   return '候選不允許此命令，請在編輯器中手動操作'

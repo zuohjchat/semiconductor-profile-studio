@@ -1,5 +1,6 @@
 import { semState } from './sem'
 import { computed, reactive, ref } from 'vue'
+import { generateAutoDimensionCandidates, type AutoDimensionPreview } from '../annotations/autoDimension'
 import { ProfileCommandBus, deepClone, getActiveArtboard, nextUid } from '../commands/bus'
 import type { CommandResult, DispatchOptions, SemanticCommand } from '../commands/types'
 import { createTemplateDocument, type TemplateKey } from '../document/templates'
@@ -211,7 +212,12 @@ export function createStudioStore() {
     sampledMat: null as string | null,
     workspace: 'dock' as WorkspaceMode,
     theme: 'slate' as UiTheme,
+    leftTab: 'tree' as 'tree' | 'dimLayers',
     treeViewMode: 'category' as TreeViewMode,
+    autoDimOpen: false,
+    autoDimPreview: null as AutoDimensionPreview | null,
+    autoDimSelectedKeys: [] as string[],
+    dimSoloRestore: null as Record<string, boolean> | null,
     compareMode: false,
     traceCompareMode: 'overlay' as TraceCompareMode,
     splitRatio: 0.5,
@@ -372,10 +378,28 @@ export function createStudioStore() {
     }
   }
 
+  function openAutoDimPreview() {
+    const preview = generateAutoDimensionCandidates(doc.value, {
+      artboardId: activeArtboard.value.id,
+      selectedIds: [...ui.selectedIds],
+      includeMissingSpec: true,
+    })
+    ui.autoDimPreview = preview
+    ui.autoDimSelectedKeys = preview.candidates.filter((c) => c.state === 'new').map((c) => c.autoKey)
+    ui.autoDimOpen = true
+  }
+
+  function closeAutoDimPreview() {
+    ui.autoDimOpen = false
+    ui.autoDimPreview = null
+    ui.autoDimSelectedKeys = []
+  }
+
   function switchArtboard(id: string) {
     if (!bus.setActiveArtboard(id)) return
     version.value++
     ui.selectedIds = []
+    closeAutoDimPreview()
   }
 
   function resetAll() {
@@ -405,6 +429,8 @@ export function createStudioStore() {
     setTheme,
     setWorkspace,
     setTool,
+    openAutoDimPreview,
+    closeAutoDimPreview,
     switchArtboard,
     showToast,
     resetAll,

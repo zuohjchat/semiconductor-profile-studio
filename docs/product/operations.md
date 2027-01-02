@@ -75,6 +75,21 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 - 企業實際 AI Gateway 協定、反向代理請求容量上限（413 邊界）與企業 OIDC 登入撤權。
 - Microsoft PowerPoint 實機開啟原生 DrawingML `.pptx` 之字型與版面核對。
 
+## Phase 3 Wave 2b：卡通圖自動標線、標線分層與多筆外部實測對照
+
+### 本機測試與驗證指令
+
+- 前端自動標線、關聯生命週期、分層獨顯／恢復與 GOX `50 ± 5 nm` 多筆實測測試：`Set-Location frontend; npm.cmd test -- --run`（涵蓋 `annotations/specDimensions.test.ts`）。
+- 後端 Headless CLI 一致性、PPTX 隱藏標線群組排除與公版淨化測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_spec_dimensions.py`。
+- 完整檢查（含 Headless Bundle 同步驗證、TypeScript、Vite、治理與全套 pytest）：`python run.py check`。
+
+### 下一位 Antigravity 視覺與 UX 精修接手入口
+
+- 自動標線核心與預覽：`frontend/src/features/profile/annotations/dimensionGeometry.ts`、`specDimensions.ts`、`autoDimension.ts`、`panels/AutoDimPanel.vue`、`canvas/AutoDimPreviewOverlay.vue`（由 `store.openAutoDimPreview()` 觸發）。
+- 標線分層與獨顯切換：`frontend/src/features/profile/panels/DimensionLayerPanel.vue`（掛載於 `StructureTree.vue` 的「標線分層」頁籤）與 `panels/DimensionInspectorSection.vue`（單選標線時於右側 Inspector 顯示）。
+- 畫布渲染與獨立文字／端點拖曳：`frontend/src/features/profile/canvas/CanvasNodes.vue`（`data-handle="dimLabel"`）、`CanvasOverlay.vue`（`dimP1`/`dimP2`）與 `StudioCanvas.vue`（`drag.kind === 'dimHandle'`）。
+- 規格多筆外部實測對照：`frontend/src/features/profile/panels/SpecInspectorSection.vue` 與 `document/sem.ts`。
+
 ## 框架來源基準
 - **框架來源**：`zuohjchat/app-starter@db3ee89546ab5ea666efef5e7a03894418978742`
 - **初始化參數**：`--name "Profile Studio" --pages 剖面工作台 --layout top --theme slate --auth local`（不含清冊範例）

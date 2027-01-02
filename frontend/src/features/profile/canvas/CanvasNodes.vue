@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Artboard, ProfileNode } from '../document/types'
+import { getDimensionGroup, isDimensionVisible } from '../annotations/specDimensions'
+import type { Artboard, DimensionNode, ProfileNode } from '../document/types'
 import { MATERIALS, getMaterialFill, getMaterialTextColor } from '../materials/catalog'
 import type { StudioStore } from '../state/studioStore'
 import {
@@ -35,12 +36,35 @@ const borderColor = computed(() => {
 const structuralNodes = computed(() =>
   props.nodes.filter((n) => n.visible && n.type !== 'insetZoom' && n.type !== 'group'),
 )
+
+function dimColor(n: DimensionNode): string {
+  if (pubStyle.value === 'monochrome') return '#111827'
+  if (n.status === 'detached') return '#dc2626'
+  if (n.status === 'missing_spec') return '#d97706'
+  const grp = getDimensionGroup(props.store.doc.value, n.dimGroupId)
+  return grp?.color || borderColor.value
+}
+
+function dimMetrics(n: DimensionNode) {
+  const mx = (n.x1 + n.x2) / 2
+  const my = (n.y1 + n.y2) / 2
+  const lx = n.labelX ?? mx
+  const ly = n.labelY ?? my
+  const dx = n.x2 - n.x1
+  const dy = n.y2 - n.y1
+  const len = Math.hypot(dx, dy) || 1
+  const nx = (-dy / len) * 5
+  const ny = (dx / len) * 5
+  const pillW = Math.max(76, n.label.length * 6.6 + 16)
+  const hasLeader = Math.hypot(lx - mx, ly - my) > 14
+  return { mx, my, lx, ly, nx, ny, pillW, hasLeader }
+}
 </script>
 
 <template>
   <g>
     <g v-for="n in nodes" :key="n.id" :data-node-id="n.id">
-      <template v-if="n.visible">
+      <template v-if="isDimensionVisible(store.doc.value, n)">
         <g v-if="n.type === 'layer'">
           <rect
             :x="n.x"
@@ -152,9 +176,34 @@ const structuralNodes = computed(() =>
         </g>
 
         <g v-else-if="n.type === 'dimension'">
-          <line :x1="n.x1" :y1="n.y1" :x2="n.x2" :y2="n.y2" :stroke="borderColor" stroke-width="1.2" marker-start="url(#dimArrow)" marker-end="url(#dimArrow)" />
-          <rect :x="(n.x1 + n.x2) / 2 - Math.max(76, n.label.length * 6.6 + 14) / 2" :y="(n.y1 + n.y2) / 2 - 10" :width="Math.max(76, n.label.length * 6.6 + 14)" height="19" rx="3" fill="#ffffff" />
-          <text :x="(n.x1 + n.x2) / 2" :y="(n.y1 + n.y2) / 2 + 3.5" text-anchor="middle" fill="#0f172a" :font-size="targetAb.styleOverrides?.fontSize ?? 11" font-weight="600">{{ n.label }}</text>
+          <template v-for="dm in [dimMetrics(n)]" :key="n.id">
+            <line :x1="n.x1 - dm.nx" :y1="n.y1 - dm.ny" :x2="n.x1 + dm.nx" :y2="n.y1 + dm.ny" :stroke="dimColor(n)" stroke-width="1" />
+            <line :x1="n.x2 - dm.nx" :y1="n.y2 - dm.ny" :x2="n.x2 + dm.nx" :y2="n.y2 + dm.ny" :stroke="dimColor(n)" stroke-width="1" />
+            <line
+              :x1="n.x1" :y1="n.y1" :x2="n.x2" :y2="n.y2"
+              :stroke="dimColor(n)" stroke-width="1.25"
+              :stroke-dasharray="n.status === 'detached' ? '4 2' : 'none'"
+              marker-start="url(#dimArrow)" marker-end="url(#dimArrow)"
+            />
+            <line
+              v-if="dm.hasLeader"
+              :x1="dm.mx" :y1="dm.my" :x2="dm.lx" :y2="dm.ly"
+              :stroke="dimColor(n)" stroke-width="0.9" stroke-dasharray="2.5 2" opacity="0.75"
+            />
+            <g :data-handle="!n.locked ? 'dimLabel' : undefined" :data-id="n.id" style="cursor: move">
+              <rect
+                :x="dm.lx - dm.pillW / 2" :y="dm.ly - 10" :width="dm.pillW" height="20" rx="3.5"
+                fill="#ffffff"
+                :stroke="n.status === 'detached' ? '#dc2626' : n.status === 'missing_spec' ? '#d97706' : (pubStyle === 'monochrome' ? '#111827' : '#cbd5e1')"
+                stroke-width="0.9"
+              />
+              <text
+                :x="dm.lx" :y="dm.ly + 3.5" text-anchor="middle"
+                :fill="n.status === 'detached' ? '#b91c1c' : '#0f172a'"
+                :font-size="targetAb.styleOverrides?.fontSize ?? 11" font-weight="600"
+              >{{ n.label }}</text>
+            </g>
+          </template>
         </g>
 
         <!-- Engineering Break Line (斷裂省略線) -->

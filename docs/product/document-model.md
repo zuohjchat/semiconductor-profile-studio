@@ -90,4 +90,4 @@ Phase 2 先提供已授權的專案、圖名與模組基本搜尋。Phase 3 進�
 
 依 HD-23，參考底圖（`ReferenceImage`）僅保存來源影像識別、原始像素尺寸、畫板幾何與兩點校正依據，用於輔助描繪卡通剖面圖；換圖自動清除校正，不繼承舊圖比例，且不保存真實切片標線與跨圖 Benchmark。
 
-卡通圖上的規格標線（`DimensionNode`）於 3.2b 支援可選標線分組／圖層屬性（例如溝槽幾何、氧化膜厚、間距），供複雜剖面分層切換顯示與匯出。工程規格沿用既有 `EngineeringSpec.measurement` 舊檔讀取，並支援被動對照多筆外部實測紀錄（含單位正規化與上下限差額），絕不覆寫設計真值。
+卡通圖上的規格標線（`DimensionNode`）於 3.2b 正式支援可選標線分組（`ProfileDocument.dimensionGroups[]` 與 `dimGroupId`）、穩定編號（`dimNumber`/`manualNumber`）、幾何特徵與量測位置（`featureKind`/`location`/`secondaryTargetNodeId`）、獨立文字座標（`labelX`/`labelY`/`manualLabelPos`）、去重鍵（`autoKey`）與關聯狀態（`status`/`statusReason`），與圖形群組（`GroupNode`）及未來製程站序完全分離，並相容舊版未綁定 `DimensionNode`。工程規格沿用既有 `EngineeringSpec.measurement` 舊檔讀取，並擴充 `EngineeringSpec.measurements[]` 支援被動對照多筆外部實測紀錄（含 Å／nm／μm 單位正規化與上下限差額），絕不覆寫設計真值。

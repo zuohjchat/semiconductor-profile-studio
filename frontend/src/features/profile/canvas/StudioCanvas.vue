@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { deepClone, getNodeBounds, nextUid } from '../commands/bus'
-import type { Artboard, BranchNode, FreePathNode, ProfileNode } from '../document/types'
+import type { Artboard, BranchNode, DimensionNode, FreePathNode, ProfileNode } from '../document/types'
 import { solveBranchGeometry } from '../geometry/primitives'
 import { computeSmartGuides } from '../geometry/smartGuides'
 import type { BezierAnchor, Point2D } from '../geometry/types'
 import ArtboardBar from '../panels/ArtboardBar.vue'
 import { TOOL_META, createNodeFromTool, type StudioStore } from '../state/studioStore'
+import AutoDimPreviewOverlay from './AutoDimPreviewOverlay.vue'
 import CanvasDefs from './CanvasDefs.vue'
 import CanvasNodes from './CanvasNodes.vue'
 import CanvasOverlay from './CanvasOverlay.vue'
@@ -25,6 +26,7 @@ type DragSession =
   | { kind: 'move'; pointerId: number; start: Point2D; origNodes: Record<string, ProfileNode> }
   | { kind: 'resize'; pointerId: number; nodeId: string; handle: 'e' | 's' | 'se'; start: Point2D; orig: ProfileNode }
   | { kind: 'branchTip'; pointerId: number; nodeId: string; orig: BranchNode }
+  | { kind: 'dimHandle'; pointerId: number; nodeId: string; part: 'dimLabel' | 'dimP1' | 'dimP2'; orig: DimensionNode }
   | { kind: 'bezierAnchor'; pointerId: number; nodeId: string; index: number; part: 'pt' | 'in' | 'out'; orig: FreePathNode }
   | { kind: 'penHandle'; pointerId: number; anchorIndex: number }
   | { kind: 'sem'; pointerId:number }
@@ -168,21 +170,25 @@ function handleEyedropper(nodeId: string | undefined) {
   props.store.showToast(`已吸取材料：${mat}（選取目標後再點擊即可套用）`)
 }
 function startHandleDrag(e: PointerEvent, target: SVGElement, world: Point2D): boolean {
-  const handle = target.dataset.handle
+  const handleEl = target.closest<SVGElement>('[data-handle]') ?? target
+  const handle = handleEl.dataset.handle
   if (handle === 'splitDivider') {
     svgEl.value?.setPointerCapture(e.pointerId)
     drag = { kind: 'splitDivider', pointerId: e.pointerId }
     return true
   }
-  const id = target.dataset.id
+  const id = handleEl.dataset.id
   if (!handle || !id) return false
   const orig = props.store.doc.value.nodes[id]
   if (!orig || orig.locked) return true
   svgEl.value?.setPointerCapture(e.pointerId)
-  if (handle === 'branchTip' && orig.type === 'branch') {
+  if ((handle === 'dimLabel' || handle === 'dimP1' || handle === 'dimP2') && orig.type === 'dimension') {
+    props.store.ui.selectedIds = [id]
+    drag = { kind: 'dimHandle', pointerId: e.pointerId, nodeId: id, part: handle, orig: deepClone(orig) }
+  } else if (handle === 'branchTip' && orig.type === 'branch') {
     drag = { kind: 'branchTip', pointerId: e.pointerId, nodeId: id, orig: deepClone(orig) }
   } else if ((handle === 'pt' || handle === 'in' || handle === 'out') && orig.type === 'path') {
-    drag = { kind: 'bezierAnchor', pointerId: e.pointerId, nodeId: id, index: Number(target.dataset.idx ?? 0), part: handle, orig: deepClone(orig) }
+    drag = { kind: 'bezierAnchor', pointerId: e.pointerId, nodeId: id, index: Number(handleEl.dataset.idx ?? 0), part: handle, orig: deepClone(orig) }
   } else if (handle === 'e' || handle === 's' || handle === 'se') {
     drag = { kind: 'resize', pointerId: e.pointerId, nodeId: id, handle, start: world, orig: deepClone(orig) }
   }
@@ -275,7 +281,11 @@ function applyMoveDrag(world: Point2D, session: Extract<DragSession, { kind: 'mo
   const next: Record<string, ProfileNode> = {}
   for (const [id, orig] of Object.entries(session.origNodes)) {
     const c = deepClone(orig)
-    if (c.type === 'dimension' || c.type === 'breakLine' || c.type === 'sectionLine') {
+    if (c.type === 'dimension') {
+      c.x1 += dx; c.x2 += dx; c.y1 += dy; c.y2 += dy
+      if (c.labelX !== undefined) c.labelX += dx
+      if (c.labelY !== undefined) c.labelY += dy
+    } else if (c.type === 'breakLine' || c.type === 'sectionLine') {
       c.x1 += dx; c.x2 += dx; c.y1 += dy; c.y2 += dy
     } else if (c.type === 'insetZoom') {
       c.x += dx; c.y += dy; c.viewX += dx; c.viewY += dy
@@ -332,6 +342,13 @@ function onPointerMove(e: PointerEvent) {
       if (drag.handle === 's' || drag.handle === 'se') c.h = Math.max(6, Math.round(c.h + (world.y - drag.start.y)))
       draftOverride.value = { [c.id]: c }
     }
+  } else if (drag.kind === 'dimHandle') {
+    const c = deepClone(drag.orig)
+    const wx = Math.round(world.x), wy = Math.round(world.y)
+    if (drag.part === 'dimLabel') { c.labelX = wx; c.labelY = wy; c.manualLabelPos = true }
+    else if (drag.part === 'dimP1') { c.x1 = wx; c.y1 = wy }
+    else { c.x2 = wx; c.y2 = wy }
+    draftOverride.value = { [c.id]: c }
   } else if (drag.kind === 'branchTip') {
     const solved = solveBranchGeometry(drag.orig, world)
     if (solved.ok) draftOverride.value = { [drag.nodeId]: { ...drag.orig, angleDeg: solved.data.angleDeg, length: solved.data.length } }
@@ -435,6 +452,7 @@ onUnmounted(() => {
               <CanvasNodes :store="store" :nodes="displayNodes" />
             </g>
             <SemOverlay v-if="refImg?.imageId" :store="store" :image="refImg" />
+            <AutoDimPreviewOverlay :store="store" />
             <CanvasOverlay :store="store" :nodes="displayNodes" :ghost-node="ghostNode" :pen-draft="penDraft" />
             <slot name="ghost" />
           </template>

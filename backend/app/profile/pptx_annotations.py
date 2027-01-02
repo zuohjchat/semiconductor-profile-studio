@@ -110,15 +110,24 @@ def _render_dimension(slide, node, sx, sy, border, font, node_name) -> tuple[int
         count += 2
     if text:
         mx, my = (p1x + p2x) / 2.0, (p1y + p2y) / 2.0
+        lx = sx(float(node["labelX"])) if isinstance(node.get("labelX"), (int, float)) else mx
+        ly = sy(float(node["labelY"])) if isinstance(node.get("labelY"), (int, float)) else my
+        if math.hypot(lx - mx, ly - my) > 0.14:
+            _add_connector(
+                slide, mx, my, lx, ly,
+                color_hex=border, width_pt=0.65, dash="sysDot",
+                name=f"Dim Leader: {node_name}",
+            )
+            count += 1
         pill_w = _estimate_pill_width(text, 8.2)
         pill_h = 0.20
         _add_rect(
-            slide, mx - pill_w / 2.0, my - pill_h / 2.0, pill_w, pill_h,
-            rounded=True, radius_ratio=0.16, fill_hex="#FFFFFF", stroke_hex=None, width_pt=0,
+            slide, lx - pill_w / 2.0, ly - pill_h / 2.0, pill_w, pill_h,
+            rounded=True, radius_ratio=0.16, fill_hex="#FFFFFF", stroke_hex="#CBD5E1", width_pt=0.6,
             name=f"Dim Mask: {node_name}",
         )
         _add_textbox(
-            slide, mx - pill_w / 2.0, my - pill_h / 2.0, pill_w, pill_h,
+            slide, lx - pill_w / 2.0, ly - pill_h / 2.0, pill_w, pill_h,
             text, font_name=font, font_pt=8.2, color="#0F172A", bold=True,
             name=f"Dim Text: {node_name}",
         )
