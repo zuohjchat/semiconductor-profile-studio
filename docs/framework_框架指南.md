@@ -7,7 +7,7 @@
     python run.py check
     python run.py start
 
-本機開啟 http://127.0.0.1:8000/ 。doctor 只診斷工具、連接埠及已安裝的資料介面。setup 重裝依賴。check 重新建置並寫 health.json，failed 須先修正，review 要人審查，skipped 不代表成功。沒有獨立 Git 基準時先核對來源，再在新產品目錄初始化 Git 並提交已審查檔案。用 Ctrl+C 停機。企業部署另看下文。
+本機開啟 http://127.0.0.1:8787/ 。doctor 只診斷工具、連接埠及已安裝的資料介面。setup 重裝依賴。check 重新建置並寫 health.json，failed 須先修正，review 要人審查，skipped 不代表成功。沒有獨立 Git 基準時先核對來源，再在新產品目錄初始化 Git 並提交已審查檔案。用 Ctrl+C 停機。企業部署另看下文。
 
 ## 與 AI 一起擴充產品
 

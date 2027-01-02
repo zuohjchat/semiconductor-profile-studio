@@ -11,7 +11,20 @@
     python run.py check
     python run.py start
 
-開啟 http://127.0.0.1:8000/。企業模式先完成 HTTPS 與身分設定（見 `auth-mode.txt` 與 [框架指南](docs/framework_框架指南.md#身分及發布界線)）。示意頁無正式儲存，逾時只嘗試暫存本分頁合成文字 30 分鐘，勿輸入敏感資料。
+開啟 http://127.0.0.1:8787/。企業模式先完成 HTTPS 與身分設定（見 `auth-mode.txt` 與 [框架指南](docs/framework_框架指南.md#身分及發布界線)）。示意頁無正式儲存，逾時只嘗試暫存本分頁合成文字 30 分鐘，勿輸入敏感資料。
+
+## 背景執行與開機（登入後）自動啟動
+
+預設埠為 `8787`（`scripts/doctor.py` 的 `DEFAULT_PORT`）。需先在該系統完成 `setup` 與 `check`，Windows 與 WSL 各自獨立安裝依賴。
+
+- Windows（PowerShell，於專案根目錄）：
+  - `scripts\windows\start-background.ps1`：背景啟動，log 寫入 `logs\studio.log`，PID 寫入 `run\studio.pid`。
+  - `scripts\windows\status.ps1`、`scripts\windows\stop.ps1`：查詢與停止。
+  - `scripts\windows\install-autostart.ps1`：建立「登入後自動啟動」工作排程器任務 `ProfileStudio`（不需系統管理員權限）；`uninstall-autostart.ps1` 移除。
+- WSL／Linux（bash）：`scripts/linux/start-background.sh`、`status.sh`、`stop.sh`。
+
+服務綁定 `127.0.0.1`，`local` 認證僅允許本機連入，區網其他電腦無法存取。
+
 
 ## 換新 AI 或一般 CLI 接手
 

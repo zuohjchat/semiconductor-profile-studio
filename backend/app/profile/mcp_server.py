@@ -7,7 +7,7 @@ and isolated AI Candidate workflow — never directly mutating working drawings 
 Usage:
     uv run --directory backend python -m app.profile.mcp_server
 Environment variables:
-    PROFILE_STUDIO_URL     Loopback URL of a local demo (default: http://127.0.0.1:8000)
+    PROFILE_STUDIO_URL     Loopback URL of a local demo (default: http://127.0.0.1:8787)
 
 Enterprise forwarding requires a separately approved delegated identity and is disabled.
 """
@@ -191,7 +191,7 @@ def _text_only(value):
 
 class ProfileMcpBridge:
     def __init__(self, base_url: str | None = None, client: httpx.Client | None = None):
-        self.base_url = (base_url or os.getenv("PROFILE_STUDIO_URL", "http://127.0.0.1:8000")).rstrip("/")
+        self.base_url = (base_url or os.getenv("PROFILE_STUDIO_URL", "http://127.0.0.1:8787")).rstrip("/")
         url = urlsplit(self.base_url)
         if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"}
                 or url.username is not None or url.password is not None or url.path or url.query or url.fragment):

@@ -8,3 +8,6 @@ __pycache__/
 .env*
 /health.json
 /health.json.tmp
+/run/
+/logs/
+/backend/data/
