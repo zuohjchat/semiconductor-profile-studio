@@ -40,9 +40,9 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 已完成底圖兩點校正、局部 ROI 邊界輔助描圖轉可編輯路徑、大圖文字 AI 保護、公版深度淨化、SiC Double Trench 雙版面 Excel/CSV 解析與 MCP 知識卡片／固定版模組／Flow 補值審查，以及 Headless Bundle 同步檢查（`python run.py check`）。依 HD-23 不做真實 TEM/SEM 標線器、Benchmark 跨圖重定位與含原圖 SEM 成果匯出。
 
-## 後續 Phase 4 Wave 2｜看懂實驗差異
+## Phase 4 Wave 2｜比較功能已在 main，交付驗收中
 
-依 docs/product 當波規格打通 Step、Final Product 與 Engineering Diff，雙向定位、捲簾、並排、目標與推演雙態疊圖與會議輸出。依 acceptance.md 和 AI 架構第九節驗證偏差、無法對應切面、外部候選與人工修正成本。跑 python run.py check，回報可靠範圍與限制。
+沿用現有比較工作區與命令入口，依 acceptance.md「4.2 比較正確性回歸」先重現再修復。核對採用前後基準不變、規格缺失、版本及單位、本站與全流程判定。分別提供核心測試、實際畫面與出版成品證據，未驗證項目明列。保留並驗證 Step、Final Product 與 Engineering Diff，雙向定位、捲簾、並排、目標與推演雙態疊圖與會議輸出。依 acceptance.md 和 AI 架構第九節驗證偏差、無法對應切面、外部候選與人工修正成本。跑 python run.py check，回報可靠範圍與限制。
 
 ## 後續回饋
 
