@@ -2,8 +2,8 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前施工**　4.1 已知缺陷與 4.2 一併交付，見 HANDOFF_PROMPTS.md。
-- **上輪施工者回報**：**Phase 3 Wave 2b 收斂與 Phase 4 Wave 1（製程時間軸＋跨 Layer 工程規格檢查）已於 `feat/studio-process-timeline` 分支完成本機單元測試、後端整合測試與真實 Chrome 瀏覽器驗證**（依 HD-23、HD-24，詳見 [roadmap-and-workplan.md](roadmap-and-workplan.md) 與 [operations.md](operations.md)）。企業實務 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 仍待企業環境驗證。
+- **目前施工**　直接於 `main` 進行（依 **HD-25**，不再建立任何開發分支）；4.1 已知缺陷與 4.2 工程比較及專業出版一併交付，見 [HANDOFF_PROMPTS.md](HANDOFF_PROMPTS.md)。
+- **上輪整合基準**：Phase 3 Wave 2b 收斂與 Phase 4 Wave 1（製程時間軸＋跨 Layer 工程規格檢查）已完整整合至 `main`（基準 `1942f0c`，歷史開發分支已清理），並通過本機單元測試、後端整合測試與真實 Chrome 瀏覽器驗證（依 HD-23、HD-24，詳見 [roadmap-and-workplan.md](roadmap-and-workplan.md) 與 [operations.md](operations.md)）。企業實務 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 仍待企業環境驗證。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準

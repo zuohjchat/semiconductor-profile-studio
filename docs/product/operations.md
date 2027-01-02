@@ -119,8 +119,13 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 
 4. `frontend/src/shared/workspace.ts` 的 `requestScope` 接受可選 AI 取消訊號，同時保留登入工作區的撤銷訊號。
 
+## 開發與版本控管流程（HD-25）
+
+- 本專案統一直接於 `main` 開發、測試、Commit 與 Push，不為 Phase、Wave、功能、修復或 Review 建立額外分支。
+- 透過多個清楚且具邏輯意義的 Commit、Tag 與版本紀錄維持可追溯性；禁止 force push `main`，不得使用破壞性 reset 掩蓋差異或覆蓋未提交之合法修改。
+
 ## 上游選擇性升級方式
-遵循 `docs/framework_框架指南.md` 規範，升級時於 `app-starter` 比對 `git diff db3ee89546ab5ea666efef5e7a03894418978742 <新SHA> -- frontend/src/shared backend/app/identity.py scripts .github`，在獨立分支逐項移植並執行 `python run.py check` 與實機驗證，嚴禁整包覆蓋。
+遵循 `docs/framework_框架指南.md` 規範，升級時於 `app-starter` 比對 `git diff db3ee89546ab5ea666efef5e7a03894418978742 <新SHA> -- frontend/src/shared backend/app/identity.py scripts .github`，直接於 `main` 逐項移植並執行 `python run.py check` 與實機驗證，嚴禁整包覆蓋。
 
 ## 相關研究倉
 - 公開文獻、論文原圖與逐站推演研究保留於 `zuohjchat/semiconductor-profile-lab`（研究基準 Commit `061b4cb67976f91ace20088d835a7c4cb0fdacf5`）。
