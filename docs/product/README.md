@@ -2,7 +2,7 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前施工**　3.2b 核心已在 main（dc3a85b）。本次由 Anthropic 一次交付標線正確性修復、操作精修及 Phase 4 Wave 1 製程演進與跨站設計規格檢查。4.1 仍待實作，依 [交接](HANDOFF_PROMPTS.md) 及 [驗收](acceptance.md) 判定。
+- **目前施工**　3.2b 核心已在 main（dc3a85b）。本次由 Antigravity 一次交付標線正確性修復、操作精修及 Phase 4 Wave 1 製程演進與跨站設計規格檢查。4.1 仍待實作，依 [交接](HANDOFF_PROMPTS.md) 及 [驗收](acceptance.md) 判定。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準
