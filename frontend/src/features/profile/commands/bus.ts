@@ -8,12 +8,12 @@ import { applyWave2Command } from './wave2Handlers'
 import { applyDimensionCommand, assignUniqueNumbersToClonedDimensions, refreshDimensionNodeLabel } from './dimensionHandlers'
 import { applyFlowCommand } from '../process/flowHandlers'
 import {
-  checkFlowEditGuard,
-  isCanvasStepEditCommand,
+  checkLiveFlowEditGuard,
   isMultiIdGeneratorCommand,
-  persistCanvasEditsToActiveStep,
+  persistCanvasEditsToTarget,
   projectFlowActiveStepOnDoc,
   recordExecutedStepCommand,
+  type LiveStepTarget,
 } from '../process/stepBridge'
 import { detachDimensionsForRemovedTargets, detachParametricDimensionsOnConvert, syncDimensionsForNodes } from '../annotations/specDimensions'
 import { applyAlignment, applyAutoTidy, applyBooleanOp, applyZOrder, convertNodeToPath, deepClone, getActiveArtboard, getNodeBounds, isDescendantOf, mirrorNodeX, nextUid, shiftNode, validateNodeGeometry, withReplayIds } from './operations'
@@ -417,18 +417,30 @@ export class ProfileCommandBus {
     const affectedIds: string[] = []
     const warnings: string[] = []
 
-    const hasFlowCmd = cmds.some((c) => c.type.startsWith('flow.'))
-    const guard = checkFlowEditGuard(working, cmds)
-    if (guard.error) return guard.error
-    const hasCanvasEditsOnFlowAb = guard.trackCanvasEdits
-    const baseAbIdBefore = guard.baseAbId
+    let pendingTarget: LiveStepTarget | null = null
+    let pendingStepCmds: SemanticCommand[] = []
 
-    const recordedStepCmds: SemanticCommand[] = []
+    const flushPendingStepEdits = (): boolean => {
+      if (pendingStepCmds.length === 0 || !pendingTarget) return true
+      const persisted = persistCanvasEditsToTarget(working, pendingTarget, pendingStepCmds)
+      pendingStepCmds = []
+      pendingTarget = null
+      return persisted
+    }
+
     for (let i = 0; i < cmds.length; i++) {
       const cmd = cmds[i]
-      const trackForStep = hasCanvasEditsOnFlowAb && isCanvasStepEditCommand(cmd)
-      const preNodeIds = trackForStep && isMultiIdGeneratorCommand(cmd)
-        ? new Set(getActiveArtboard(working, baseAbIdBefore).nodeIds)
+      const isFlowCmd = cmd.type.startsWith('flow.')
+      if (isFlowCmd) {
+        if (!flushPendingStepEdits()) {
+          return { ok: false, code: 'INVALID_COMMAND', reason: '無法將前段畫布修改保存至原製程站點，整批命令已安全回滾', commandIndex: i }
+        }
+      }
+
+      const liveGuard = isFlowCmd ? { trackForStep: false, target: null } : checkLiveFlowEditGuard(working, cmd)
+      if (liveGuard.error) return { ...liveGuard.error, commandIndex: i }
+      const preNodeIds = liveGuard.trackForStep && liveGuard.target && isMultiIdGeneratorCommand(cmd)
+        ? new Set(getActiveArtboard(working, liveGuard.target.baseAbId).nodeIds)
         : null
 
       const res = applySingleCommand(working, cmd, provenance)
@@ -440,15 +452,16 @@ export class ProfileCommandBus {
       if (res.affectedIds) affectedIds.push(...res.affectedIds)
       if (res.warnings) warnings.push(...res.warnings)
 
-      if (trackForStep) {
-        recordExecutedStepCommand(cmd, res.createdIds, preNodeIds, working, baseAbIdBefore, recordedStepCmds)
+      if (isFlowCmd && working.processFlow) {
+        projectFlowActiveStepOnDoc(working, replayMiniDocWithBus)
+      } else if (liveGuard.trackForStep && liveGuard.target) {
+        pendingTarget = liveGuard.target
+        recordExecutedStepCommand(cmd, res.createdIds, preNodeIds, working, liveGuard.target.baseAbId, pendingStepCmds)
       }
     }
 
-    if (hasCanvasEditsOnFlowAb && working.processFlow && recordedStepCmds.length > 0) {
-      persistCanvasEditsToActiveStep(working, baseAbIdBefore, recordedStepCmds)
-    } else if (hasFlowCmd && working.processFlow) {
-      projectFlowActiveStepOnDoc(working, replayMiniDocWithBus)
+    if (!flushPendingStepEdits()) {
+      return { ok: false, code: 'INVALID_COMMAND', reason: '無法將畫布修改保存至目標製程站點，整批命令已安全回滾' }
     }
 
     if (provenance === 'ai_candidate') {

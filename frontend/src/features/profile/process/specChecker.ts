@@ -48,9 +48,18 @@ function resolveSnapshotForRule(
   scope: DesignSpecRule['scope'],
   stepId?: string,
 ): { nodes: Record<string, ProfileNode>; trusted: boolean; untrustedReason?: string; stepCode?: string; stepName?: string; artboard?: Artboard } {
-  if (scope === 'single_doc' || !timeline) {
+  if (scope === 'single_doc') {
     const ab = doc.artboards.find((a) => a.id === doc.activeArtboardId) ?? doc.artboards[0]
     return { nodes: doc.nodes, trusted: true, artboard: ab }
+  }
+  if (!timeline) {
+    const ab = doc.artboards.find((a) => a.id === doc.activeArtboardId) ?? doc.artboards[0]
+    return {
+      nodes: {},
+      trusted: false,
+      untrustedReason: '文件尚未建立製程 Flow，無法取得指定站點或 Final 工程資料',
+      artboard: ab,
+    }
   }
   const secDef = doc.processFlow?.sections.find((s) => s.id === timeline.sectionId)
   const ab = doc.artboards.find((a) => a.id === secDef?.baseArtboardId) ?? doc.artboards[0]
@@ -125,6 +134,15 @@ function resolveSingleTerm(
     termScope = rule.scope === 'step_before' && ref.stepId === rule.stepId ? 'step_before' : 'step_after'
   } else {
     termScope = rule.scope
+  }
+
+  if (!timeline && (termScope !== 'single_doc' || ref.stepId || ref.phase)) {
+    return {
+      ok: false,
+      status: 'insufficient_data',
+      reason: '文件尚未建立製程 Flow，無法讀取指定站點或 Final 工程來源',
+      sourceRef: { stepId: termStepId, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || '缺少製程 Flow' },
+    }
   }
 
   const ctx = resolveSnapshotForRule(doc, timeline, termScope, termStepId)
@@ -218,6 +236,9 @@ export function evaluateDesignRule(
   })
 
   if (rule.enabled === false) return makeEarly('not_applicable', '此規則已停用')
+  if (!timeline && rule.scope !== 'single_doc') {
+    return makeEarly('insufficient_data', '文件尚未建立製程 Flow，無法評估指定站點或 Final 設計規格（單圖規則不受影響）')
+  }
   if (rule.sectionId && timeline && rule.sectionId !== timeline.sectionId) {
     return makeEarly('not_applicable', `規則屬於其他切面 (${rule.sectionId})`)
   }

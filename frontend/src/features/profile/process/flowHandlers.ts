@@ -8,6 +8,7 @@ import {
   hasStepDependencyCycle,
   previewReimportSteps,
 } from './engine'
+import { applyReimportDiffToFlow } from './reimportDiff'
 import { validateDesignSpecRule } from './specChecker'
 import type {
   ProcessFlowModel,
@@ -145,89 +146,22 @@ export function applyFlowCommand(
       if (!initRes?.ok) return initRes
       flow = doc.processFlow!
     }
-    const secId = flow.activeSectionId
     const diff = previewReimportSteps(flow.steps, cmd.rows, doc)
     const policy = cmd.unmatchedPolicy ?? (cmd.keepUnmatched === true ? 'keep' : cmd.keepUnmatched === false ? 'remove' : undefined)
     if (diff.removed.length > 0 && policy === undefined) {
       return {
         ok: false,
         code: 'INVALID_COMMAND',
-        reason: `重新匯入有 ${diff.removed.length} 個既有站點未匹配（其中 ${diff.removedWithWorkCount} 站含圖面、規格、量測或變體成果），請先預覽差異並明確指定保留 (keep) 或移除 (remove)`,
+        reason: `重新匯入有 ${diff.removed.length} 個既有站點未匹配（其中 ${diff.removedWithWorkCount} 站含圖面、規格、量測或變體成果${diff.pendingPairingCount > 0 ? `，另有 ${diff.pendingPairingCount} 列待配對` : ''}），請先預覽差異並明確指定保留 (keep) 或移除 (remove)`,
       }
     }
-    const createdIds: string[] = []
-    const affectedIds: string[] = []
-    const nextSteps: ProcessStepInstance[] = []
-    const byId = new Map(flow.steps.map((s) => [s.id, s]))
-
-    for (const m of diff.matched) {
-      const prev = byId.get(m.existingId)!
-      prev.stepCode = m.incoming.stepCode
-      prev.name = m.incoming.name
-      prev.order = m.newOrder
-      prev.category = m.incoming.category ?? prev.category
-      if (m.incoming.keyStep !== undefined) prev.keyStep = m.incoming.keyStep
-      prev.sourceRow = m.incoming.sourceRow
-      prev.sourceSheet = m.incoming.sourceSheet
-      if (m.incoming.rawParams) prev.rawParams = deepClone(m.incoming.rawParams)
-      prev.rawUnit = m.incoming.rawUnit ?? prev.rawUnit
-      prev.sourceNote = m.incoming.sourceNote ?? prev.sourceNote
-      nextSteps.push(prev)
-      affectedIds.push(prev.id)
-    }
-
-    for (const a of diff.added) {
-      const id = nextUid('stp')
-      const mode = cmd.defaultMode ?? 'pending'
-      const step: ProcessStepInstance = {
-        id,
-        sourceKey: a.incoming.sourceKey,
-        stepCode: a.incoming.stepCode,
-        name: a.incoming.name,
-        order: a.newOrder,
-        category: a.incoming.category,
-        keyStep: a.incoming.keyStep,
-        sourceRow: a.incoming.sourceRow,
-        sourceSheet: a.incoming.sourceSheet,
-        rawParams: a.incoming.rawParams ? deepClone(a.incoming.rawParams) : undefined,
-        rawUnit: a.incoming.rawUnit,
-        sourceNote: a.incoming.sourceNote,
-        sections: {
-          [secId]: {
-            sectionId: secId,
-            mode,
-            syncState: mode === 'pending' ? 'pending' : 'synced',
-          },
-        },
-      }
-      nextSteps.push(step)
-      createdIds.push(id)
-    }
-
-    const extraWarnings = [...diff.warnings]
-    if (policy === 'keep' && diff.removed.length > 0) {
-      let tailOrder = nextSteps.length + 1
-      for (const r of diff.removed) {
-        r.existing.order = tailOrder++
-        nextSteps.push(r.existing)
-      }
-      extraWarnings.push(`已保留 ${diff.removed.length} 個未匹配既有站點（移至流程尾端）`)
-    } else if (policy === 'remove' && diff.removed.length > 0) {
-      const removedIdSet = new Set(diff.removed.map((r) => r.existing.id))
-      for (const v of flow.variants) {
-        for (const rid of removedIdSet) delete v.stepOverrides[rid]
-      }
-      const affectedChecks = (doc.designChecks ?? []).filter(
-        (c) => (c.stepId && removedIdSet.has(c.stepId)) || c.terms.some((t) => t.ref.stepId && removedIdSet.has(t.ref.stepId)),
-      )
-      if (affectedChecks.length > 0) {
-        extraWarnings.push(`已移除 ${diff.removed.length} 個站點；有 ${affectedChecks.length} 項規格規則引用已移除站點，請核對更新`)
-      }
-    }
-
-    nextSteps.sort((a, b) => a.order - b.order)
-    nextSteps.forEach((s, i) => { s.order = i + 1 })
-    flow.steps = nextSteps
+    const { createdIds, affectedIds, warnings: extraWarnings } = applyReimportDiffToFlow(
+      flow,
+      doc,
+      diff,
+      policy ?? 'keep',
+      cmd.defaultMode ?? 'pending',
+    )
     if (cmd.sourceFile) {
       flow.sourceFile = {
         name: cmd.sourceFile.name,
@@ -235,9 +169,6 @@ export function applyFlowCommand(
         importedAt: new Date().toISOString(),
         rowCount: cmd.rows.length,
       }
-    }
-    if (flow.activeStepId !== 'final' && !flow.steps.some((s) => s.id === flow!.activeStepId)) {
-      flow.activeStepId = flow.steps[0]?.id ?? 'final'
     }
     return { ok: true, createdIds, affectedIds, warnings: extraWarnings.length ? extraWarnings : undefined }
   }

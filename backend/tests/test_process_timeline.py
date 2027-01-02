@@ -36,6 +36,25 @@ def test_parse_356_step_csv_and_xlsx_preserves_leading_zeros_and_rejects_formula
     assert "公式" in parsed_bad["issues"][0]["reason"]
 
 
+def test_parse_same_step_code_distinct_names_produces_distinct_order_independent_keys():
+    # Architect Defect 1: 010 Etch and 010 Clean without formal UID must NOT share the same sourceKey!
+    csv_a = b"StepCode,StepName,Value,Unit\n010,Etch,100,nm\n010,Clean,50,nm\n"
+    csv_b = b"StepCode,StepName,Value,Unit\n010,Clean,50,nm\n010,Etch,100,nm\n"
+    pa = parse_flow_table_bytes(csv_a, "a.csv")
+    pb = parse_flow_table_bytes(csv_b, "b.csv")
+    ka = {r["name"]: r["sourceKey"] for r in pa["rows"]}
+    kb = {r["name"]: r["sourceKey"] for r in pb["rows"]}
+    assert ka["Etch"] != ka["Clean"]
+    assert ka["Etch"] == kb["Etch"]
+    assert ka["Clean"] == kb["Clean"]
+
+    # Duplicate (010, Clean) without UID must NOT fabricate order-dependent keys
+    csv_dup = b"StepCode,StepName,Value,Unit\n010,Clean,50,nm\n010,Clean,60,nm\n"
+    pd = parse_flow_table_bytes(csv_dup, "dup.csv")
+    assert pd["rows"][0]["sourceKey"] is None
+    assert pd["rows"][1]["sourceKey"] is None
+
+
 def test_public_sanitizer_strips_private_process_flow_and_design_checks():
     doc = {
         "schemaVersion": "1.0.0",
@@ -228,3 +247,66 @@ def test_headless_cli_regression_for_four_confirmed_defects():
     r_raw, _ = runner.invoke({"action": "evaluate_checks", "document": raw_doc})
     assert r_raw["ok"] is True
     assert r_raw["designChecks"]["results"][0]["status"] == "insufficient_data"
+
+
+def test_headless_cli_architect_defects_mixed_batch_and_missing_timeline():
+    runner = HeadlessCoreRunner()
+    base_doc = {
+        "schemaVersion": "1.0.0",
+        "id": "doc_hl_arch",
+        "name": "HL_Arch",
+        "updatedAt": "2027-01-02T00:00:00.000Z",
+        "pubStyle": "corporate",
+        "activeArtboardId": "ab_1",
+        "artboards": [{"id": "ab_1", "name": "A-A'", "width": 840, "height": 520, "scaleMode": "calibrated", "calibration": {"pxPerUm": 100, "unit": "um"}, "nodeIds": ["ly_n"]}],
+        "nodes": {
+            "ly_n": {
+                "id": "ly_n", "type": "layer", "name": "N", "x": 40, "y": 200, "w": 500, "h": 40,
+                "mat": "oxide", "label": "N", "thin": False, "visible": True, "locked": False,
+                "specs": {"thickness": {"designValue": 200, "nominal": 200, "min": 150, "max": 250, "unit": "nm"}},
+            }
+        },
+        "bindings": [],
+        "components": [],
+        "designChecks": [
+            {
+                "id": "chk_no_flow_final", "name": "Final Without Flow", "scope": "final", "exprKind": "single_value",
+                "terms": [{"ref": {"nodeId": "ly_n", "paramKey": "thickness"}, "sign": 1}],
+                "min": 150, "max": 250, "unit": "nm",
+            },
+            {
+                "id": "chk_single_ok", "name": "Single Doc OK", "scope": "single_doc", "exprKind": "single_value",
+                "terms": [{"ref": {"nodeId": "ly_n", "paramKey": "thickness"}, "sign": 1}],
+                "min": 150, "max": 250, "unit": "nm",
+            },
+        ],
+        "provenance": {"source": "user_specified"},
+    }
+
+    # Defect 4: Without processFlow, final rule must NOT pass (insufficient_data), while single_doc passes
+    r_no_flow, _ = runner.invoke({"action": "evaluate_checks", "document": base_doc})
+    assert r_no_flow["ok"] is True
+    by_id = {r["ruleId"]: r for r in r_no_flow["designChecks"]["results"]}
+    assert by_id["chk_no_flow_final"]["status"] == "insufficient_data"
+    assert by_id["chk_single_ok"]["status"] == "pass"
+
+    # Defect 3: Mixed batch [node.update(N -> NEW), flow.set_active(final)] persists NEW across re-projection!
+    r_init, _ = runner.invoke({
+        "action": "dispatch", "document": base_doc, "provenance": "user_specified",
+        "commands": [{"type": "flow.init", "name": "F", "seedFromCurrentArtboard": True, "initialStepCode": "S010", "initialStepName": "Init"}],
+    })
+    assert r_init["ok"] is True
+    r_mixed, _ = runner.invoke({
+        "action": "dispatch", "document": r_init["document"], "provenance": "user_specified",
+        "commands": [
+            {"type": "node.update", "id": "ly_n", "patch": {"name": "NEW", "label": "NEW"}},
+            {"type": "flow.set_active", "stepId": "final"},
+        ],
+    })
+    assert r_mixed["ok"] is True
+    assert r_mixed["document"]["processFlow"]["activeStepId"] == "final"
+    assert r_mixed["document"]["nodes"]["ly_n"]["name"] == "NEW"
+    # Re-project via evaluate_checks -> still NEW!
+    r_reproj, _ = runner.invoke({"action": "evaluate_checks", "document": r_mixed["document"]})
+    assert r_reproj["ok"] is True
+    assert r_mixed["document"]["processFlow"]["steps"][0]["sections"][r_mixed["document"]["processFlow"]["activeSectionId"]]["checkpoint"]["nodes"]["ly_n"]["name"] == "NEW"

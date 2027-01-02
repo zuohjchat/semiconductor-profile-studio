@@ -56,6 +56,8 @@ def _parse_rows_from_matrix(
     rows: list[dict[str, Any]] = []
     issues: list[dict[str, Any]] = []
     seen_name_counts: dict[str, int] = {}
+    code_name_counts: dict[tuple[str, str], int] = {}
+    valid_entries: list[tuple[int, list[str], str, str]] = []
 
     for row_idx, raw_row in enumerate(matrix[1:], start=2):
         # Reject formula cells explicitly — never execute external formulas!
@@ -72,14 +74,14 @@ def _parse_rows_from_matrix(
         if all(not str(c).strip() for c in raw_row):
             continue
 
-        def _cell(field: str) -> str:
+        def _read_cell(r: list[str], field: str) -> str:
             ci = col_map.get(field)
-            if ci is None or ci < 0 or ci >= len(raw_row):
+            if ci is None or ci < 0 or ci >= len(r):
                 return ""
-            return str(raw_row[ci]).strip()
+            return str(r[ci]).strip()
 
-        step_code = _cell("stepCode")
-        name = _cell("name")
+        step_code = _read_cell(raw_row, "stepCode")
+        name = _read_cell(raw_row, "name")
         if not step_code or not name:
             issues.append({
                 "row": row_idx,
@@ -90,6 +92,20 @@ def _parse_rows_from_matrix(
             continue
 
         seen_name_counts[name] = seen_name_counts.get(name, 0) + 1
+        code_name_counts[(step_code, name)] = code_name_counts.get((step_code, name), 0) + 1
+        valid_entries.append((row_idx, raw_row, step_code, name))
+
+    has_unit_col = "unit" in col_map
+    has_category_col = "category" in col_map
+    has_note_col = "note" in col_map
+
+    for row_idx, raw_row, step_code, name in valid_entries:
+        def _cell(field: str) -> str:
+            ci = col_map.get(field)
+            if ci is None or ci < 0 or ci >= len(raw_row):
+                return ""
+            return str(raw_row[ci]).strip()
+
         raw_val_str = _cell("value")
         raw_params: dict[str, str | float] | None = None
         if raw_val_str:
@@ -107,22 +123,40 @@ def _parse_rows_from_matrix(
                     "reason": f"第 {row_idx} 列參數「{raw_val_str}」非純數值，已原樣保留文字",
                 })
 
-        unit_str = _cell("unit") or None
+        unit_cell = _cell("unit")
+        unit_str: str | None = unit_cell if has_unit_col else None
+        cat_cell = _cell("category")
+        cat_str: str | None = cat_cell if has_category_col else None
+        note_cell = _cell("note")
+        note_str: str | None = note_cell if has_note_col else None
+
         key_raw = _cell("keyStep").lower()
         key_step = key_raw in ("1", "true", "yes", "y", "是", "key") if key_raw else False
-        source_key = _cell("sourceKey") or f"{sheet_name}:{step_code}:{seen_name_counts[name]}"
+        explicit_sk = _cell("sourceKey")
+        if explicit_sk:
+            source_key: str | None = explicit_sk
+            source_key_explicit = True
+        elif code_name_counts[(step_code, name)] == 1:
+            # Deterministic order-independent key for unique (stepCode, name) within sheet
+            source_key = f"auto:{sheet_name}:{step_code}:{name}"
+            source_key_explicit = False
+        else:
+            # Duplicate (stepCode, name) without explicit UID — NEVER fabricate order-dependent key!
+            source_key = None
+            source_key_explicit = False
 
         rows.append({
             "sourceKey": source_key,
+            "sourceKeyExplicit": source_key_explicit,
             "stepCode": step_code,  # Leading zeros preserved as string!
             "name": name,
-            "category": _cell("category") or None,
+            "category": cat_str,
             "keyStep": key_step,
             "sourceRow": row_idx,
             "sourceSheet": sheet_name,
             "rawParams": raw_params,
             "rawUnit": unit_str,
-            "sourceNote": _cell("note") or None,
+            "sourceNote": note_str,
         })
 
     duplicate_names = [k for k, v in seen_name_counts.items() if v > 1]

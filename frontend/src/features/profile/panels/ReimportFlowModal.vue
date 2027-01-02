@@ -166,6 +166,18 @@ function confirmImport() {
           </div>
         </div>
 
+        <!-- Ambiguous / Pending Pairing items -->
+        <div v-if="diff.pendingPairing.length" class="rim-box warn">
+          <div class="rim-box-title">⚠ 待配對站點（{{ diff.pendingPairing.length }} 筆，不可按順序猜配，已保護既有站點）</div>
+          <div class="rim-list">
+            <div v-for="p in diff.pendingPairing.slice(0, 10)" :key="p.incomingIndex" class="rim-item">
+              <span class="rim-code">{{ p.incoming.stepCode }}</span>
+              <span class="rim-name">{{ p.incoming.name }}</span>
+              <span class="rim-muted">{{ p.reason }}</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Added & Modified preview -->
         <div v-if="diff.added.length" class="rim-box neutral">
           <div class="rim-box-title">＋ 新增站點（{{ diff.added.length }} 站，預設標為「待補」）</div>

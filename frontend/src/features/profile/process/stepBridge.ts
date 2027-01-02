@@ -150,6 +150,49 @@ export function recordExecutedStepCommand(
   out.push(deepClone(cmd))
 }
 
+export interface LiveStepTarget {
+  stepId: string
+  sectionId: string
+  variantId: string
+  baseAbId: string
+}
+
+export function checkLiveFlowEditGuard(
+  doc: ProfileDocument,
+  cmd: SemanticCommand,
+): { trackForStep: boolean; target: LiveStepTarget | null; error?: { ok: false; code: 'INVALID_COMMAND'; reason: string } } {
+  const flow = doc.processFlow
+  if (!flow || !isCanvasStepEditCommand(cmd)) return { trackForStep: false, target: null }
+  const secDef = flow.sections.find((s) => s.id === flow.activeSectionId)
+  const baseAbId = secDef?.baseArtboardId ?? doc.activeArtboardId
+  const cmdAbId = 'artboardId' in cmd && typeof cmd.artboardId === 'string' ? cmd.artboardId : doc.activeArtboardId
+  if (cmdAbId !== baseAbId) return { trackForStep: false, target: null }
+  if (flow.activeStepId === 'final') {
+    return {
+      trackForStep: false,
+      target: null,
+      error: { ok: false, code: 'INVALID_COMMAND', reason: 'Final 為衍生結果檢視，請先切換至指定製程站的「出站」狀態再進行編輯' },
+    }
+  }
+  if (flow.viewPhase === 'before') {
+    return {
+      trackForStep: false,
+      target: null,
+      error: { ok: false, code: 'INVALID_COMMAND', reason: '目前為「進站」唯讀檢視，請切換至「出站」狀態再進行編輯' },
+    }
+  }
+  const activeVar = getActiveVariant(flow)
+  return {
+    trackForStep: true,
+    target: {
+      stepId: flow.activeStepId,
+      sectionId: flow.activeSectionId,
+      variantId: activeVar?.id ?? flow.activeVariantId,
+      baseAbId,
+    },
+  }
+}
+
 export function checkFlowEditGuard(
   doc: ProfileDocument,
   cmds: SemanticCommand[],
@@ -172,24 +215,23 @@ export function checkFlowEditGuard(
   return { trackCanvasEdits, baseAbId }
 }
 
-export function persistCanvasEditsToActiveStep(
+export function persistCanvasEditsToTarget(
   working: ProfileDocument,
-  baseAbId: string,
+  target: LiveStepTarget,
   recordedStepCmds: SemanticCommand[],
-): void {
+): boolean {
   const flow = working.processFlow
-  if (!flow || recordedStepCmds.length === 0) return
-  const secId = flow.activeSectionId
-  const activeVar = getActiveVariant(flow)
-  const step = flow.steps.find((s) => s.id === flow.activeStepId)
-  if (!step) return
-  const curState = getEffectiveSectionState(step, secId, activeVar)
+  if (!flow || recordedStepCmds.length === 0) return false
+  const step = flow.steps.find((s) => s.id === target.stepId)
+  if (!step) return false
+  const activeVar = getActiveVariant(flow, target.variantId)
+  const curState = getEffectiveSectionState(step, target.sectionId, activeVar)
   if (curState.mode === 'checkpoint' || curState.mode === 'manual_override') {
-    const updatedSnap = extractSnapshotFromArtboard(working, baseAbId)
+    const updatedSnap = extractSnapshotFromArtboard(working, target.baseAbId)
     writeSectionState(
       flow,
       step,
-      secId,
+      target.sectionId,
       {
         mode: curState.mode,
         checkpoint: updatedSnap,
@@ -205,7 +247,7 @@ export function persistCanvasEditsToActiveStep(
     writeSectionState(
       flow,
       step,
-      secId,
+      target.sectionId,
       {
         mode: 'delta_commands',
         commands: nextCmds,
@@ -215,5 +257,26 @@ export function persistCanvasEditsToActiveStep(
       activeVar?.id,
     )
   }
-  markDownstreamNeedsReview(working, step.id, secId, activeVar?.id)
+  markDownstreamNeedsReview(working, step.id, target.sectionId, activeVar?.id)
+  return true
+}
+
+export function persistCanvasEditsToActiveStep(
+  working: ProfileDocument,
+  baseAbId: string,
+  recordedStepCmds: SemanticCommand[],
+): void {
+  const flow = working.processFlow
+  if (!flow || recordedStepCmds.length === 0) return
+  const activeVar = getActiveVariant(flow)
+  persistCanvasEditsToTarget(
+    working,
+    {
+      stepId: flow.activeStepId,
+      sectionId: flow.activeSectionId,
+      variantId: activeVar?.id ?? flow.activeVariantId,
+      baseAbId,
+    },
+    recordedStepCmds,
+  )
 }

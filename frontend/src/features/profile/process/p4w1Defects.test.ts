@@ -132,16 +132,18 @@ describe('Phase 4 Wave 1 Convergence: 4 Confirmed Defects & Data Consistency', (
     expect(sameDiff.added.length).toBe(0)
     expect(sameDiff.removed.length).toBe(0)
 
-    // Cross-sheet + reordered + leading zeros preserved
+    // Cross-sheet + reordered + leading zeros preserved:
+    // 0020 Gate Ox uniquely matches across sheets; duplicate (0010, RCA Clean) without matching UID MUST become pendingPairing (never guessed by order!)
     const crossSheetDiff = previewReimportSteps(complexExisting, [
       { sourceKey: 'S2:0020:1', stepCode: '0020', name: 'Gate Ox', sourceSheet: 'S2' },
       { sourceKey: 'S2:0010:1', stepCode: '0010', name: 'RCA Clean', sourceSheet: 'S2' },
       { sourceKey: 'S2:0010:2', stepCode: '0010', name: 'RCA Clean', sourceSheet: 'S2' },
     ])
-    expect(crossSheetDiff.matched.length).toBe(3)
-    expect(crossSheetDiff.movedCount).toBe(3)
+    expect(crossSheetDiff.matched.length).toBe(1)
     expect(crossSheetDiff.matched[0].existingId).toBe('a3')
-    expect(crossSheetDiff.matched[1].incoming.stepCode).toBe('0010')
+    expect(crossSheetDiff.movedCount).toBe(1)
+    expect(crossSheetDiff.pendingPairingCount).toBe(2)
+    expect(crossSheetDiff.removed.length).toBe(2)
   })
 
   it('Defect 2: step_before rule reads incoming (before) value even when term specifies stepId, and phase is orthogonal to stepId', () => {

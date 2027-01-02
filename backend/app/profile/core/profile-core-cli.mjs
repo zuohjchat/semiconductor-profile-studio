@@ -8698,6 +8698,468 @@ function validateAiResult(doc) {
   }
 }
 
+// src/features/profile/process/reimportDiff.ts
+function normalizeSpecUnit(raw) {
+  if (!raw) return null;
+  const t = raw.trim();
+  if (!t) return null;
+  const lower = t.toLowerCase();
+  if (lower === "nm") return "nm";
+  if (lower === "um" || t === "\u03BCm" || t === "\xB5m") return "um";
+  if (lower === "a" || t === "\xC5" || lower === "angstrom") return "A";
+  if (lower === "deg" || t === "\xB0") return "deg";
+  if (lower === "ratio" || t === "%") return "ratio";
+  return null;
+}
+function extractNumericParam(rawParams) {
+  if (!rawParams) return null;
+  const v = rawParams.value;
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  return null;
+}
+function stepHasMeasurements(step) {
+  for (const sec of Object.values(step.sections ?? {})) {
+    for (const node of Object.values(sec.checkpoint?.nodes ?? {})) {
+      for (const sp of Object.values(node.specs ?? {})) {
+        if (sp.measurement || sp.measurements && sp.measurements.length > 0) return true;
+      }
+    }
+  }
+  return false;
+}
+function inspectRemovedStep(step, doc, ambiguousCandidate = false) {
+  const workSummary = [];
+  let hasDrawingWork = false;
+  for (const sec of Object.values(step.sections ?? {})) {
+    if (sec.mode === "checkpoint" || sec.mode === "manual_override" || sec.mode === "delta_commands" && (sec.commands?.length ?? 0) > 0) {
+      hasDrawingWork = true;
+      if (sec.mode === "manual_override") workSummary.push("\u4EBA\u5DE5\u8986\u5BEB\u5716\u9762");
+      else if (sec.mode === "checkpoint") workSummary.push("\u7368\u7ACB\u57FA\u6E96\u5716\u9762");
+      else workSummary.push(`\u5E7E\u4F55\u8B8A\u66F4 (${sec.commands?.length ?? 0} \u9805)`);
+    }
+  }
+  const hasVariantOverrides = Boolean(
+    doc?.processFlow?.variants.some((v) => Boolean(v.stepOverrides?.[step.id] && Object.keys(v.stepOverrides[step.id]).length > 0))
+  );
+  if (hasVariantOverrides) workSummary.push("\u5BE6\u9A57\u65B9\u6848\u8B8A\u9AD4\u8986\u5BEB");
+  const hasDesignChecks = Boolean(
+    doc?.designChecks?.some(
+      (r) => r.stepId === step.id || r.terms.some((t) => t.ref.stepId === step.id)
+    )
+  );
+  if (hasDesignChecks) workSummary.push("\u8DE8\u5C64\u898F\u683C\u6AA2\u67E5\u5F15\u7528");
+  const hasMeasurements = stepHasMeasurements(step);
+  if (hasMeasurements) workSummary.push("\u5916\u90E8\u5BE6\u6E2C\u7D00\u9304");
+  return {
+    existing: step,
+    hasDrawingWork,
+    hasDesignChecks,
+    hasVariantOverrides,
+    hasMeasurements,
+    ambiguousCandidate,
+    workSummary: [...new Set(workSummary)]
+  };
+}
+function resolveOptionalString(existing, incoming) {
+  if (incoming === void 0) return { next: existing, cleared: false, changed: false };
+  const trimmed = incoming === null ? "" : incoming.trim();
+  if (trimmed === "") {
+    return { next: void 0, cleared: Boolean(existing), changed: Boolean(existing) };
+  }
+  return { next: trimmed, cleared: false, changed: (existing ?? "") !== trimmed };
+}
+function computeMatchedPatchAndChanges(found, row, newOrder) {
+  const changeDetails = [];
+  let hasEngineeringChange = false;
+  if (found.stepCode !== row.stepCode) {
+    changeDetails.push({ field: "stepCode", kind: "changed", label: `\u7AD9\u865F ${found.stepCode} \u2192 ${row.stepCode}`, before: found.stepCode, after: row.stepCode });
+  }
+  if (found.name !== row.name) {
+    changeDetails.push({ field: "name", kind: "changed", label: `\u7AD9\u540D\u300C${found.name}\u300D\u2192\u300C${row.name}\u300D`, before: found.name, after: row.name });
+  }
+  const cat = resolveOptionalString(found.category, row.category);
+  if (cat.changed) {
+    changeDetails.push({
+      field: "category",
+      kind: cat.cleared ? "cleared" : "changed",
+      label: cat.cleared ? `\u5206\u985E\u6E05\u9664\uFF08\u539F ${found.category}\uFF09` : `\u5206\u985E ${found.category || "\u7121"} \u2192 ${cat.next}`,
+      before: found.category,
+      after: cat.next
+    });
+  }
+  let nextKeyStep = found.keyStep;
+  if (row.keyStep !== void 0 && Boolean(found.keyStep) !== Boolean(row.keyStep)) {
+    nextKeyStep = row.keyStep;
+    changeDetails.push({
+      field: "keyStep",
+      kind: "changed",
+      label: row.keyStep ? "\u95DC\u9375\u7AD9\u6A19\u793A\uFF1A\u5426 \u2192 \u662F" : "\u95DC\u9375\u7AD9\u6A19\u793A\uFF1A\u662F \u2192 \u5426",
+      before: String(Boolean(found.keyStep)),
+      after: String(Boolean(row.keyStep))
+    });
+  }
+  const sheet = resolveOptionalString(found.sourceSheet, row.sourceSheet);
+  if (sheet.changed && found.sourceSheet !== void 0) {
+    changeDetails.push({
+      field: "sourceSheet",
+      kind: sheet.cleared ? "cleared" : "changed",
+      label: sheet.cleared ? `\u5DE5\u4F5C\u8868\u4F86\u6E90\u6E05\u9664\uFF08\u539F ${found.sourceSheet}\uFF09` : `\u5DE5\u4F5C\u8868 ${found.sourceSheet} \u2192 ${sheet.next}`,
+      before: found.sourceSheet,
+      after: sheet.next
+    });
+  }
+  const note = resolveOptionalString(found.sourceNote, row.sourceNote);
+  if (note.changed) {
+    changeDetails.push({
+      field: "sourceNote",
+      kind: note.cleared ? "cleared" : "changed",
+      label: note.cleared ? `\u5099\u8A3B\u6E05\u9664\uFF08\u539F\u300C${found.sourceNote}\u300D\uFF09` : `\u5099\u8A3B\u66F4\u65B0`,
+      before: found.sourceNote,
+      after: note.next
+    });
+  }
+  const sk = resolveOptionalString(found.sourceKey, row.sourceKey);
+  if (sk.changed && found.sourceKey && row.sourceKey) {
+    changeDetails.push({
+      field: "sourceKey",
+      kind: "changed",
+      label: `\u4F86\u6E90\u8B58\u5225 ${found.sourceKey} \u2192 ${sk.next}`,
+      before: found.sourceKey,
+      after: sk.next
+    });
+  }
+  const nextParams = row.rawParams === void 0 ? found.rawParams : row.rawParams === null ? void 0 : deepClone(row.rawParams);
+  const unitRes = resolveOptionalString(found.rawUnit, row.rawUnit);
+  const paramsChanged = row.rawParams !== void 0 && JSON.stringify(found.rawParams ?? null) !== JSON.stringify(nextParams ?? null);
+  const unitChanged = unitRes.changed;
+  if (paramsChanged || unitChanged) {
+    const oldNum = extractNumericParam(found.rawParams);
+    const newNum = extractNumericParam(nextParams);
+    const oldUnitNorm = normalizeSpecUnit(found.rawUnit);
+    const newUnitNorm = normalizeSpecUnit(unitRes.next);
+    const oldDisp = oldNum !== null ? `${formatPreciseNumber(oldNum)}${found.rawUnit ? " " + found.rawUnit : ""}` : found.rawUnit ?? "\u7121";
+    const newDisp = newNum !== null ? `${formatPreciseNumber(newNum)}${unitRes.next ? " " + unitRes.next : ""}` : unitRes.next ?? "\u7121";
+    if (oldNum !== null && newNum !== null && oldUnitNorm && newUnitNorm && areUnitsCompatible(oldUnitNorm, newUnitNorm)) {
+      const oldInNew = convertUnitValue(oldNum, oldUnitNorm, newUnitNorm);
+      const scale = Math.max(1, Math.abs(oldInNew), Math.abs(newNum));
+      const equivalent = Math.abs(oldInNew - newNum) <= 1e-9 * scale;
+      if (equivalent) {
+        changeDetails.push({
+          field: "rawUnit",
+          kind: "unit_display_only",
+          label: `\u8868\u793A\u55AE\u4F4D\u8B8A\u66F4 ${oldDisp} \u2192 ${newDisp}\uFF08\u7B49\u6548\u5DE5\u7A0B\u503C\u4E0D\u8B8A\uFF09`,
+          before: oldDisp,
+          after: newDisp
+        });
+      } else {
+        hasEngineeringChange = true;
+        const oldInNm = oldUnitNorm === "nm" || oldUnitNorm === "um" || oldUnitNorm === "A" ? convertUnitValue(oldNum, oldUnitNorm, "nm") : null;
+        const newInNm = newUnitNorm === "nm" || newUnitNorm === "um" || newUnitNorm === "A" ? convertUnitValue(newNum, newUnitNorm, "nm") : null;
+        const equivNote = oldInNm !== null && newInNm !== null && oldUnitNorm !== newUnitNorm ? `\uFF0C\u7B49\u6548 ${formatPreciseNumber(oldInNm)} nm \u2192 ${formatPreciseNumber(newInNm)} nm` : "";
+        changeDetails.push({
+          field: "engineeringValue",
+          kind: "engineering_value",
+          label: `\u5DE5\u7A0B\u503C\u8B8A\u66F4 ${oldDisp} \u2192 ${newDisp}${equivNote}`,
+          before: oldDisp,
+          after: newDisp
+        });
+      }
+    } else {
+      if (unitChanged) {
+        hasEngineeringChange = true;
+        changeDetails.push({
+          field: "rawUnit",
+          kind: unitRes.cleared ? "cleared" : "changed",
+          label: unitRes.cleared ? `\u55AE\u4F4D\u6E05\u9664\uFF08\u539F ${found.rawUnit}\uFF09` : `\u55AE\u4F4D\u8B8A\u66F4 ${found.rawUnit || "\u7121"} \u2192 ${unitRes.next}`,
+          before: found.rawUnit,
+          after: unitRes.next
+        });
+      }
+      if (paramsChanged) {
+        hasEngineeringChange = true;
+        const clearedParams = nextParams === void 0;
+        changeDetails.push({
+          field: "rawParams",
+          kind: clearedParams ? "cleared" : "changed",
+          label: clearedParams ? "\u53C3\u6578\u5DF2\u6E05\u9664" : `\u53C3\u6578\u66F4\u65B0\uFF08${oldDisp} \u2192 ${newDisp}\uFF09`,
+          before: oldDisp,
+          after: newDisp
+        });
+      }
+    }
+  }
+  const nextPatch = {
+    stepCode: row.stepCode,
+    name: row.name,
+    order: newOrder,
+    sourceKey: sk.next,
+    category: cat.next,
+    keyStep: nextKeyStep,
+    sourceRow: row.sourceRow !== void 0 ? row.sourceRow : found.sourceRow,
+    sourceSheet: sheet.next,
+    rawParams: nextParams,
+    rawUnit: unitRes.next,
+    sourceNote: note.next
+  };
+  return { nextPatch, changeDetails, hasEngineeringChange };
+}
+function previewReimportSteps(existingSteps, incomingRows, doc, manualPairings) {
+  const matched = [];
+  const added = [];
+  const pendingPairing = [];
+  const warnings = [];
+  const usedExisting = /* @__PURE__ */ new Set();
+  const assignedIncoming = /* @__PURE__ */ new Map();
+  const ambiguousExistingIds = /* @__PURE__ */ new Set();
+  const existingById = new Map(existingSteps.map((s) => [s.id, s]));
+  if (manualPairings) {
+    for (const [idxStr, existingId] of Object.entries(manualPairings)) {
+      const idx = Number(idxStr);
+      const ex = existingById.get(existingId);
+      if (Number.isInteger(idx) && idx >= 0 && idx < incomingRows.length && ex && !usedExisting.has(ex.id)) {
+        assignedIncoming.set(idx, ex);
+        usedExisting.add(ex.id);
+      }
+    }
+  }
+  const exBySourceKey = /* @__PURE__ */ new Map();
+  const inBySourceKey = /* @__PURE__ */ new Map();
+  for (const s of existingSteps) {
+    if (usedExisting.has(s.id) || !s.sourceKey) continue;
+    const arr = exBySourceKey.get(s.sourceKey) ?? [];
+    arr.push(s);
+    exBySourceKey.set(s.sourceKey, arr);
+  }
+  incomingRows.forEach((row, idx) => {
+    if (assignedIncoming.has(idx) || !row.sourceKey) return;
+    const arr = inBySourceKey.get(row.sourceKey) ?? [];
+    arr.push(idx);
+    inBySourceKey.set(row.sourceKey, arr);
+  });
+  const collidedSourceKeys = /* @__PURE__ */ new Set();
+  for (const [sk, inIdxs] of inBySourceKey.entries()) {
+    const exList = (exBySourceKey.get(sk) ?? []).filter((e) => !usedExisting.has(e.id));
+    if (exList.length === 1 && inIdxs.length === 1) {
+      assignedIncoming.set(inIdxs[0], exList[0]);
+      usedExisting.add(exList[0].id);
+    } else if (exList.length > 0 && (exList.length > 1 || inIdxs.length > 1)) {
+      collidedSourceKeys.add(sk);
+      warnings.push(`\u4F86\u6E90\u8B58\u5225\u78BC\u300C${sk}\u300D\u767C\u751F\u78B0\u649E\uFF08\u65E2\u6709 ${exList.length} \u7B46\u3001\u532F\u5165 ${inIdxs.length} \u7B46\uFF09\uFF0C\u62D2\u7D55\u6309\u9806\u5E8F\u731C\u914D\uFF0C\u6539\u4EE5\u7AD9\u865F\uFF0B\u7AD9\u540D\u6D88\u6B67`);
+    }
+  }
+  const exByCodeName = /* @__PURE__ */ new Map();
+  const inByCodeName = /* @__PURE__ */ new Map();
+  for (const s of existingSteps) {
+    if (usedExisting.has(s.id)) continue;
+    const ck = `${s.stepCode}::${s.name}`;
+    const arr = exByCodeName.get(ck) ?? [];
+    arr.push(s);
+    exByCodeName.set(ck, arr);
+  }
+  incomingRows.forEach((row, idx) => {
+    if (assignedIncoming.has(idx)) return;
+    const ck = `${row.stepCode}::${row.name}`;
+    const arr = inByCodeName.get(ck) ?? [];
+    arr.push(idx);
+    inByCodeName.set(ck, arr);
+  });
+  const pendingIncomingSet = /* @__PURE__ */ new Set();
+  for (const [ck, inIdxs] of inByCodeName.entries()) {
+    const exList = (exByCodeName.get(ck) ?? []).filter((e) => !usedExisting.has(e.id));
+    if (exList.length === 1 && inIdxs.length === 1) {
+      assignedIncoming.set(inIdxs[0], exList[0]);
+      usedExisting.add(exList[0].id);
+    } else if (exList.length > 0 && (exList.length > 1 || inIdxs.length > 1)) {
+      const candidateIds = exList.map((e) => e.id);
+      candidateIds.forEach((id) => ambiguousExistingIds.add(id));
+      for (const idx of inIdxs) {
+        const row = incomingRows[idx];
+        pendingIncomingSet.add(idx);
+        pendingPairing.push({
+          incomingIndex: idx,
+          incoming: row,
+          newOrder: idx + 1,
+          candidateExistingIds: candidateIds,
+          reason: `\u300C${row.stepCode} ${row.name}\u300D\u7121\u552F\u4E00\u5916\u90E8\u8B58\u5225\u78BC\u4E14\u5B58\u5728\u591A\u7B46\u540C\u540D\u540C\u78BC\u5019\u9078\uFF08\u65E2\u6709 ${exList.length} \u7B46\u3001\u532F\u5165 ${inIdxs.length} \u7B46\uFF09\uFF0C\u4E0D\u53EF\u6309\u9806\u5E8F\u731C\u914D\uFF0C\u5DF2\u5217\u70BA\u5F85\u914D\u5C0D\u4E26\u4FDD\u8B77\u65E2\u6709\u7AD9\u9EDE`
+        });
+      }
+      warnings.push(`\u7AD9\u9EDE\u300C${incomingRows[inIdxs[0]].stepCode} ${incomingRows[inIdxs[0]].name}\u300D\u5B58\u5728\u591A\u7B46\u540C\u540D\u540C\u78BC\u4E14\u7121\u552F\u4E00 UID\uFF0C\u5DF2\u5217\u70BA\u5F85\u914D\u5C0D\uFF08\u4FDD\u8B77\u65E2\u6709\u5716\u9762\u8207\u898F\u683C\uFF09`);
+    }
+  }
+  const exByCode = /* @__PURE__ */ new Map();
+  const inByCode = /* @__PURE__ */ new Map();
+  for (const s of existingSteps) {
+    if (usedExisting.has(s.id) || ambiguousExistingIds.has(s.id)) continue;
+    const arr = exByCode.get(s.stepCode) ?? [];
+    arr.push(s);
+    exByCode.set(s.stepCode, arr);
+  }
+  incomingRows.forEach((row, idx) => {
+    if (assignedIncoming.has(idx) || pendingIncomingSet.has(idx)) return;
+    const arr = inByCode.get(row.stepCode) ?? [];
+    arr.push(idx);
+    inByCode.set(row.stepCode, arr);
+  });
+  for (const [code, inIdxs] of inByCode.entries()) {
+    const exList = (exByCode.get(code) ?? []).filter((e) => !usedExisting.has(e.id));
+    if (exList.length === 1 && inIdxs.length === 1) {
+      const row = incomingRows[inIdxs[0]];
+      assignedIncoming.set(inIdxs[0], exList[0]);
+      usedExisting.add(exList[0].id);
+      warnings.push(`\u7B2C ${row.sourceRow ?? inIdxs[0] + 1} \u5217\u7AD9\u865F\u300C${code}\u300D\u540D\u7A31\u7531\u300C${exList[0].name}\u300D\u8B8A\u66F4\u70BA\u300C${row.name}\u300D\uFF0C\u5DF2\u6309\u552F\u4E00\u7AD9\u865F\u5C0D\u61C9`);
+    } else if (exList.length > 0 && (exList.length > 1 || inIdxs.length > 1)) {
+      const candidateIds = exList.map((e) => e.id);
+      candidateIds.forEach((id) => ambiguousExistingIds.add(id));
+      for (const idx of inIdxs) {
+        const row = incomingRows[idx];
+        pendingIncomingSet.add(idx);
+        pendingPairing.push({
+          incomingIndex: idx,
+          incoming: row,
+          newOrder: idx + 1,
+          candidateExistingIds: candidateIds,
+          reason: `\u7AD9\u865F\u300C${code}\u300D\uFF08${row.name}\uFF09\u5728\u539F\u6D41\u7A0B\u6709 ${exList.length} \u500B\u540C\u7AD9\u78BC\u5BE6\u4F8B\u4E14\u540D\u7A31\u4E0D\u7B26\uFF0C\u7121\u6CD5\u81EA\u52D5\u5B89\u5168\u5C0D\u61C9\uFF0C\u5DF2\u5217\u70BA\u5F85\u914D\u5C0D`
+        });
+      }
+      warnings.push(`\u7AD9\u865F\u300C${code}\u300D\u5B58\u5728\u6B67\u7FA9\uFF08\u65E2\u6709 ${exList.length} \u7B46\u3001\u532F\u5165 ${inIdxs.length} \u7B46\uFF09\uFF0C\u5DF2\u5217\u70BA\u5F85\u914D\u5C0D\u4E26\u4FDD\u8B77\u65E2\u6709\u7AD9\u9EDE`);
+    }
+  }
+  let modifiedCount = 0;
+  let movedCount = 0;
+  let unchangedCount = 0;
+  incomingRows.forEach((row, idx) => {
+    const newOrder = idx + 1;
+    if (pendingIncomingSet.has(idx)) return;
+    const found = assignedIncoming.get(idx);
+    if (found) {
+      const { nextPatch, changeDetails, hasEngineeringChange } = computeMatchedPatchAndChanges(found, row, newOrder);
+      const changes = changeDetails.map((c) => c.label);
+      const moved = found.order !== newOrder;
+      const modified = changeDetails.length > 0;
+      if (modified) modifiedCount++;
+      if (moved) movedCount++;
+      if (!modified && !moved) unchangedCount++;
+      matched.push({
+        existingId: found.id,
+        incomingIndex: idx,
+        incoming: row,
+        moved,
+        modified,
+        hasEngineeringChange,
+        changes,
+        changeDetails,
+        nextPatch,
+        oldOrder: found.order,
+        newOrder
+      });
+    } else {
+      added.push({ incomingIndex: idx, incoming: row, newOrder });
+    }
+  });
+  const removed = existingSteps.filter((s) => !usedExisting.has(s.id)).map((existing) => inspectRemovedStep(existing, doc, ambiguousExistingIds.has(existing.id)));
+  const removedWithWorkCount = removed.filter(
+    (r) => r.hasDrawingWork || r.hasDesignChecks || r.hasVariantOverrides || r.hasMeasurements
+  ).length;
+  if (removedWithWorkCount > 0) {
+    warnings.push(`\u5075\u6E2C\u5230 ${removedWithWorkCount} \u500B\u672A\u5339\u914D\u7AD9\u9EDE\u542B\u6709\u65E2\u6709\u5716\u9762\u3001\u898F\u683C\u3001\u91CF\u6E2C\u6216\u5BE6\u9A57\u8B8A\u9AD4\u6210\u679C\uFF0C\u5957\u7528\u524D\u8ACB\u78BA\u8A8D\u4FDD\u7559\u6216\u79FB\u9664`);
+  }
+  return {
+    matched,
+    added,
+    removed,
+    pendingPairing,
+    warnings,
+    modifiedCount,
+    movedCount,
+    unchangedCount,
+    removedWithWorkCount,
+    pendingPairingCount: pendingPairing.length
+  };
+}
+function applyReimportDiffToFlow(flow, doc, diff, policy, defaultMode = "pending") {
+  const secId = flow.activeSectionId;
+  const createdIds = [];
+  const affectedIds = [];
+  const nextSteps = [];
+  const byId = new Map(flow.steps.map((s) => [s.id, s]));
+  for (const m of diff.matched) {
+    const prev = byId.get(m.existingId);
+    const p = m.nextPatch;
+    prev.stepCode = p.stepCode;
+    prev.name = p.name;
+    prev.order = p.order;
+    prev.sourceKey = p.sourceKey;
+    prev.category = p.category;
+    prev.keyStep = p.keyStep;
+    prev.sourceRow = p.sourceRow;
+    prev.sourceSheet = p.sourceSheet;
+    prev.rawParams = p.rawParams ? deepClone(p.rawParams) : void 0;
+    prev.rawUnit = p.rawUnit;
+    prev.sourceNote = p.sourceNote;
+    nextSteps.push(prev);
+    affectedIds.push(prev.id);
+  }
+  const newEntries = [
+    ...diff.added.map((a) => ({ incoming: a.incoming, newOrder: a.newOrder })),
+    ...diff.pendingPairing.map((p) => ({ incoming: p.incoming, newOrder: p.newOrder }))
+  ];
+  for (const a of newEntries) {
+    const id = nextUid("stp");
+    const step = {
+      id,
+      sourceKey: a.incoming.sourceKey ?? void 0,
+      stepCode: a.incoming.stepCode,
+      name: a.incoming.name,
+      order: a.newOrder,
+      category: a.incoming.category ?? void 0,
+      keyStep: a.incoming.keyStep,
+      sourceRow: a.incoming.sourceRow,
+      sourceSheet: a.incoming.sourceSheet ?? void 0,
+      rawParams: a.incoming.rawParams ? deepClone(a.incoming.rawParams) : void 0,
+      rawUnit: a.incoming.rawUnit ?? void 0,
+      sourceNote: a.incoming.sourceNote ?? void 0,
+      sections: {
+        [secId]: {
+          sectionId: secId,
+          mode: defaultMode,
+          syncState: defaultMode === "pending" ? "pending" : "synced"
+        }
+      }
+    };
+    nextSteps.push(step);
+    createdIds.push(id);
+  }
+  const extraWarnings = [...diff.warnings];
+  if (policy === "keep" && diff.removed.length > 0) {
+    let tailOrder = nextSteps.length + 1;
+    for (const r of diff.removed) {
+      r.existing.order = tailOrder++;
+      nextSteps.push(r.existing);
+    }
+    extraWarnings.push(`\u5DF2\u4FDD\u7559 ${diff.removed.length} \u500B\u672A\u5339\u914D\u65E2\u6709\u7AD9\u9EDE\uFF08\u79FB\u81F3\u6D41\u7A0B\u5C3E\u7AEF\uFF09`);
+  } else if (policy === "remove" && diff.removed.length > 0) {
+    const removedIdSet = new Set(diff.removed.map((r) => r.existing.id));
+    for (const v of flow.variants) {
+      for (const rid of removedIdSet) delete v.stepOverrides[rid];
+    }
+    const affectedChecks = (doc.designChecks ?? []).filter(
+      (c) => c.stepId && removedIdSet.has(c.stepId) || c.terms.some((t) => t.ref.stepId && removedIdSet.has(t.ref.stepId))
+    );
+    if (affectedChecks.length > 0) {
+      extraWarnings.push(`\u5DF2\u79FB\u9664 ${diff.removed.length} \u500B\u7AD9\u9EDE\uFF1B\u6709 ${affectedChecks.length} \u9805\u898F\u683C\u898F\u5247\u5F15\u7528\u5DF2\u79FB\u9664\u7AD9\u9EDE\uFF0C\u8ACB\u6838\u5C0D\u66F4\u65B0`);
+    }
+  }
+  nextSteps.sort((a, b) => a.order - b.order);
+  nextSteps.forEach((s, i) => {
+    s.order = i + 1;
+  });
+  flow.steps = nextSteps;
+  if (flow.activeStepId !== "final" && !flow.steps.some((s) => s.id === flow.activeStepId)) {
+    flow.activeStepId = flow.steps[0]?.id ?? "final";
+  }
+  return { createdIds, affectedIds, warnings: extraWarnings };
+}
+
 // src/features/profile/process/impact.ts
 function getSortedSteps(flow) {
   return [...flow.steps].sort((a, b) => a.order - b.order);
@@ -8783,150 +9245,6 @@ function analyzeUpstreamImpact(doc, changedStepId, sectionId, variantId) {
     pendingIds,
     downstreamOfManualIds,
     summaryText: parts.length ? parts.join(" \xB7 ") : "\u7121\u4E0B\u6E38\u7AD9\u9EDE\u53D7\u5F71\u97FF"
-  };
-}
-function stepHasMeasurements(step) {
-  for (const sec of Object.values(step.sections ?? {})) {
-    for (const node of Object.values(sec.checkpoint?.nodes ?? {})) {
-      for (const sp of Object.values(node.specs ?? {})) {
-        if (sp.measurement || sp.measurements && sp.measurements.length > 0) return true;
-      }
-    }
-  }
-  return false;
-}
-function inspectRemovedStep(step, doc) {
-  const workSummary = [];
-  let hasDrawingWork = false;
-  for (const sec of Object.values(step.sections ?? {})) {
-    if (sec.mode === "checkpoint" || sec.mode === "manual_override" || sec.mode === "delta_commands" && (sec.commands?.length ?? 0) > 0) {
-      hasDrawingWork = true;
-      if (sec.mode === "manual_override") workSummary.push("\u4EBA\u5DE5\u8986\u5BEB\u5716\u9762");
-      else if (sec.mode === "checkpoint") workSummary.push("\u7368\u7ACB\u57FA\u6E96\u5716\u9762");
-      else workSummary.push(`\u5E7E\u4F55\u8B8A\u66F4 (${sec.commands?.length ?? 0} \u9805)`);
-    }
-  }
-  const hasVariantOverrides = Boolean(
-    doc?.processFlow?.variants.some((v) => Boolean(v.stepOverrides?.[step.id] && Object.keys(v.stepOverrides[step.id]).length > 0))
-  );
-  if (hasVariantOverrides) workSummary.push("\u5BE6\u9A57\u65B9\u6848\u8B8A\u9AD4\u8986\u5BEB");
-  const hasDesignChecks = Boolean(
-    doc?.designChecks?.some(
-      (r) => r.stepId === step.id || r.terms.some((t) => t.ref.stepId === step.id)
-    )
-  );
-  if (hasDesignChecks) workSummary.push("\u8DE8\u5C64\u898F\u683C\u6AA2\u67E5\u5F15\u7528");
-  const hasMeasurements = stepHasMeasurements(step);
-  if (hasMeasurements) workSummary.push("\u5916\u90E8\u5BE6\u6E2C\u7D00\u9304");
-  return {
-    existing: step,
-    hasDrawingWork,
-    hasDesignChecks,
-    hasVariantOverrides,
-    hasMeasurements,
-    workSummary: [...new Set(workSummary)]
-  };
-}
-function previewReimportSteps(existingSteps, incomingRows, doc) {
-  const matched = [];
-  const added = [];
-  const warnings = [];
-  const usedExisting = /* @__PURE__ */ new Set();
-  const bySourceKey = /* @__PURE__ */ new Map();
-  const byCodeName = /* @__PURE__ */ new Map();
-  const byCodeOnly = /* @__PURE__ */ new Map();
-  for (const s of existingSteps) {
-    if (s.sourceKey) {
-      const sk = bySourceKey.get(s.sourceKey) ?? [];
-      sk.push(s);
-      bySourceKey.set(s.sourceKey, sk);
-    }
-    const ck = `${s.stepCode}::${s.name}`;
-    const arr = byCodeName.get(ck) ?? [];
-    arr.push(s);
-    byCodeName.set(ck, arr);
-    const co = byCodeOnly.get(s.stepCode) ?? [];
-    co.push(s);
-    byCodeOnly.set(s.stepCode, co);
-  }
-  let modifiedCount = 0;
-  let movedCount = 0;
-  let unchangedCount = 0;
-  incomingRows.forEach((row, idx) => {
-    const newOrder = idx + 1;
-    let found;
-    if (row.sourceKey) {
-      const skCandidates = (bySourceKey.get(row.sourceKey) ?? []).filter((c) => !usedExisting.has(c.id));
-      if (skCandidates.length >= 1) {
-        found = skCandidates[0];
-      }
-    }
-    if (!found) {
-      const ck = `${row.stepCode}::${row.name}`;
-      const candidates = (byCodeName.get(ck) ?? []).filter((c) => !usedExisting.has(c.id));
-      if (candidates.length === 1) {
-        found = candidates[0];
-      } else if (candidates.length > 1) {
-        found = candidates[0];
-        warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u300C${row.stepCode} ${row.name}\u300D\u6709\u591A\u7B46\u540C\u540D\u540C\u78BC\u7AD9\u9EDE\uFF0C\u5DF2\u4F9D\u5E8F\u914D\u5C0D\uFF08\u539F\u7AD9\u9EDE\u8B58\u5225\u78BC\u4FDD\u7559\uFF09`);
-      } else {
-        const codeCandidates = (byCodeOnly.get(row.stepCode) ?? []).filter((c) => !usedExisting.has(c.id));
-        if (codeCandidates.length === 1) {
-          found = codeCandidates[0];
-          warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u7AD9\u865F\u300C${row.stepCode}\u300D\u540D\u7A31\u7531\u300C${found.name}\u300D\u8B8A\u66F4\u70BA\u300C${row.name}\u300D\uFF0C\u5DF2\u6309\u552F\u4E00\u7AD9\u865F\u5C0D\u61C9`);
-        } else if (codeCandidates.length > 1) {
-          warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u7AD9\u865F\u300C${row.stepCode}\u300D\uFF08${row.name}\uFF09\u5728\u539F\u6D41\u7A0B\u6709 ${codeCandidates.length} \u500B\u540C\u7AD9\u78BC\u5BE6\u4F8B\u4E14\u540D\u7A31\u4E0D\u7B26\uFF0C\u7121\u6CD5\u81EA\u52D5\u5B89\u5168\u5C0D\u61C9\uFF0C\u5DF2\u5217\u70BA\u65B0\u589E`);
-        }
-      }
-    }
-    if (found) {
-      usedExisting.add(found.id);
-      const changes = [];
-      if (found.stepCode !== row.stepCode) changes.push(`\u7AD9\u865F ${found.stepCode} \u2192 ${row.stepCode}`);
-      if (found.name !== row.name) changes.push(`\u7AD9\u540D\u300C${found.name}\u300D\u2192\u300C${row.name}\u300D`);
-      if ((found.category ?? "") !== (row.category ?? "") && row.category !== void 0) {
-        changes.push(`\u5206\u985E ${found.category || "\u7121"} \u2192 ${row.category || "\u7121"}`);
-      }
-      if ((found.sourceSheet ?? "") !== (row.sourceSheet ?? "") && row.sourceSheet !== void 0 && found.sourceSheet !== void 0) {
-        changes.push(`\u5DE5\u4F5C\u8868 ${found.sourceSheet} \u2192 ${row.sourceSheet}`);
-      }
-      if (JSON.stringify(found.rawParams ?? null) !== JSON.stringify(row.rawParams ?? null) && row.rawParams !== void 0) {
-        changes.push("\u53C3\u6578\u66F4\u65B0");
-      }
-      const moved = found.order !== newOrder;
-      const modified = changes.length > 0;
-      if (modified) modifiedCount++;
-      if (moved) movedCount++;
-      if (!modified && !moved) unchangedCount++;
-      matched.push({
-        existingId: found.id,
-        incoming: row,
-        moved,
-        modified,
-        changes,
-        oldOrder: found.order,
-        newOrder
-      });
-    } else {
-      added.push({ incoming: row, newOrder });
-    }
-  });
-  const removed = existingSteps.filter((s) => !usedExisting.has(s.id)).map((existing) => inspectRemovedStep(existing, doc));
-  const removedWithWorkCount = removed.filter(
-    (r) => r.hasDrawingWork || r.hasDesignChecks || r.hasVariantOverrides || r.hasMeasurements
-  ).length;
-  if (removedWithWorkCount > 0) {
-    warnings.push(`\u5075\u6E2C\u5230 ${removedWithWorkCount} \u500B\u672A\u5339\u914D\u7AD9\u9EDE\u542B\u6709\u65E2\u6709\u5716\u9762\u3001\u898F\u683C\u3001\u91CF\u6E2C\u6216\u5BE6\u9A57\u8B8A\u9AD4\u6210\u679C\uFF0C\u5957\u7528\u524D\u8ACB\u78BA\u8A8D\u4FDD\u7559\u6216\u79FB\u9664`);
-  }
-  return {
-    matched,
-    added,
-    removed,
-    warnings,
-    modifiedCount,
-    movedCount,
-    unchangedCount,
-    removedWithWorkCount
   };
 }
 
@@ -9447,9 +9765,18 @@ function unitGlyph2(u) {
   return u === "um" ? "\u03BCm" : u === "A" ? "\xC5" : u === "deg" ? "\xB0" : u === "ratio" ? "" : u;
 }
 function resolveSnapshotForRule(doc, timeline, scope, stepId) {
-  if (scope === "single_doc" || !timeline) {
+  if (scope === "single_doc") {
     const ab2 = doc.artboards.find((a) => a.id === doc.activeArtboardId) ?? doc.artboards[0];
     return { nodes: doc.nodes, trusted: true, artboard: ab2 };
+  }
+  if (!timeline) {
+    const ab2 = doc.artboards.find((a) => a.id === doc.activeArtboardId) ?? doc.artboards[0];
+    return {
+      nodes: {},
+      trusted: false,
+      untrustedReason: "\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow\uFF0C\u7121\u6CD5\u53D6\u5F97\u6307\u5B9A\u7AD9\u9EDE\u6216 Final \u5DE5\u7A0B\u8CC7\u6599",
+      artboard: ab2
+    };
   }
   const secDef = doc.processFlow?.sections.find((s) => s.id === timeline.sectionId);
   const ab = doc.artboards.find((a) => a.id === secDef?.baseArtboardId) ?? doc.artboards[0];
@@ -9514,6 +9841,14 @@ function resolveSingleTerm(doc, timeline, rule, ref, allowUntrustedReference = f
     termScope = rule.scope === "step_before" && ref.stepId === rule.stepId ? "step_before" : "step_after";
   } else {
     termScope = rule.scope;
+  }
+  if (!timeline && (termScope !== "single_doc" || ref.stepId || ref.phase)) {
+    return {
+      ok: false,
+      status: "insufficient_data",
+      reason: "\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow\uFF0C\u7121\u6CD5\u8B80\u53D6\u6307\u5B9A\u7AD9\u9EDE\u6216 Final \u5DE5\u7A0B\u4F86\u6E90",
+      sourceRef: { stepId: termStepId, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || "\u7F3A\u5C11\u88FD\u7A0B Flow" }
+    };
   }
   const ctx = resolveSnapshotForRule(doc, timeline, termScope, termStepId);
   const stepResolved = termStepId ? timeline?.byStepId[termStepId] : void 0;
@@ -9599,6 +9934,9 @@ function evaluateDesignRule(doc, rule, timeline) {
     sourceRefs: refs
   });
   if (rule.enabled === false) return makeEarly("not_applicable", "\u6B64\u898F\u5247\u5DF2\u505C\u7528");
+  if (!timeline && rule.scope !== "single_doc") {
+    return makeEarly("insufficient_data", "\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow\uFF0C\u7121\u6CD5\u8A55\u4F30\u6307\u5B9A\u7AD9\u9EDE\u6216 Final \u8A2D\u8A08\u898F\u683C\uFF08\u55AE\u5716\u898F\u5247\u4E0D\u53D7\u5F71\u97FF\uFF09");
+  }
   if (rule.sectionId && timeline && rule.sectionId !== timeline.sectionId) {
     return makeEarly("not_applicable", `\u898F\u5247\u5C6C\u65BC\u5176\u4ED6\u5207\u9762 (${rule.sectionId})`);
   }
@@ -9877,87 +10215,22 @@ function applyFlowCommand(doc, cmd, provenance) {
       if (!initRes?.ok) return initRes;
       flow = doc.processFlow;
     }
-    const secId = flow.activeSectionId;
     const diff = previewReimportSteps(flow.steps, cmd.rows, doc);
     const policy = cmd.unmatchedPolicy ?? (cmd.keepUnmatched === true ? "keep" : cmd.keepUnmatched === false ? "remove" : void 0);
     if (diff.removed.length > 0 && policy === void 0) {
       return {
         ok: false,
         code: "INVALID_COMMAND",
-        reason: `\u91CD\u65B0\u532F\u5165\u6709 ${diff.removed.length} \u500B\u65E2\u6709\u7AD9\u9EDE\u672A\u5339\u914D\uFF08\u5176\u4E2D ${diff.removedWithWorkCount} \u7AD9\u542B\u5716\u9762\u3001\u898F\u683C\u3001\u91CF\u6E2C\u6216\u8B8A\u9AD4\u6210\u679C\uFF09\uFF0C\u8ACB\u5148\u9810\u89BD\u5DEE\u7570\u4E26\u660E\u78BA\u6307\u5B9A\u4FDD\u7559 (keep) \u6216\u79FB\u9664 (remove)`
+        reason: `\u91CD\u65B0\u532F\u5165\u6709 ${diff.removed.length} \u500B\u65E2\u6709\u7AD9\u9EDE\u672A\u5339\u914D\uFF08\u5176\u4E2D ${diff.removedWithWorkCount} \u7AD9\u542B\u5716\u9762\u3001\u898F\u683C\u3001\u91CF\u6E2C\u6216\u8B8A\u9AD4\u6210\u679C${diff.pendingPairingCount > 0 ? `\uFF0C\u53E6\u6709 ${diff.pendingPairingCount} \u5217\u5F85\u914D\u5C0D` : ""}\uFF09\uFF0C\u8ACB\u5148\u9810\u89BD\u5DEE\u7570\u4E26\u660E\u78BA\u6307\u5B9A\u4FDD\u7559 (keep) \u6216\u79FB\u9664 (remove)`
       };
     }
-    const createdIds = [];
-    const affectedIds = [];
-    const nextSteps = [];
-    const byId = new Map(flow.steps.map((s) => [s.id, s]));
-    for (const m of diff.matched) {
-      const prev = byId.get(m.existingId);
-      prev.stepCode = m.incoming.stepCode;
-      prev.name = m.incoming.name;
-      prev.order = m.newOrder;
-      prev.category = m.incoming.category ?? prev.category;
-      if (m.incoming.keyStep !== void 0) prev.keyStep = m.incoming.keyStep;
-      prev.sourceRow = m.incoming.sourceRow;
-      prev.sourceSheet = m.incoming.sourceSheet;
-      if (m.incoming.rawParams) prev.rawParams = deepClone(m.incoming.rawParams);
-      prev.rawUnit = m.incoming.rawUnit ?? prev.rawUnit;
-      prev.sourceNote = m.incoming.sourceNote ?? prev.sourceNote;
-      nextSteps.push(prev);
-      affectedIds.push(prev.id);
-    }
-    for (const a of diff.added) {
-      const id = nextUid("stp");
-      const mode = cmd.defaultMode ?? "pending";
-      const step = {
-        id,
-        sourceKey: a.incoming.sourceKey,
-        stepCode: a.incoming.stepCode,
-        name: a.incoming.name,
-        order: a.newOrder,
-        category: a.incoming.category,
-        keyStep: a.incoming.keyStep,
-        sourceRow: a.incoming.sourceRow,
-        sourceSheet: a.incoming.sourceSheet,
-        rawParams: a.incoming.rawParams ? deepClone(a.incoming.rawParams) : void 0,
-        rawUnit: a.incoming.rawUnit,
-        sourceNote: a.incoming.sourceNote,
-        sections: {
-          [secId]: {
-            sectionId: secId,
-            mode,
-            syncState: mode === "pending" ? "pending" : "synced"
-          }
-        }
-      };
-      nextSteps.push(step);
-      createdIds.push(id);
-    }
-    const extraWarnings = [...diff.warnings];
-    if (policy === "keep" && diff.removed.length > 0) {
-      let tailOrder = nextSteps.length + 1;
-      for (const r of diff.removed) {
-        r.existing.order = tailOrder++;
-        nextSteps.push(r.existing);
-      }
-      extraWarnings.push(`\u5DF2\u4FDD\u7559 ${diff.removed.length} \u500B\u672A\u5339\u914D\u65E2\u6709\u7AD9\u9EDE\uFF08\u79FB\u81F3\u6D41\u7A0B\u5C3E\u7AEF\uFF09`);
-    } else if (policy === "remove" && diff.removed.length > 0) {
-      const removedIdSet = new Set(diff.removed.map((r) => r.existing.id));
-      for (const v of flow.variants) {
-        for (const rid of removedIdSet) delete v.stepOverrides[rid];
-      }
-      const affectedChecks = (doc.designChecks ?? []).filter(
-        (c) => c.stepId && removedIdSet.has(c.stepId) || c.terms.some((t) => t.ref.stepId && removedIdSet.has(t.ref.stepId))
-      );
-      if (affectedChecks.length > 0) {
-        extraWarnings.push(`\u5DF2\u79FB\u9664 ${diff.removed.length} \u500B\u7AD9\u9EDE\uFF1B\u6709 ${affectedChecks.length} \u9805\u898F\u683C\u898F\u5247\u5F15\u7528\u5DF2\u79FB\u9664\u7AD9\u9EDE\uFF0C\u8ACB\u6838\u5C0D\u66F4\u65B0`);
-      }
-    }
-    nextSteps.sort((a, b) => a.order - b.order);
-    nextSteps.forEach((s, i) => {
-      s.order = i + 1;
-    });
-    flow.steps = nextSteps;
+    const { createdIds, affectedIds, warnings: extraWarnings } = applyReimportDiffToFlow(
+      flow,
+      doc,
+      diff,
+      policy ?? "keep",
+      cmd.defaultMode ?? "pending"
+    );
     if (cmd.sourceFile) {
       flow.sourceFile = {
         name: cmd.sourceFile.name,
@@ -9965,9 +10238,6 @@ function applyFlowCommand(doc, cmd, provenance) {
         importedAt: (/* @__PURE__ */ new Date()).toISOString(),
         rowCount: cmd.rows.length
       };
-    }
-    if (flow.activeStepId !== "final" && !flow.steps.some((s) => s.id === flow.activeStepId)) {
-      flow.activeStepId = flow.steps[0]?.id ?? "final";
     }
     return { ok: true, createdIds, affectedIds, warnings: extraWarnings.length ? extraWarnings : void 0 };
   }
@@ -10287,38 +10557,51 @@ function recordExecutedStepCommand(cmd, createdIds, preNodeIds, working, baseAbI
   }
   out.push(deepClone(cmd));
 }
-function checkFlowEditGuard(doc, cmds) {
+function checkLiveFlowEditGuard(doc, cmd) {
   const flow = doc.processFlow;
-  const hasFlowInit = cmds.some((c) => c.type === "flow.init");
-  const secDef = flow?.sections.find((s) => s.id === flow.activeSectionId);
+  if (!flow || !isCanvasStepEditCommand(cmd)) return { trackForStep: false, target: null };
+  const secDef = flow.sections.find((s) => s.id === flow.activeSectionId);
   const baseAbId = secDef?.baseArtboardId ?? doc.activeArtboardId;
-  const trackCanvasEdits = Boolean(
-    flow && !hasFlowInit && doc.activeArtboardId === baseAbId && cmds.some(isCanvasStepEditCommand)
-  );
-  if (trackCanvasEdits && flow) {
-    if (flow.activeStepId === "final") {
-      return { trackCanvasEdits, baseAbId, error: { ok: false, code: "INVALID_COMMAND", reason: "Final \u70BA\u884D\u751F\u7D50\u679C\u6AA2\u8996\uFF0C\u8ACB\u5148\u5207\u63DB\u81F3\u6307\u5B9A\u88FD\u7A0B\u7AD9\u7684\u300C\u51FA\u7AD9\u300D\u72C0\u614B\u518D\u9032\u884C\u7DE8\u8F2F" } };
-    }
-    if (flow.viewPhase === "before") {
-      return { trackCanvasEdits, baseAbId, error: { ok: false, code: "INVALID_COMMAND", reason: "\u76EE\u524D\u70BA\u300C\u9032\u7AD9\u300D\u552F\u8B80\u6AA2\u8996\uFF0C\u8ACB\u5207\u63DB\u81F3\u300C\u51FA\u7AD9\u300D\u72C0\u614B\u518D\u9032\u884C\u7DE8\u8F2F" } };
-    }
+  const cmdAbId = "artboardId" in cmd && typeof cmd.artboardId === "string" ? cmd.artboardId : doc.activeArtboardId;
+  if (cmdAbId !== baseAbId) return { trackForStep: false, target: null };
+  if (flow.activeStepId === "final") {
+    return {
+      trackForStep: false,
+      target: null,
+      error: { ok: false, code: "INVALID_COMMAND", reason: "Final \u70BA\u884D\u751F\u7D50\u679C\u6AA2\u8996\uFF0C\u8ACB\u5148\u5207\u63DB\u81F3\u6307\u5B9A\u88FD\u7A0B\u7AD9\u7684\u300C\u51FA\u7AD9\u300D\u72C0\u614B\u518D\u9032\u884C\u7DE8\u8F2F" }
+    };
   }
-  return { trackCanvasEdits, baseAbId };
-}
-function persistCanvasEditsToActiveStep(working, baseAbId, recordedStepCmds) {
-  const flow = working.processFlow;
-  if (!flow || recordedStepCmds.length === 0) return;
-  const secId = flow.activeSectionId;
+  if (flow.viewPhase === "before") {
+    return {
+      trackForStep: false,
+      target: null,
+      error: { ok: false, code: "INVALID_COMMAND", reason: "\u76EE\u524D\u70BA\u300C\u9032\u7AD9\u300D\u552F\u8B80\u6AA2\u8996\uFF0C\u8ACB\u5207\u63DB\u81F3\u300C\u51FA\u7AD9\u300D\u72C0\u614B\u518D\u9032\u884C\u7DE8\u8F2F" }
+    };
+  }
   const activeVar = getActiveVariant(flow);
-  const step = flow.steps.find((s) => s.id === flow.activeStepId);
-  if (!step) return;
-  const curState = getEffectiveSectionState(step, secId, activeVar);
+  return {
+    trackForStep: true,
+    target: {
+      stepId: flow.activeStepId,
+      sectionId: flow.activeSectionId,
+      variantId: activeVar?.id ?? flow.activeVariantId,
+      baseAbId
+    }
+  };
+}
+function persistCanvasEditsToTarget(working, target, recordedStepCmds) {
+  const flow = working.processFlow;
+  if (!flow || recordedStepCmds.length === 0) return false;
+  const step = flow.steps.find((s) => s.id === target.stepId);
+  if (!step) return false;
+  const activeVar = getActiveVariant(flow, target.variantId);
+  const curState = getEffectiveSectionState(step, target.sectionId, activeVar);
   if (curState.mode === "checkpoint" || curState.mode === "manual_override") {
-    const updatedSnap = extractSnapshotFromArtboard(working, baseAbId);
+    const updatedSnap = extractSnapshotFromArtboard(working, target.baseAbId);
     writeSectionState(
       flow,
       step,
-      secId,
+      target.sectionId,
       {
         mode: curState.mode,
         checkpoint: updatedSnap,
@@ -10334,7 +10617,7 @@ function persistCanvasEditsToActiveStep(working, baseAbId, recordedStepCmds) {
     writeSectionState(
       flow,
       step,
-      secId,
+      target.sectionId,
       {
         mode: "delta_commands",
         commands: nextCmds,
@@ -10344,7 +10627,8 @@ function persistCanvasEditsToActiveStep(working, baseAbId, recordedStepCmds) {
       activeVar?.id
     );
   }
-  markDownstreamNeedsReview(working, step.id, secId, activeVar?.id);
+  markDownstreamNeedsReview(working, step.id, target.sectionId, activeVar?.id);
+  return true;
 }
 
 // src/features/profile/commands/bus.ts
@@ -10750,16 +11034,26 @@ var ProfileCommandBus = class {
     const createdIds = [];
     const affectedIds = [];
     const warnings = [];
-    const hasFlowCmd = cmds.some((c) => c.type.startsWith("flow."));
-    const guard = checkFlowEditGuard(working, cmds);
-    if (guard.error) return guard.error;
-    const hasCanvasEditsOnFlowAb = guard.trackCanvasEdits;
-    const baseAbIdBefore = guard.baseAbId;
-    const recordedStepCmds = [];
+    let pendingTarget = null;
+    let pendingStepCmds = [];
+    const flushPendingStepEdits = () => {
+      if (pendingStepCmds.length === 0 || !pendingTarget) return true;
+      const persisted = persistCanvasEditsToTarget(working, pendingTarget, pendingStepCmds);
+      pendingStepCmds = [];
+      pendingTarget = null;
+      return persisted;
+    };
     for (let i = 0; i < cmds.length; i++) {
       const cmd = cmds[i];
-      const trackForStep = hasCanvasEditsOnFlowAb && isCanvasStepEditCommand(cmd);
-      const preNodeIds = trackForStep && isMultiIdGeneratorCommand(cmd) ? new Set(getActiveArtboard(working, baseAbIdBefore).nodeIds) : null;
+      const isFlowCmd = cmd.type.startsWith("flow.");
+      if (isFlowCmd) {
+        if (!flushPendingStepEdits()) {
+          return { ok: false, code: "INVALID_COMMAND", reason: "\u7121\u6CD5\u5C07\u524D\u6BB5\u756B\u5E03\u4FEE\u6539\u4FDD\u5B58\u81F3\u539F\u88FD\u7A0B\u7AD9\u9EDE\uFF0C\u6574\u6279\u547D\u4EE4\u5DF2\u5B89\u5168\u56DE\u6EFE", commandIndex: i };
+        }
+      }
+      const liveGuard = isFlowCmd ? { trackForStep: false, target: null } : checkLiveFlowEditGuard(working, cmd);
+      if (liveGuard.error) return { ...liveGuard.error, commandIndex: i };
+      const preNodeIds = liveGuard.trackForStep && liveGuard.target && isMultiIdGeneratorCommand(cmd) ? new Set(getActiveArtboard(working, liveGuard.target.baseAbId).nodeIds) : null;
       const res = applySingleCommand(working, cmd, provenance);
       if (!res.ok) return { ...res, commandIndex: i };
       if (res.createdIds?.some((id) => Object.hasOwn(snapshot.nodes, id) || createdIds.includes(id))) {
@@ -10768,14 +11062,15 @@ var ProfileCommandBus = class {
       if (res.createdIds) createdIds.push(...res.createdIds);
       if (res.affectedIds) affectedIds.push(...res.affectedIds);
       if (res.warnings) warnings.push(...res.warnings);
-      if (trackForStep) {
-        recordExecutedStepCommand(cmd, res.createdIds, preNodeIds, working, baseAbIdBefore, recordedStepCmds);
+      if (isFlowCmd && working.processFlow) {
+        projectFlowActiveStepOnDoc(working, replayMiniDocWithBus);
+      } else if (liveGuard.trackForStep && liveGuard.target) {
+        pendingTarget = liveGuard.target;
+        recordExecutedStepCommand(cmd, res.createdIds, preNodeIds, working, liveGuard.target.baseAbId, pendingStepCmds);
       }
     }
-    if (hasCanvasEditsOnFlowAb && working.processFlow && recordedStepCmds.length > 0) {
-      persistCanvasEditsToActiveStep(working, baseAbIdBefore, recordedStepCmds);
-    } else if (hasFlowCmd && working.processFlow) {
-      projectFlowActiveStepOnDoc(working, replayMiniDocWithBus);
+    if (!flushPendingStepEdits()) {
+      return { ok: false, code: "INVALID_COMMAND", reason: "\u7121\u6CD5\u5C07\u756B\u5E03\u4FEE\u6539\u4FDD\u5B58\u81F3\u76EE\u6A19\u88FD\u7A0B\u7AD9\u9EDE\uFF0C\u6574\u6279\u547D\u4EE4\u5DF2\u5B89\u5168\u56DE\u6EFE" };
     }
     if (provenance === "ai_candidate") {
       const error = validateAiResult(working);
