@@ -38,7 +38,7 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 ### 3.2b（下一步施工｜卡通圖 Spec 標線分層＋互動精修）
 
-從最新 `main` 開 `feat/spec-dimension-layers`。依 **HD-23**、`docs/product/UIUX.md` 第十節、`document-model.md` 3.2 節與 `acceptance.md` 第七節直接施工：完成卡通圖上的 **Spec 尺寸標線強化**（編號、綁定工程上下限、文字獨立拖移避讓）與 **多組標線分層切換器**（讓複雜剖面可分層開關不同組標線、避免重疊、匯出依可見組輸出）、規格面板多筆外部實測對照，以及底圖輔助描圖與 `FlowReview.vue` 在 1280×720／1440×900、停駐／HUD、明暗主題的互動精修。實跑瀏覽器驗證與 `python run.py check`，更新文件並推送。
+從最新 `main` 開 `feat/spec-dimension-layers`。依 **HD-23**、`docs/product/UIUX.md` 第十節、`document-model.md` 3.2 節與 `acceptance.md` 第七節直接施工：先接通選取結構到自動標線、預覽、部分採用、更新與重跑去重，再完成卡通圖上的 **Spec 尺寸標線強化**（編號、綁定工程上下限、文字獨立拖移避讓）與 **多組標線分層切換器**（讓複雜剖面可分層開關不同組標線、避免重疊、匯出依可見組輸出）、規格面板多筆外部實測對照，以及底圖輔助描圖與 `FlowReview.vue` 在 1280×720／1440×900、停駐／HUD、明暗主題的互動精修。實跑瀏覽器驗證與 `python run.py check`，更新文件並推送。
 
 ## Phase 4 Wave 1｜製程演進
 
