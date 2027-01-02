@@ -5,6 +5,7 @@ import { SPROFILE_SCHEMA_VERSION, type ProvenanceSource } from '../document/type
 import { validateDocument } from '../document/validator'
 import { resolveFlowWithBus } from '../process/replayAdapter'
 import { diffDesignChecks, evaluateAllDesignChecks } from '../process/specChecker'
+import { compareDocuments, compareStepBeforeAfter, compareVariantsInDocument } from '../comparison/engine'
 import { COMMAND_SCHEMAS } from './schema'
 
 declare const process: {
@@ -19,13 +20,18 @@ declare const process: {
 }
 
 interface CliRequest {
-  action: 'schema' | 'validate' | 'dispatch' | 'compile' | 'evaluate_checks'
+  action: 'schema' | 'validate' | 'dispatch' | 'compile' | 'evaluate_checks' | 'compare'
   seed?: string
   artboardId?: string
   selection?: string[]
   operations?: unknown
   module?: Extract<SemanticCommand, {type:'module.insert'}>
   document?: unknown
+  compareDocument?: unknown
+  baselineVariantId?: string
+  compareVariantId?: string
+  sectionId?: string
+  stepId?: string
   commands?: SemanticCommand[]
   provenance?: ProvenanceSource
 }
@@ -72,6 +78,39 @@ function handleRequest(req: CliRequest): unknown {
       ok: true,
       designChecks,
       finalView: timeline?.finalView ?? null,
+    }
+  }
+  if (req.action === 'compare') {
+    const valid = validateDocument(req.document)
+    if (!valid.ok || !valid.document) {
+      return { ok: false, error: { ok: false, code: 'INVALID_COMMAND', reason: valid.errors.join('；') || '無效的基準文件' } }
+    }
+    if (req.compareDocument !== undefined) {
+      const validCmp = validateDocument(req.compareDocument)
+      if (!validCmp.ok || !validCmp.document) {
+        return { ok: false, error: { ok: false, code: 'INVALID_COMMAND', reason: validCmp.errors.join('；') || '無效的比較文件' } }
+      }
+      return {
+        ok: true,
+        comparison: compareDocuments(valid.document, validCmp.document, {
+          sectionId: req.sectionId,
+          baselineVariantId: req.baselineVariantId,
+          compareVariantId: req.compareVariantId,
+        }),
+      }
+    }
+    if (req.stepId) {
+      return {
+        ok: true,
+        comparison: compareStepBeforeAfter(valid.document, req.stepId, req.sectionId, req.compareVariantId ?? req.baselineVariantId),
+      }
+    }
+    const flow = valid.document.processFlow
+    const bVar = req.baselineVariantId ?? flow?.variants[0]?.id ?? ''
+    const cVar = req.compareVariantId ?? flow?.activeVariantId ?? flow?.variants[flow.variants.length - 1]?.id ?? ''
+    return {
+      ok: true,
+      comparison: compareVariantsInDocument(valid.document, bVar, cVar, req.sectionId),
     }
   }
   if (req.action === 'dispatch' || req.action === 'compile') {

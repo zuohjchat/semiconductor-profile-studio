@@ -11262,6 +11262,902 @@ function resolveFlowWithBus(doc, sectionId, variantId) {
   return resolveProcessTimeline(doc, busCommandReplay, sectionId, variantId);
 }
 
+// src/features/profile/comparison/engineeringDiff.ts
+function cleanFloat3(n) {
+  if (Math.abs(n) < 1e-12) return 0;
+  return Number(n.toPrecision(12));
+}
+function unitGlyph3(u) {
+  return u === "um" ? "\u03BCm" : u === "A" ? "\xC5" : u === "deg" ? "\xB0" : u === "ratio" ? "" : u;
+}
+function formatDeltaNumber(delta, unit) {
+  const clean = cleanFloat3(delta);
+  const sign = clean > 0 ? "+" : "";
+  return `${sign}${formatPreciseNumber(clean)}${unitGlyph3(unit) ? " " + unitGlyph3(unit) : ""}`;
+}
+function formatPercentDelta(baseline, compare) {
+  if (Math.abs(baseline) < 1e-12) {
+    return { percent: void 0, display: "\u2014 (\u96F6\u57FA\u6E96)" };
+  }
+  const pct = cleanFloat3((compare - baseline) / baseline * 100);
+  const sign = pct > 0 ? "+" : "";
+  return { percent: pct, display: `${sign}${pct.toFixed(2)}%` };
+}
+function approxEq(a, b) {
+  if (a === void 0 && b === void 0) return true;
+  if (a === void 0 || b === void 0) return false;
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+function getNodeMaterialSummary(n) {
+  if (n.type === "layer" || n.type === "path" || n.type === "implant") return n.mat;
+  if (n.type === "trench" || n.type === "branch") return `${n.fillMat}/${n.oxideMat}`;
+  return "";
+}
+function compareNodeDetails(a, b) {
+  const geometryChanges = [];
+  const engineeringChanges = [];
+  const styleOnlyChanges = [];
+  let materialChange;
+  if (a.type !== b.type) {
+    geometryChanges.push(`\u985E\u578B\u8B8A\u66F4 ${a.type} \u2192 ${b.type}`);
+  } else {
+    const matA = getNodeMaterialSummary(a);
+    const matB = getNodeMaterialSummary(b);
+    if (matA !== matB) {
+      materialChange = { from: matA, to: matB };
+    }
+    if (a.type === "layer" && b.type === "layer") {
+      if (!approxEq(a.x, b.x) || !approxEq(a.y, b.y)) geometryChanges.push(`\u4F4D\u7F6E (${a.x},${a.y}) \u2192 (${b.x},${b.y})`);
+      if (!approxEq(a.w, b.w)) geometryChanges.push(`\u5BEC\u5EA6 ${a.w} \u2192 ${b.w} px`);
+      if (!approxEq(a.h, b.h)) geometryChanges.push(`\u9AD8\u5EA6 ${a.h} \u2192 ${b.h} px`);
+    } else if (a.type === "trench" && b.type === "trench") {
+      if (!approxEq(a.x, b.x) || !approxEq(a.y, b.y)) geometryChanges.push(`\u4F4D\u7F6E (${a.x},${a.y}) \u2192 (${b.x},${b.y})`);
+      if (!approxEq(a.w, b.w)) geometryChanges.push(`\u69FD\u5BEC ${a.w} \u2192 ${b.w} px`);
+      if (!approxEq(a.h, b.h)) geometryChanges.push(`\u69FD\u6DF1 ${a.h} \u2192 ${b.h} px`);
+      if (!approxEq(a.taper, b.taper)) geometryChanges.push(`\u659C\u58C1 ${a.taper} \u2192 ${b.taper} px`);
+      if (!approxEq(a.radius, b.radius)) geometryChanges.push(`\u5713\u89D2 ${a.radius} \u2192 ${b.radius} px`);
+      if (!approxEq(a.oxideThick, b.oxideThick)) geometryChanges.push(`\u6C27\u5316\u819C\u539A ${a.oxideThick} \u2192 ${b.oxideThick} px`);
+    } else if (a.type === "branch" && b.type === "branch") {
+      if (!approxEq(a.angleDeg, b.angleDeg)) geometryChanges.push(`\u89D2\u5EA6 ${a.angleDeg}\xB0 \u2192 ${b.angleDeg}\xB0`);
+      if (!approxEq(a.length, b.length)) geometryChanges.push(`\u9577\u5EA6 ${a.length} \u2192 ${b.length} px`);
+      if (!approxEq(a.entryW, b.entryW) || !approxEq(a.tipW, b.tipW)) geometryChanges.push(`\u5BEC\u5EA6 ${a.entryW}/${a.tipW} \u2192 ${b.entryW}/${b.tipW} px`);
+      if (!approxEq(a.oxideThick, b.oxideThick)) geometryChanges.push(`\u6C27\u5316\u819C\u539A ${a.oxideThick} \u2192 ${b.oxideThick} px`);
+    } else if (a.type === "implant" && b.type === "implant") {
+      if (!approxEq(a.x, b.x) || !approxEq(a.y, b.y) || !approxEq(a.w, b.w) || !approxEq(a.h, b.h)) {
+        geometryChanges.push(`\u647B\u96DC\u5340 (${a.w}\xD7${a.h}) \u2192 (${b.w}\xD7${b.h}) px`);
+      }
+    } else if (a.type === "path" && b.type === "path") {
+      if (JSON.stringify(a.anchors) !== JSON.stringify(b.anchors)) geometryChanges.push("\u81EA\u7531\u8DEF\u5F91\u7BC0\u9EDE\u5E7E\u4F55\u8B8A\u66F4");
+    } else if (a.type === "dimension" && b.type === "dimension") {
+      if (!approxEq(a.x1, b.x1) || !approxEq(a.y1, b.y1) || !approxEq(a.x2, b.x2) || !approxEq(a.y2, b.y2)) {
+        geometryChanges.push("\u6A19\u8A3B\u7AEF\u9EDE\u8B8A\u66F4");
+      }
+      if (!approxEq(a.labelX, b.labelX) || !approxEq(a.labelY, b.labelY)) {
+        styleOnlyChanges.push("\u6A19\u8A3B\u6587\u5B57\u4F4D\u7F6E\u8ABF\u6574");
+      }
+      if (a.label !== b.label && geometryChanges.length === 0) {
+        styleOnlyChanges.push(`\u6A19\u8A3B\u6587\u5B57\u300C${a.label}\u300D\u2192\u300C${b.label}\u300D`);
+      }
+    }
+    const specKeys = /* @__PURE__ */ new Set([...Object.keys(a.specs ?? {}), ...Object.keys(b.specs ?? {})]);
+    for (const key of specKeys) {
+      const sa = a.specs?.[key];
+      const sb = b.specs?.[key];
+      if (!sa && sb) {
+        engineeringChanges.push(`\u65B0\u589E\u898F\u683C ${key}`);
+      } else if (sa && !sb) {
+        engineeringChanges.push(`\u79FB\u9664\u898F\u683C ${key}`);
+      } else if (sa && sb) {
+        const valChanged = !approxEq(sa.designValue, sb.designValue) || sa.unit !== sb.unit;
+        const limChanged = !approxEq(sa.min, sb.min) || !approxEq(sa.max, sb.max) || !approxEq(sa.nominal, sb.nominal);
+        if (valChanged) {
+          engineeringChanges.push(`${key} \u8A2D\u8A08\u503C ${sa.designValue ?? "\u2014"} ${sa.unit} \u2192 ${sb.designValue ?? "\u2014"} ${sb.unit}`);
+        }
+        if (limChanged) {
+          engineeringChanges.push(`${key} \u898F\u683C\u754C\u9650\u8B8A\u66F4`);
+        }
+      }
+    }
+    if ("label" in a && "label" in b && a.type !== "dimension" && a.label !== b.label) {
+      styleOnlyChanges.push(`\u986F\u793A\u5716\u8AAA\u300C${a.label}\u300D\u2192\u300C${b.label}\u300D`);
+    }
+    if (a.name !== b.name && geometryChanges.length === 0 && !materialChange && engineeringChanges.length === 0) {
+      styleOnlyChanges.push(`\u540D\u7A31\u300C${a.name}\u300D\u2192\u300C${b.name}\u300D`);
+    }
+    if (a.visible !== b.visible) {
+      styleOnlyChanges.push(b.visible ? "\u986F\u793A\u5207\u63DB\uFF1A\u96B1\u85CF \u2192 \u986F\u793A" : "\u986F\u793A\u5207\u63DB\uFF1A\u986F\u793A \u2192 \u96B1\u85CF");
+    }
+  }
+  let status = "unchanged";
+  if (geometryChanges.length > 0) status = "geometry_changed";
+  else if (materialChange) status = "material_changed";
+  else if (engineeringChanges.length > 0) status = "engineering_changed";
+  else if (styleOnlyChanges.length > 0) status = "style_only";
+  return { status, geometryChanges, materialChange, engineeringChanges, styleOnlyChanges };
+}
+function diffSnapshots2(baselineSnap, compareSnap) {
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  const allIds = [.../* @__PURE__ */ new Set([...baselineSnap.nodeIds, ...compareSnap.nodeIds])];
+  for (const id of allIds) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const a = baselineSnap.nodes[id];
+    const b = compareSnap.nodes[id];
+    if (!a && !b) continue;
+    if (!a && b) {
+      entries.push({
+        nodeId: id,
+        nodeName: b.name,
+        nodeType: b.type,
+        status: "added",
+        isStructuralChange: b.type !== "dimension" && b.type !== "callout",
+        compareNode: b,
+        geometryChanges: ["\u65B0\u589E\u7D50\u69CB"],
+        engineeringChanges: [],
+        styleOnlyChanges: [],
+        bounds: getNodeBounds(b) ?? void 0
+      });
+      continue;
+    }
+    if (a && !b) {
+      entries.push({
+        nodeId: id,
+        nodeName: a.name,
+        nodeType: a.type,
+        status: "removed",
+        isStructuralChange: a.type !== "dimension" && a.type !== "callout",
+        baselineNode: a,
+        geometryChanges: ["\u79FB\u9664\u7D50\u69CB"],
+        engineeringChanges: [],
+        styleOnlyChanges: [],
+        bounds: getNodeBounds(a) ?? void 0
+      });
+      continue;
+    }
+    const cmp = compareNodeDetails(a, b);
+    entries.push({
+      nodeId: id,
+      nodeName: b.name || a.name,
+      nodeType: b.type,
+      status: cmp.status,
+      isStructuralChange: cmp.status === "geometry_changed" || cmp.status === "material_changed" || cmp.status === "engineering_changed",
+      baselineNode: a,
+      compareNode: b,
+      geometryChanges: cmp.geometryChanges,
+      materialChange: cmp.materialChange,
+      engineeringChanges: cmp.engineeringChanges,
+      styleOnlyChanges: cmp.styleOnlyChanges,
+      bounds: getNodeBounds(b) ?? getNodeBounds(a) ?? void 0
+    });
+  }
+  return entries;
+}
+var PARAM_LABELS = {
+  thickness: "\u539A\u5EA6",
+  depth: "\u6DF1\u5EA6",
+  width: "\u5BEC\u5EA6",
+  spacing: "\u9593\u8DDD",
+  pitch: "\u7BC0\u8DDD",
+  angle: "\u89D2\u5EA6",
+  fillet: "\u5713\u89D2",
+  filmThickness: "\u6C27\u5316\u819C\u539A"
+};
+function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
+  const items = [];
+  const allIds = [.../* @__PURE__ */ new Set([...baselineSnap.nodeIds, ...compareSnap.nodeIds])];
+  const isAnisotropic = Boolean(
+    opts.baselineAb?.styleOverrides?.nonUniformHint || opts.compareAb?.styleOverrides?.nonUniformHint
+  );
+  const isUncalibrated = Boolean(
+    opts.baselineAb?.scaleMode === "schematic" && opts.compareAb?.scaleMode === "schematic"
+  );
+  for (const nodeId of allIds) {
+    const a = baselineSnap.nodes[nodeId];
+    const b = compareSnap.nodes[nodeId];
+    const nodeName = b?.name ?? a?.name ?? nodeId;
+    const specKeys = /* @__PURE__ */ new Set([...Object.keys(a?.specs ?? {}), ...Object.keys(b?.specs ?? {})]);
+    for (const paramKey of specKeys) {
+      const sa = a?.specs?.[paramKey];
+      const sb = b?.specs?.[paramKey];
+      const unit = sb?.unit ?? sa?.unit ?? "nm";
+      const featureLabel = `${nodeName} \xB7 ${PARAM_LABELS[paramKey] ?? paramKey}`;
+      const id = `${opts.stepId ?? "final"}:${nodeId}:${paramKey}`;
+      const baseMeas = sa?.measurements?.[sa.measurements.length - 1] ?? sa?.measurement;
+      const cmpMeas = sb?.measurements?.[sb.measurements.length - 1] ?? sb?.measurement;
+      const baselineRange = sa ? { min: sa.min, nominal: sa.nominal, max: sa.max, specVersion: sa.version ?? sa.sourceRef } : void 0;
+      const compareRange = sb ? { min: sb.min, nominal: sb.nominal, max: sb.max, specVersion: sb.version ?? sb.sourceRef } : void 0;
+      const specVersionChanged = Boolean(
+        sa && sb && (!approxEq(sa.min, sb.min) || !approxEq(sa.max, sb.max) || !approxEq(sa.nominal, sb.nominal) || (sa.version ?? sa.sourceRef ?? "") !== (sb.version ?? sb.sourceRef ?? ""))
+      );
+      if (!opts.sectionMatched) {
+        items.push({
+          id,
+          stepId: opts.stepId,
+          stepCode: opts.stepCode,
+          sectionId: opts.sectionId,
+          nodeId,
+          nodeName,
+          paramKey,
+          featureLabel,
+          sourceKind: "design_spec",
+          unit,
+          baselineDisplay: sa?.designValue !== void 0 ? `${formatPreciseNumber(sa.designValue)} ${unitGlyph3(sa.unit)}` : "\u2014",
+          compareDisplay: sb?.designValue !== void 0 ? `${formatPreciseNumber(sb.designValue)} ${unitGlyph3(sb.unit)}` : "\u2014",
+          deltaDisplay: "\u7121\u6CD5\u5B9A\u91CF\u6BD4\u8F03\uFF08\u5207\u9762\u4E0D\u5C0D\u61C9\uFF09",
+          baselineRange,
+          compareRange,
+          specVersionChanged,
+          reliability: "unmatched_section",
+          reliabilityNote: "\u5169\u5074\u5207\u9762\u7121\u6CD5\u5C0D\u61C9\uFF0C\u4E0D\u53EF\u63A8\u7B97\u5B9A\u91CF\u5DEE\u984D",
+          changed: true
+        });
+        continue;
+      }
+      if (sa?.location && sb?.location && sa.location !== sb.location) {
+        items.push({
+          id,
+          stepId: opts.stepId,
+          stepCode: opts.stepCode,
+          sectionId: opts.sectionId,
+          nodeId,
+          nodeName,
+          paramKey,
+          featureLabel,
+          sourceKind: "design_spec",
+          unit,
+          baselineDisplay: sa.designValue !== void 0 ? `${formatPreciseNumber(sa.designValue)} ${unitGlyph3(sa.unit)} (${sa.location})` : "\u2014",
+          compareDisplay: sb.designValue !== void 0 ? `${formatPreciseNumber(sb.designValue)} ${unitGlyph3(sb.unit)} (${sb.location})` : "\u2014",
+          deltaDisplay: "\u7121\u6CD5\u5B9A\u91CF\u6BD4\u8F03\uFF08\u5DE5\u7A0B\u4F4D\u7F6E\u4E0D\u540C\uFF09",
+          baselineRange,
+          compareRange,
+          specVersionChanged,
+          reliability: "different_location",
+          reliabilityNote: `\u5DE5\u7A0B\u4F4D\u7F6E\u4E0D\u7B26\uFF08${sa.location} vs ${sb.location}\uFF09\uFF0C\u4E0D\u53EF\u76F4\u63A5\u76F8\u6E1B`,
+          changed: true
+        });
+        continue;
+      }
+      if (sa && sb && !areUnitsCompatible(sa.unit, sb.unit)) {
+        items.push({
+          id,
+          stepId: opts.stepId,
+          stepCode: opts.stepCode,
+          sectionId: opts.sectionId,
+          nodeId,
+          nodeName,
+          paramKey,
+          featureLabel,
+          sourceKind: "design_spec",
+          unit,
+          baselineDisplay: sa.designValue !== void 0 ? `${formatPreciseNumber(sa.designValue)} ${unitGlyph3(sa.unit)}` : "\u2014",
+          compareDisplay: sb.designValue !== void 0 ? `${formatPreciseNumber(sb.designValue)} ${unitGlyph3(sb.unit)}` : "\u2014",
+          deltaDisplay: "\u55AE\u4F4D\u91CF\u7DB1\u4E0D\u7B26",
+          baselineRange,
+          compareRange,
+          specVersionChanged,
+          reliability: "unit_mismatch",
+          reliabilityNote: `\u55AE\u4F4D ${sa.unit} \u8207 ${sb.unit} \u91CF\u7DB1\u4E0D\u76F8\u5BB9`,
+          changed: true
+        });
+        continue;
+      }
+      const rawBase = sa?.designValue;
+      const rawCmp = sb?.designValue;
+      if (rawBase === void 0 || rawCmp === void 0 || !Number.isFinite(rawBase) || !Number.isFinite(rawCmp)) {
+        const reliability = isAnisotropic ? "anisotropic" : isUncalibrated ? "uncalibrated" : "insufficient_data";
+        items.push({
+          id,
+          stepId: opts.stepId,
+          stepCode: opts.stepCode,
+          sectionId: opts.sectionId,
+          nodeId,
+          nodeName,
+          paramKey,
+          featureLabel,
+          sourceKind: "design_spec",
+          unit,
+          baselineValue: rawBase,
+          compareValue: rawCmp,
+          baselineDisplay: rawBase !== void 0 ? `${formatPreciseNumber(rawBase)} ${unitGlyph3(sa.unit)}` : "\u672A\u586B\u8A2D\u8A08\u503C",
+          compareDisplay: rawCmp !== void 0 ? `${formatPreciseNumber(rawCmp)} ${unitGlyph3(sb.unit)}` : "\u672A\u586B\u8A2D\u8A08\u503C",
+          deltaDisplay: "\u8CC7\u6599\u4E0D\u8DB3\uFF08\u7121\u5B8C\u6574\u8A2D\u8A08\u503C\uFF09",
+          baselineRange,
+          compareRange,
+          specVersionChanged,
+          measurementBaseline: baseMeas ? { value: baseMeas.value, unit: baseMeas.unit, source: baseMeas.source } : void 0,
+          measurementCompare: cmpMeas ? { value: cmpMeas.value, unit: cmpMeas.unit, source: cmpMeas.source } : void 0,
+          reliability,
+          reliabilityNote: isAnisotropic ? "\u975E\u7B49\u6BD4\u4F8B\u5716\u9762\u4E14\u7F3A\u5C11\u660E\u78BA\u5DE5\u7A0B\u8A2D\u8A08\u503C\uFF0C\u4E0D\u63A8\u7B97\u5B9A\u91CF\u5DEE\u984D" : isUncalibrated ? "\u672A\u6821\u6B63\u793A\u610F\u5716\u4E14\u7F3A\u5C11\u660E\u78BA\u5DE5\u7A0B\u8A2D\u8A08\u503C\uFF0C\u4E0D\u63A8\u7B97\u5B9A\u91CF\u5DEE\u984D" : "\u81F3\u5C11\u4E00\u5074\u7F3A\u5C11\u660E\u78BA\u8A2D\u8A08\u503C",
+          changed: rawBase !== rawCmp || specVersionChanged
+        });
+        continue;
+      }
+      const baseInCmpUnit = sa.unit === sb.unit ? rawBase : cleanFloat3(convertUnitValue(rawBase, sa.unit, sb.unit));
+      const delta = cleanFloat3(rawCmp - baseInCmpUnit);
+      const pct = formatPercentDelta(baseInCmpUnit, rawCmp);
+      const changed = Math.abs(delta) > 1e-9 * Math.max(1, Math.abs(baseInCmpUnit), Math.abs(rawCmp)) || specVersionChanged;
+      items.push({
+        id,
+        stepId: opts.stepId,
+        stepCode: opts.stepCode,
+        sectionId: opts.sectionId,
+        nodeId,
+        nodeName,
+        paramKey,
+        featureLabel,
+        sourceKind: "design_spec",
+        unit: sb.unit,
+        baselineValue: baseInCmpUnit,
+        compareValue: rawCmp,
+        baselineDisplay: `${formatPreciseNumber(rawBase)} ${unitGlyph3(sa.unit)}`.trim(),
+        compareDisplay: `${formatPreciseNumber(rawCmp)} ${unitGlyph3(sb.unit)}`.trim(),
+        delta,
+        deltaDisplay: formatDeltaNumber(delta, sb.unit),
+        percentDelta: pct.percent,
+        percentDisplay: pct.display,
+        baselineRange,
+        compareRange,
+        specVersionChanged,
+        measurementBaseline: baseMeas ? { value: baseMeas.value, unit: baseMeas.unit, source: baseMeas.source } : void 0,
+        measurementCompare: cmpMeas ? { value: cmpMeas.value, unit: cmpMeas.unit, source: cmpMeas.source } : void 0,
+        reliability: "quantitative",
+        changed
+      });
+    }
+  }
+  return items;
+}
+
+// src/features/profile/comparison/ngTrace.ts
+function cleanFloat4(n) {
+  if (Math.abs(n) < 1e-12) return 0;
+  return Number(n.toPrecision(12));
+}
+function formatLimits(r) {
+  if (!r) return "\u7121\u898F\u5247";
+  const u = unitGlyph3(r.unit);
+  const parts = [];
+  if (r.min !== void 0) parts.push(`\u2265 ${formatPreciseNumber(r.min)} ${u}`);
+  if (r.max !== void 0) parts.push(`\u2264 ${formatPreciseNumber(r.max)} ${u}`);
+  if (r.nominal !== void 0 && parts.length === 0) parts.push(`Nom ${formatPreciseNumber(r.nominal)} ${u}`);
+  return parts.length ? parts.join(" / ") : "\u7121\u4E0A\u4E0B\u9650";
+}
+function limitsChanged(a, b) {
+  if (!a || !b) return Boolean(a !== b);
+  return a.min !== b.min || a.max !== b.max || a.nominal !== b.nominal || a.unit !== b.unit;
+}
+function findFirstDivergenceStep(baselineTl, compareTl, nodeId, paramKey, upToStepId) {
+  if (!baselineTl || !compareTl) return null;
+  const baseById = new Map(baselineTl.steps.map((s) => [s.stepId, s]));
+  for (const cs of compareTl.steps) {
+    const bs = baseById.get(cs.stepId);
+    const bNode = bs?.after.nodes[nodeId];
+    const cNode = cs.after.nodes[nodeId];
+    const bSpec = bNode?.specs?.[paramKey];
+    const cSpec = cNode?.specs?.[paramKey];
+    const bVal = bSpec?.designValue;
+    const cVal = cSpec?.designValue;
+    if (bVal !== cVal || bSpec?.unit !== cSpec?.unit) {
+      return {
+        stepId: cs.stepId,
+        stepCode: cs.stepCode,
+        stepName: cs.stepName,
+        nodeName: cNode?.name ?? bNode?.name ?? nodeId,
+        baseVal: bVal,
+        cmpVal: cVal,
+        unit: cSpec?.unit ?? bSpec?.unit ?? "nm",
+        isManualOverride: cs.mode === "manual_override"
+      };
+    }
+    if (upToStepId && cs.stepId === upToStepId) break;
+  }
+  return null;
+}
+function computeNgDiffAndTrace(baselineDoc, compareDoc, baselineTl, compareTl) {
+  const baseSummary = evaluateAllDesignChecks(baselineDoc, baselineTl);
+  const cmpSummary = evaluateAllDesignChecks(compareDoc, compareTl);
+  const baseResultMap = new Map(baseSummary.results.map((r) => [r.ruleId, r]));
+  const baseRuleMap = new Map((baselineDoc.designChecks ?? []).map((r) => [r.id, r]));
+  const cmpRuleMap = new Map((compareDoc.designChecks ?? []).map((r) => [r.id, r]));
+  const entries = [];
+  const directSourceKeys = /* @__PURE__ */ new Set();
+  let downstreamNgCount = 0;
+  for (const cmpRes of cmpSummary.results) {
+    if (cmpRes.status === "not_applicable") continue;
+    const baseRes = baseResultMap.get(cmpRes.ruleId);
+    const baseRule = baseRuleMap.get(cmpRes.ruleId);
+    const cmpRule = cmpRuleMap.get(cmpRes.ruleId);
+    const baseStatus = baseRes?.status ?? "not_applicable";
+    let category = "pass_unchanged";
+    if (cmpRes.status === "ng") {
+      category = baseStatus === "ng" ? "persistent_ng" : "new_ng";
+    } else if (baseStatus === "ng" && cmpRes.status === "pass") {
+      category = "resolved_ng";
+    } else if (cmpRes.status === "needs_review") {
+      category = "needs_review";
+    } else if (cmpRes.status === "insufficient_data") {
+      category = "insufficient_data";
+    }
+    const delta = baseRes?.actualValue !== void 0 && cmpRes.actualValue !== void 0 ? cleanFloat4(cmpRes.actualValue - baseRes.actualValue) : void 0;
+    const deltaDisplay = delta !== void 0 ? formatDeltaNumber(delta, cmpRes.unit) : void 0;
+    const rootCauseChain = [];
+    const targetNodeIds = [...new Set(cmpRes.sourceRefs.map((s) => s.nodeId).filter((x) => Boolean(x)))];
+    let causeKind = "unknown";
+    let causeSummary = cmpRes.reason;
+    const specChanged = limitsChanged(baseRule, cmpRule);
+    const valChanged = delta !== void 0 && Math.abs(delta) > 1e-9;
+    if (category === "insufficient_data") {
+      causeKind = "missing_data";
+      causeSummary = cmpRes.reason;
+    } else if (category === "needs_review") {
+      const hasManual = compareTl?.steps.some((s) => s.mode === "manual_override" && s.syncState === "needs_review");
+      causeKind = hasManual ? "manual_override" : "missing_data";
+      causeSummary = cmpRes.reason;
+    } else if (category === "resolved_ng") {
+      causeKind = "resolved";
+      causeSummary = specChanged && !valChanged ? `\u898F\u683C\u754C\u9650\u8ABF\u6574\uFF08${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}\uFF09\uFF0C\u539F NG \u5DF2\u89E3\u9664` : `\u5DE5\u7A0B\u503C\u6539\u5584\uFF08${deltaDisplay ?? ""}\uFF09\uFF0C\u539F NG \u5DF2\u89E3\u9664`;
+    } else if (specChanged && !valChanged) {
+      causeKind = "spec_version_change";
+      causeSummary = `\u5DE5\u7A0B\u503C\u672A\u8B8A\uFF0C\u898F\u683C\u754C\u9650\u7531\u300C${formatLimits(baseRule)}\u300D\u8B8A\u66F4\u70BA\u300C${formatLimits(cmpRule)}\u300D`;
+      rootCauseChain.push({
+        stepId: cmpRes.stepId,
+        stepCode: cmpRes.stepCode,
+        description: "\u898F\u683C\u7248\u672C / \u5141\u6536\u754C\u9650\u8B8A\u66F4",
+        evidence: `${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}`
+      });
+    } else if (valChanged || category === "new_ng" || category === "persistent_ng") {
+      let tracedUpstream = false;
+      let tracedDirect = false;
+      let tracedManual = false;
+      for (const sr of cmpRes.sourceRefs) {
+        if (!sr.nodeId || !sr.paramKey) continue;
+        const div = findFirstDivergenceStep(baselineTl, compareTl, sr.nodeId, sr.paramKey, cmpRes.stepId);
+        if (!div) continue;
+        const srcKey = `${div.stepId}:${sr.nodeId}:${sr.paramKey}`;
+        directSourceKeys.add(srcKey);
+        const valText = `${div.baseVal ?? "\u2014"} \u2192 ${div.cmpVal ?? "\u2014"} ${unitGlyph3(div.unit)}`;
+        if (div.isManualOverride) {
+          tracedManual = true;
+          rootCauseChain.push({
+            stepId: div.stepId,
+            stepCode: div.stepCode,
+            stepName: div.stepName,
+            nodeId: sr.nodeId,
+            nodeName: div.nodeName,
+            paramKey: sr.paramKey,
+            description: `\u4EBA\u5DE5\u8986\u5BEB\u7AD9\u9EDE ${div.stepCode} ${div.stepName}`,
+            evidence: `${div.nodeName}.${sr.paramKey}: ${valText}`
+          });
+        } else if (cmpRes.scope === "final" || cmpRes.stepId && div.stepId !== cmpRes.stepId) {
+          tracedUpstream = true;
+          rootCauseChain.push({
+            stepId: div.stepId,
+            stepCode: div.stepCode,
+            stepName: div.stepName,
+            nodeId: sr.nodeId,
+            nodeName: div.nodeName,
+            paramKey: sr.paramKey,
+            description: `\u4E0A\u6E38\u7AD9\u9EDE ${div.stepCode} ${div.stepName} \u76F4\u63A5\u4FEE\u6539\u9023\u52D5`,
+            evidence: `${div.nodeName}.${sr.paramKey}: ${valText}\uFF08\u5F8C\u7E8C\u79FB\u9664/\u6C89\u7A4D\u8A2D\u5B9A\u672A\u8B8A\uFF09`
+          });
+        } else {
+          tracedDirect = true;
+          rootCauseChain.push({
+            stepId: div.stepId,
+            stepCode: div.stepCode,
+            stepName: div.stepName,
+            nodeId: sr.nodeId,
+            nodeName: div.nodeName,
+            paramKey: sr.paramKey,
+            description: `\u672C\u7AD9 ${div.stepCode} \u76F4\u63A5\u4FEE\u6539`,
+            evidence: `${div.nodeName}.${sr.paramKey}: ${valText}`
+          });
+        }
+      }
+      if (tracedManual) {
+        causeKind = "manual_override";
+        causeSummary = `\u4E0A\u6E38\u4EBA\u5DE5\u8986\u5BEB\u7AD9\u5C0E\u81F4\uFF08${rootCauseChain.map((c) => c.evidence).join("\uFF1B")}\uFF09`;
+      } else if (tracedUpstream) {
+        causeKind = "upstream_propagation";
+        if (category === "new_ng" || category === "persistent_ng") downstreamNgCount++;
+        causeSummary = `\u4E0A\u6E38\u9023\u52D5\u8D85\u9650\uFF1A${rootCauseChain.map((c) => `${c.stepCode ?? ""} ${c.evidence}`).join("\uFF1B")}`;
+      } else if (tracedDirect) {
+        causeKind = "direct_edit";
+        causeSummary = `\u672C\u7AD9\u76F4\u63A5\u4FEE\u6539\uFF1A${rootCauseChain.map((c) => c.evidence).join("\uFF1B")}`;
+      } else if (specChanged) {
+        causeKind = "spec_version_change";
+        causeSummary = `\u898F\u683C\u754C\u9650\u8B8A\u66F4\uFF08${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}\uFF09`;
+      } else {
+        causeKind = "unknown";
+        causeSummary = `${cmpRes.reason}\uFF08\u67E5\u7121\u660E\u78BA\u4E0A\u6E38\u8B8A\u66F4\u4F9D\u64DA\uFF0C\u4E0D\u81EA\u884C\u63A8\u8AD6\u56E0\u679C\uFF09`;
+      }
+    }
+    entries.push({
+      ruleId: cmpRes.ruleId,
+      ruleName: cmpRes.ruleName,
+      scope: cmpRes.scope,
+      stepId: cmpRes.stepId,
+      stepCode: cmpRes.stepCode,
+      sectionId: cmpRes.sectionId,
+      category,
+      causeKind,
+      causeSummary,
+      baselineStatus: baseStatus,
+      compareStatus: cmpRes.status,
+      baselineValue: baseRes?.actualValue,
+      compareValue: cmpRes.actualValue,
+      unit: cmpRes.unit,
+      delta,
+      deltaDisplay,
+      violationAmount: cmpRes.violationAmount,
+      violationSide: cmpRes.violationSide,
+      baselineLimitsText: formatLimits(baseRule),
+      compareLimitsText: formatLimits(cmpRule),
+      rootCauseChain,
+      targetNodeIds
+    });
+  }
+  const newNg = entries.filter((e) => e.category === "new_ng").length;
+  const persistentNg = entries.filter((e) => e.category === "persistent_ng").length;
+  const resolvedNg = entries.filter((e) => e.category === "resolved_ng").length;
+  const needsReview = entries.filter((e) => e.category === "needs_review").length;
+  const insufficientData = entries.filter((e) => e.category === "insufficient_data").length;
+  const directEditCount = directSourceKeys.size;
+  const parts = [];
+  if (newNg) parts.push(`\u65B0\u589E NG ${newNg}`);
+  if (persistentNg) parts.push(`\u6301\u7E8C NG ${persistentNg}`);
+  if (resolvedNg) parts.push(`\u5DF2\u89E3\u9664 NG ${resolvedNg}`);
+  if (needsReview) parts.push(`\u5F85\u78BA\u8A8D ${needsReview}`);
+  if (insufficientData) parts.push(`\u8CC7\u6599\u4E0D\u8DB3 ${insufficientData}`);
+  const banner = parts.length ? parts.join(" \xB7 ") : "\u7121\u65B0\u589E\u5DE5\u7A0B\u898F\u683C\u7570\u5E38";
+  return {
+    entries,
+    summary: {
+      newNg,
+      persistentNg,
+      resolvedNg,
+      needsReview,
+      insufficientData,
+      directEditCount,
+      downstreamNgCount,
+      banner
+    }
+  };
+}
+
+// src/features/profile/comparison/engine.ts
+function emptySnapshot() {
+  return { nodeIds: [], nodes: {}, bindings: [] };
+}
+function summarizeNodeDiffs(diffs) {
+  return {
+    added: diffs.filter((d) => d.status === "added").length,
+    removed: diffs.filter((d) => d.status === "removed").length,
+    modified: diffs.filter((d) => d.status === "geometry_changed" || d.status === "material_changed" || d.status === "engineering_changed").length,
+    styleOnly: diffs.filter((d) => d.status === "style_only").length
+  };
+}
+function buildFinalDiff(baselineSnap, compareSnap) {
+  const nodeDiffs = diffSnapshots2(baselineSnap, compareSnap);
+  const structuralChangeCount = nodeDiffs.filter((d) => d.isStructuralChange).length;
+  const styleOnlyChangeCount = nodeDiffs.filter((d) => d.status === "style_only").length;
+  const hasEngineeringChanges = structuralChangeCount > 0;
+  let summaryText = "\u5DE5\u7A0B\u53C3\u6578\u8207\u7D50\u69CB\u7121\u8B8A\u66F4";
+  if (structuralChangeCount > 0) {
+    const s = summarizeNodeDiffs(nodeDiffs);
+    const parts = [];
+    if (s.added) parts.push(`\u65B0\u589E ${s.added}`);
+    if (s.removed) parts.push(`\u79FB\u9664 ${s.removed}`);
+    if (s.modified) parts.push(`\u5E7E\u4F55/\u5DE5\u7A0B\u8B8A\u66F4 ${s.modified}`);
+    if (s.styleOnly) parts.push(`\u50C5\u986F\u793A\u8ABF\u6574 ${s.styleOnly}`);
+    summaryText = parts.join(" \xB7 ");
+  } else if (styleOnlyChangeCount > 0) {
+    summaryText = `\u5DE5\u7A0B\u53C3\u6578\u7121\u8B8A\u66F4\uFF08\u50C5 ${styleOnlyChangeCount} \u9805\u986F\u793A/\u6A19\u8A3B\u4F4D\u7F6E\u8ABF\u6574\uFF09`;
+  }
+  return {
+    baselineSnapshot: baselineSnap,
+    compareSnapshot: compareSnap,
+    nodeDiffs,
+    structuralChangeCount,
+    styleOnlyChangeCount,
+    hasEngineeringChanges,
+    summaryText
+  };
+}
+function buildStepDiffEntries(baseSteps, cmpSteps, baseTl, cmpTl, sectionMatched) {
+  const entries = [];
+  const baseById = new Map(baseSteps.map((s) => [s.id, s]));
+  const baseByCodeName = /* @__PURE__ */ new Map();
+  for (const s of baseSteps) {
+    const k = `${s.stepCode}::${s.name}`;
+    const arr = baseByCodeName.get(k) ?? [];
+    arr.push(s);
+    baseByCodeName.set(k, arr);
+  }
+  const usedBase = /* @__PURE__ */ new Set();
+  const pairForCompare = (cs) => {
+    if (baseById.has(cs.id) && !usedBase.has(cs.id)) return baseById.get(cs.id);
+    if (cs.sourceKey) {
+      const m = baseSteps.filter((b) => !usedBase.has(b.id) && b.sourceKey === cs.sourceKey);
+      if (m.length === 1) return m[0];
+    }
+    const ck = `${cs.stepCode}::${cs.name}`;
+    const cands = (baseByCodeName.get(ck) ?? []).filter((b) => !usedBase.has(b.id));
+    const cmpSame = cmpSteps.filter((x) => `${x.stepCode}::${x.name}` === ck);
+    if (cands.length === 1 && cmpSame.length === 1) return cands[0];
+    return void 0;
+  };
+  for (const cs of cmpSteps) {
+    const bs = pairForCompare(cs);
+    const cState = cmpTl?.byStepId[cs.id];
+    if (!bs) {
+      const nodeDiffs2 = cState ? diffSnapshots2(emptySnapshot(), cState.after) : [];
+      entries.push({
+        stepKey: `cmp:${cs.id}`,
+        compareStepId: cs.id,
+        stepCode: cs.stepCode,
+        stepName: cs.name,
+        status: "added",
+        compareOrder: cs.order,
+        sectionStatus: sectionMatched ? "matched" : "missing_baseline_section",
+        hasConfigChange: true,
+        hasGeometryChange: nodeDiffs2.some((d) => d.isStructuralChange),
+        hasMaterialChange: false,
+        hasSpecChange: false,
+        hasStyleOnlyChange: false,
+        isManualOverride: cState?.mode === "manual_override",
+        isIndependentBranch: Boolean(cs.sections[cmpTl?.sectionId ?? ""]?.independentBranch),
+        isPending: Boolean(cState?.isPending),
+        changeTags: ["\u65B0\u589E\u7AD9\u9EDE"],
+        summary: `\u6BD4\u8F03\u65B9\u6848\u65B0\u589E\u7AD9\u9EDE #${cs.order}`,
+        nodeDiffs: nodeDiffs2,
+        nodeDiffSummary: summarizeNodeDiffs(nodeDiffs2),
+        compareSnapshot: cState?.after
+      });
+      continue;
+    }
+    usedBase.add(bs.id);
+    const bState = baseTl?.byStepId[bs.id];
+    const nodeDiffs = bState && cState ? diffSnapshots2(bState.after, cState.after) : [];
+    const ndSum = summarizeNodeDiffs(nodeDiffs);
+    const hasConfigChange = bs.stepCode !== cs.stepCode || bs.name !== cs.name || JSON.stringify(bs.rawParams ?? null) !== JSON.stringify(cs.rawParams ?? null) || (bs.rawUnit ?? "") !== (cs.rawUnit ?? "") || bState?.mode !== cState?.mode;
+    const hasGeometryChange = nodeDiffs.some((d) => d.status === "added" || d.status === "removed" || d.status === "geometry_changed");
+    const hasMaterialChange = nodeDiffs.some((d) => d.status === "material_changed");
+    const hasSpecChange = nodeDiffs.some((d) => d.status === "engineering_changed");
+    const hasStyleOnlyChange = !hasGeometryChange && !hasMaterialChange && !hasSpecChange && ndSum.styleOnly > 0;
+    const moved = bs.order !== cs.order;
+    const changeTags = [];
+    if (moved) changeTags.push(`\u9806\u5E8F #${bs.order}\u2192#${cs.order}`);
+    if (hasConfigChange) changeTags.push("\u7AD9\u9EDE\u8A2D\u5B9A\u8B8A\u66F4");
+    if (hasGeometryChange) changeTags.push("\u5E7E\u4F55\u8B8A\u66F4");
+    if (hasMaterialChange) changeTags.push("\u6750\u6599\u8B8A\u66F4");
+    if (hasSpecChange) changeTags.push("\u898F\u683C/\u8A2D\u8A08\u503C\u8B8A\u66F4");
+    if (hasStyleOnlyChange) changeTags.push("\u50C5\u986F\u793A\u8ABF\u6574");
+    const isIndepBranch = Boolean(
+      cs.sections[cmpTl?.sectionId ?? ""]?.independentBranch || bs.sections[baseTl?.sectionId ?? ""]?.independentBranch
+    );
+    if (cState?.mode === "manual_override") changeTags.push("\u4EBA\u5DE5\u8986\u5BEB");
+    if (isIndepBranch) changeTags.push("\u7368\u7ACB\u5206\u652F");
+    if (cState?.isPending) changeTags.push("\u5F85\u88DC");
+    const status = hasConfigChange || hasGeometryChange || hasMaterialChange || hasSpecChange || hasStyleOnlyChange ? "modified" : moved ? "moved" : "unchanged";
+    entries.push({
+      stepKey: bs.id,
+      baselineStepId: bs.id,
+      compareStepId: cs.id,
+      stepCode: cs.stepCode,
+      stepName: cs.name,
+      status,
+      baselineOrder: bs.order,
+      compareOrder: cs.order,
+      sectionStatus: sectionMatched ? "matched" : "missing_compare_section",
+      hasConfigChange,
+      hasGeometryChange,
+      hasMaterialChange,
+      hasSpecChange,
+      hasStyleOnlyChange,
+      isManualOverride: cState?.mode === "manual_override" || bState?.mode === "manual_override",
+      isIndependentBranch: isIndepBranch,
+      isPending: Boolean(cState?.isPending),
+      changeTags,
+      summary: changeTags.length ? changeTags.join(" \xB7 ") : "\u7121\u8B8A\u66F4",
+      nodeDiffs,
+      nodeDiffSummary: ndSum,
+      baselineSnapshot: bState?.after,
+      compareSnapshot: cState?.after
+    });
+  }
+  for (const bs of baseSteps) {
+    if (usedBase.has(bs.id)) continue;
+    const bState = baseTl?.byStepId[bs.id];
+    const nodeDiffs = bState ? diffSnapshots2(bState.after, emptySnapshot()) : [];
+    entries.push({
+      stepKey: `base:${bs.id}`,
+      baselineStepId: bs.id,
+      stepCode: bs.stepCode,
+      stepName: bs.name,
+      status: "removed",
+      baselineOrder: bs.order,
+      sectionStatus: sectionMatched ? "matched" : "missing_compare_section",
+      hasConfigChange: true,
+      hasGeometryChange: nodeDiffs.some((d) => d.isStructuralChange),
+      hasMaterialChange: false,
+      hasSpecChange: false,
+      hasStyleOnlyChange: false,
+      isManualOverride: bState?.mode === "manual_override",
+      isIndependentBranch: Boolean(bs.sections[baseTl?.sectionId ?? ""]?.independentBranch),
+      isPending: Boolean(bState?.isPending),
+      changeTags: ["\u57FA\u6E96\u7368\u6709 / \u5DF2\u79FB\u9664"],
+      summary: `\u6BD4\u8F03\u65B9\u6848\u7F3A\u5C11\u6B64\u7AD9\u9EDE\uFF08\u539F #${bs.order}\uFF09`,
+      nodeDiffs,
+      nodeDiffSummary: summarizeNodeDiffs(nodeDiffs),
+      baselineSnapshot: bState?.after
+    });
+  }
+  return entries;
+}
+function compareVariantsInDocument(doc, baselineVariantId, compareVariantId, sectionId) {
+  const t0 = Date.now();
+  const flow = doc.processFlow;
+  if (!flow) {
+    return compareDocuments(doc, doc);
+  }
+  const secId = sectionId ?? flow.activeSectionId ?? flow.sections[0]?.id;
+  const secDef = flow.sections.find((s) => s.id === secId);
+  const baseVar = flow.variants.find((v) => v.id === baselineVariantId) ?? flow.variants[0];
+  const cmpVar = flow.variants.find((v) => v.id === compareVariantId) ?? flow.variants[flow.variants.length - 1];
+  const ab = doc.artboards.find((a) => a.id === secDef?.baseArtboardId) ?? doc.artboards[0];
+  const baseTl = resolveFlowWithBus(doc, secId, baseVar?.id);
+  const cmpTl = resolveFlowWithBus(doc, secId, cmpVar?.id);
+  const sorted = getSortedSteps(flow);
+  const stepDiffs = buildStepDiffEntries(sorted, sorted, baseTl, cmpTl, Boolean(secDef));
+  const baseFinal = baseTl?.finalView.snapshot ?? emptySnapshot();
+  const cmpFinal = cmpTl?.finalView.snapshot ?? emptySnapshot();
+  const finalDiff = buildFinalDiff(baseFinal, cmpFinal);
+  const engineeringDiffs = computeEngineeringDiffsFromSnapshots(baseFinal, cmpFinal, {
+    stepId: "final",
+    stepCode: "Final",
+    sectionId: secId,
+    sectionMatched: Boolean(secDef),
+    baselineAb: ab,
+    compareAb: ab
+  });
+  const ng = computeNgDiffAndTrace(doc, doc, baseTl, cmpTl);
+  const baselineRef = {
+    kind: "variant",
+    label: baseVar?.name ?? "Baseline",
+    docId: doc.id,
+    variantId: baseVar?.id,
+    variantName: baseVar?.name,
+    sectionId: secId,
+    sectionName: secDef?.name,
+    phase: "final"
+  };
+  const compareRef = {
+    kind: "variant",
+    label: cmpVar?.name ?? "Compare",
+    docId: doc.id,
+    variantId: cmpVar?.id,
+    variantName: cmpVar?.name,
+    sectionId: secId,
+    sectionName: secDef?.name,
+    phase: "final"
+  };
+  const changedStepsCount = stepDiffs.filter((s) => s.status !== "unchanged").length;
+  const summaryText = `${baselineRef.label} vs ${compareRef.label}\uFF08${secDef?.name ?? "\u9810\u8A2D\u5207\u9762"}\uFF09\xB7 \u7570\u52D5\u7AD9 ${changedStepsCount} \xB7 ${finalDiff.summaryText} \xB7 ${ng.summary.banner}`;
+  return {
+    baseline: baselineRef,
+    compare: compareRef,
+    sectionId: secId,
+    sectionName: secDef?.name,
+    sectionMatched: Boolean(secDef),
+    stepDiffs,
+    finalDiff,
+    engineeringDiffs,
+    ngDiffs: ng.entries,
+    ngSummary: ng.summary,
+    summaryText,
+    computedAtMs: Date.now() - t0
+  };
+}
+function compareStepBeforeAfter(doc, stepId, sectionId, variantId) {
+  const t0 = Date.now();
+  const flow = doc.processFlow;
+  const secId = sectionId ?? flow?.activeSectionId ?? flow?.sections[0]?.id;
+  const secDef = flow?.sections.find((s) => s.id === secId);
+  const activeVar = flow ? getActiveVariant(flow, variantId) : void 0;
+  const tl = resolveFlowWithBus(doc, secId, activeVar?.id);
+  const st = tl?.byStepId[stepId];
+  const ab = doc.artboards.find((a) => a.id === secDef?.baseArtboardId) ?? doc.artboards[0];
+  const beforeSnap = st?.before ?? emptySnapshot();
+  const afterSnap = st?.after ?? emptySnapshot();
+  const finalDiff = buildFinalDiff(beforeSnap, afterSnap);
+  const engineeringDiffs = computeEngineeringDiffsFromSnapshots(beforeSnap, afterSnap, {
+    stepId,
+    stepCode: st?.stepCode,
+    sectionId: secId,
+    sectionMatched: Boolean(st),
+    baselineAb: ab,
+    compareAb: ab
+  });
+  const ng = computeNgDiffAndTrace(doc, doc, tl, tl);
+  const stepLabel = st ? `${st.stepCode} ${st.stepName}` : stepId;
+  return {
+    baseline: { kind: "step_phase", label: `${stepLabel}\uFF08\u9032\u7AD9\uFF09`, docId: doc.id, stepId, stepCode: st?.stepCode, sectionId: secId, sectionName: secDef?.name, phase: "before" },
+    compare: { kind: "step_phase", label: `${stepLabel}\uFF08\u51FA\u7AD9\uFF09`, docId: doc.id, stepId, stepCode: st?.stepCode, sectionId: secId, sectionName: secDef?.name, phase: "after" },
+    sectionId: secId,
+    sectionName: secDef?.name,
+    sectionMatched: Boolean(st),
+    sectionWarning: st ? void 0 : `\u627E\u4E0D\u5230\u7AD9\u9EDE ${stepId}`,
+    stepDiffs: [],
+    finalDiff,
+    engineeringDiffs,
+    ngDiffs: ng.entries,
+    ngSummary: ng.summary,
+    summaryText: `${stepLabel} \u9032\u7AD9 vs \u51FA\u7AD9 \xB7 ${finalDiff.summaryText}`,
+    computedAtMs: Date.now() - t0
+  };
+}
+function compareDocuments(baselineDoc, compareDoc, opts) {
+  const t0 = Date.now();
+  const bFlow = baselineDoc.processFlow;
+  const cFlow = compareDoc.processFlow;
+  const bSecId = opts?.sectionId ?? bFlow?.activeSectionId ?? bFlow?.sections[0]?.id;
+  const cSecId = opts?.sectionId ?? cFlow?.activeSectionId ?? cFlow?.sections[0]?.id;
+  const bSecDef = bFlow?.sections.find((s) => s.id === bSecId);
+  const cSecDef = cFlow?.sections.find((s) => s.id === cSecId) ?? (bSecDef ? cFlow?.sections.find((s) => s.name === bSecDef.name) : void 0);
+  const sectionMatched = bFlow && cFlow ? Boolean(bSecDef && cSecDef) : true;
+  const sectionWarning = !sectionMatched ? `\u5207\u9762\u4E0D\u5C0D\u61C9\uFF08\u57FA\u6E96\u300C${bSecDef?.name ?? bSecId ?? "\u7121"}\u300Dvs \u6BD4\u8F03\u300C${cSecDef?.name ?? cSecId ?? "\u7121"}\u300D\uFF09\uFF0C\u7981\u6B62\u81C6\u914D\u5B9A\u91CF\u5DEE\u984D` : void 0;
+  const baseTl = bFlow ? resolveFlowWithBus(baselineDoc, bSecDef?.id, opts?.baselineVariantId) : null;
+  const cmpTl = cFlow ? resolveFlowWithBus(compareDoc, cSecDef?.id, opts?.compareVariantId) : null;
+  const baseAb = baselineDoc.artboards.find((a) => a.id === (bSecDef?.baseArtboardId ?? baselineDoc.activeArtboardId)) ?? baselineDoc.artboards[0];
+  const cmpAb = compareDoc.artboards.find((a) => a.id === (cSecDef?.baseArtboardId ?? compareDoc.activeArtboardId)) ?? compareDoc.artboards[0];
+  const baseFinal = baseTl ? baseTl.finalView.snapshot : extractSnapshotFromArtboard(baselineDoc, baseAb?.id ?? "");
+  const cmpFinal = cmpTl ? cmpTl.finalView.snapshot : extractSnapshotFromArtboard(compareDoc, cmpAb?.id ?? "");
+  const stepDiffs = bFlow && cFlow ? buildStepDiffEntries(getSortedSteps(bFlow), getSortedSteps(cFlow), baseTl, cmpTl, sectionMatched) : [];
+  const finalDiff = buildFinalDiff(baseFinal, cmpFinal);
+  const engineeringDiffs = computeEngineeringDiffsFromSnapshots(baseFinal, cmpFinal, {
+    stepId: "final",
+    stepCode: "Final",
+    sectionId: cSecDef?.id ?? bSecDef?.id,
+    sectionMatched,
+    baselineAb: baseAb,
+    compareAb: cmpAb
+  });
+  const ng = computeNgDiffAndTrace(baselineDoc, compareDoc, baseTl, cmpTl);
+  const baselineRef = {
+    kind: "document",
+    label: opts?.baselineLabel ?? baselineDoc.name,
+    docId: baselineDoc.id,
+    sectionId: bSecDef?.id,
+    sectionName: bSecDef?.name,
+    phase: "final"
+  };
+  const compareRef = {
+    kind: "document",
+    label: opts?.compareLabel ?? compareDoc.name,
+    docId: compareDoc.id,
+    sectionId: cSecDef?.id,
+    sectionName: cSecDef?.name,
+    phase: "final"
+  };
+  return {
+    baseline: baselineRef,
+    compare: compareRef,
+    sectionId: cSecDef?.id ?? bSecDef?.id,
+    sectionName: cSecDef?.name ?? bSecDef?.name,
+    sectionMatched,
+    sectionWarning,
+    stepDiffs,
+    finalDiff,
+    engineeringDiffs,
+    ngDiffs: ng.entries,
+    ngSummary: ng.summary,
+    summaryText: `${baselineRef.label} vs ${compareRef.label} \xB7 ${finalDiff.summaryText} \xB7 ${ng.summary.banner}`,
+    computedAtMs: Date.now() - t0
+  };
+}
+
 // src/features/profile/headless/schema.ts
 var COMMAND_SCHEMAS = [
   {
@@ -11709,6 +12605,39 @@ function handleRequest(req) {
       ok: true,
       designChecks,
       finalView: timeline?.finalView ?? null
+    };
+  }
+  if (req.action === "compare") {
+    const valid = validateDocument(req.document);
+    if (!valid.ok || !valid.document) {
+      return { ok: false, error: { ok: false, code: "INVALID_COMMAND", reason: valid.errors.join("\uFF1B") || "\u7121\u6548\u7684\u57FA\u6E96\u6587\u4EF6" } };
+    }
+    if (req.compareDocument !== void 0) {
+      const validCmp = validateDocument(req.compareDocument);
+      if (!validCmp.ok || !validCmp.document) {
+        return { ok: false, error: { ok: false, code: "INVALID_COMMAND", reason: validCmp.errors.join("\uFF1B") || "\u7121\u6548\u7684\u6BD4\u8F03\u6587\u4EF6" } };
+      }
+      return {
+        ok: true,
+        comparison: compareDocuments(valid.document, validCmp.document, {
+          sectionId: req.sectionId,
+          baselineVariantId: req.baselineVariantId,
+          compareVariantId: req.compareVariantId
+        })
+      };
+    }
+    if (req.stepId) {
+      return {
+        ok: true,
+        comparison: compareStepBeforeAfter(valid.document, req.stepId, req.sectionId, req.compareVariantId ?? req.baselineVariantId)
+      };
+    }
+    const flow = valid.document.processFlow;
+    const bVar = req.baselineVariantId ?? flow?.variants[0]?.id ?? "";
+    const cVar = req.compareVariantId ?? flow?.activeVariantId ?? flow?.variants[flow.variants.length - 1]?.id ?? "";
+    return {
+      ok: true,
+      comparison: compareVariantsInDocument(valid.document, bVar, cVar, req.sectionId)
     };
   }
   if (req.action === "dispatch" || req.action === "compile") {
