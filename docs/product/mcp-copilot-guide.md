@@ -10,9 +10,9 @@
    ```powershell
    python run.py check
    ```
-2. 啟動本機 Profile Studio 服務（預設 `http://127.0.0.1:8000`）：
+2. 啟動本機 Profile Studio 服務（預設 `http://127.0.0.1:8787`）：
    ```powershell
-   python run.py start --port 8000
+   python run.py start --port 8787
    ```
 
 ## 二、GitHub Copilot CLI MCP 設定方式
@@ -33,7 +33,7 @@
         "app.profile.mcp_server"
       ],
       "env": {
-        "PROFILE_STUDIO_URL": "http://127.0.0.1:8000"
+        "PROFILE_STUDIO_URL": "http://127.0.0.1:8787"
       }
     }
   }
@@ -60,7 +60,7 @@
 
 ## 四、用 Copilot CLI 嘗試第一張 AI 圖面（合成測試案例）
 
-1. 開啟瀏覽器連至 `http://127.0.0.1:8000/`，按左上角 **「⊞ 檔案庫」**，建立一個專案（例如 `SiC 650V Demo`）。
+1. 開啟瀏覽器連至 `http://127.0.0.1:8787/`，按左上角 **「⊞ 檔案庫」**，建立一個專案（例如 `SiC 650V Demo`）。
 2. 在 Copilot CLI 中輸入以下提示詞（請使用合成規格表）：
    > 「請先呼叫 `profile_list_capabilities` 與 `profile_list_drawings` 找到 `SiC 650V Demo` 專案，用 `profile_create_target_drawing` 建立一張名為 `SiC_Trench_AI_Draft` 的目標圖面，再呼叫 `profile_submit_candidate` 新增一層 N+ Substrate、一層 N- EPI（厚度規格 10 μm）、一個 Gate Trench（閘氧工程規格 50 ± 5 nm、視覺厚度 12 px）與對應標註。」
 3. 回到 Profile Studio 網頁，於檔案庫開啟 `SiC_Trench_AI_Draft`：

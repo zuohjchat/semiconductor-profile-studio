@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+DEFAULT_PORT = 8787
+
 
 def port_in_use(port: int) -> bool:
     with socket.socket() as sock:
@@ -39,7 +41,7 @@ def diagnose():
     root = Path(__file__).resolve().parents[1]
     problems = []
     warnings = []
-    port = parse_port(os.getenv("FOUNDRY_PORT", "8000"))
+    port = parse_port(os.getenv("FOUNDRY_PORT", str(DEFAULT_PORT)))
 
     if not (3, 12) <= sys.version_info[:2] < (3, 14):
         problems.append("Python 版本不符：請安裝 Python 3.12 或 3.13。")
@@ -88,7 +90,7 @@ def diagnose():
     if port_in_use(port):
         warnings.append(
             f"Port {port} 已被占用：請先確認是否已有舊服務在執行（http://127.0.0.1:{port}/api/health），"
-            f"或改用 python run.py start --port {8010 if port != 8010 else 8020} 啟動。"
+            f"或改用 python run.py start --port {port + 1} 啟動。"
         )
     else:
         print(f"[OK] 本機連接埠 {port} 可用")

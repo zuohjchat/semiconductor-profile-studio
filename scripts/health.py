@@ -97,7 +97,7 @@ def run_check():
              "執行 node frontend/scripts/build-headless.mjs 並審查差異", None),
             ("TypeScript", "frontend", [npm, "run", "typecheck"], "依上方檔名行號核對型別與 API 契約", None),
             ("Vite", "frontend", [npm, "run", "bundle"], "依上方訊息核對元件、匯入和打包設定", None),
-            ("API", "backend", ["uv", "run", "--locked", "python", "-m", "pytest", "-q", "--basetemp", basetemp],
+            ("API", "backend", ["uv", "run", "--frozen", "python", "-m", "pytest", "-q", "--basetemp", basetemp],
              "檢查 uv 鎖檔、暫存目錄權限及上方失敗測試", local_test_env()),
         ]
         for name, folder, args, fix, env in commands:
