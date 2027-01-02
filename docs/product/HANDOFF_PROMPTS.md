@@ -1,10 +1,8 @@
 # Profile Studio 施工交接
 
-## 目前唯一施工任務｜Antigravity 3.2b 收斂與 Phase 4 Wave 1
+## 目前施工｜4.1 收尾與 4.2 工程比較出版
 
-從最新 main 開 feat/studio-process-timeline，保留使用者現有修改。一次完成標線正確性、現有介面精修與可操作的逐站演進。先以 acceptance.md 第七節重現並建立回歸，讓修正後的標線跟著跨站命令重播。依 HD-23、HD-24、URD、UIUX 第十及十一節、document-model、SASD 與 ai-control-architecture 的 4.1 範圍施工。Antigravity 負責前後端、介面、測試與整合，中途不另等交接。完成全套 check、真實瀏覽器與出版驗證，更新文件與 operations，推送分支並回報 SHA、實測及缺口。未授權合併 main。
-
-同一任務須完成 URD、文件模型、UIUX、SASD、AI 與 acceptance 的 4.1 跨站設計規格檢查。先區分規格要求、設計結果及外部實測，保留實測資料，再接上逐站依賴與 Final 檢查。以 200→170 nm 案例提供可操作證據。跨方案 NG 比較出版留在 4.2。
+接續 feat/studio-process-timeline 的 eb5e0d3 及後續文件，保留工作區與既有合法差異。先補下方回歸，再在同次交付完成 Roadmap V3.0 Wave 2 全部內容。對照 HD-23、HD-24、UIUX、acceptance 和實際程式。沿用現有命令、時間軸、Ghost 及出版，不做 SPI 或新增簽核。更新實作狀態與 operations，區分實測、替身和未測項。未授權合併 main。 詳見 acceptance.md 末節。
 
 ## 歷史交接（2.1 至 3.2a，僅供回歸查考）
 
