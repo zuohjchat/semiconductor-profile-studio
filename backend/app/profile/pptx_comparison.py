@@ -14,6 +14,16 @@ from pptx import Presentation
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 
+from .pptx_comparison_detail import (
+    ENG_COL_WIDTHS,
+    ENG_FONT_PT,
+    ENG_HEADERS,
+    _eng_row,
+    _eng_row_height,
+    _ng_card_height,
+    _render_ng_card,
+    render_detail_slides,
+)
 from .pptx_drawingml import _add_connector, _add_rect, _add_textbox, _rgb
 from .pptx_materials import STYLE_THEMES, _resolve_mat
 from .pptx_nodes import _render_node_to_slide
@@ -205,7 +215,7 @@ def _render_slide1_final(
 def _render_slide2_eng_ng(
     slide, doc_name: str, base_label: str, cmp_label: str,
     badge_text: str, badge_color: str, report: dict[str, Any], theme: dict[str, Any],
-) -> int:
+) -> tuple[int, int, int]:
     font = theme["font"]
     ng_summary = report.get("ngSummary") or {}
     shapes = _render_slide_chrome(
@@ -213,14 +223,26 @@ def _render_slide2_eng_ng(
         f"差額定義 = Compare ({cmp_label}) − Baseline ({base_label})  |  未確認資料不標示為正式 PASS",
         str(ng_summary.get("banner") or badge_text), badge_color, theme,
     )
-    eng_diffs = [e for e in (report.get("engineeringDiffs") or []) if e.get("changed") or e.get("reliability") != "quantitative"][:10]
-    ng_diffs = [n for n in (report.get("ngDiffs") or []) if n.get("category") != "pass_unchanged"][:8]
+    eng_diffs = [e for e in (report.get("engineeringDiffs") or []) if e.get("changed") or e.get("reliability") != "quantitative"]
+    ng_diffs = [n for n in (report.get("ngDiffs") or []) if n.get("category") != "pass_unchanged"]
 
-    _add_textbox(slide, 0.36, 0.88, 6.0, 0.28, f"Engineering Diff（顯示 {len(eng_diffs)} 項異動/待確認）", font_name=font, font_pt=11.0, color=theme["title_color"], bold=True, align=PP_ALIGN.LEFT, name="Eng Diff Section Title")
-    rows_cnt = max(2, len(eng_diffs) + 1)
-    tbl_shape = slide.shapes.add_table(rows_cnt, 6, Inches(0.36), Inches(1.20), Inches(12.61), Inches(min(2.85, 0.34 + rows_cnt * 0.28)))
+    # Slide 2 is a compact executive preview; height-aware pagination guarantees zero overflow or omission.
+    eng_rows = [_eng_row(e) for e in eng_diffs]
+    eng_limit = 2.85
+    eng_taken = []
+    eng_h = 0.30
+    for row in eng_rows:
+        rh = _eng_row_height(row)
+        if eng_h + rh > eng_limit:
+            break
+        eng_taken.append(row)
+        eng_h += rh
+
+    _add_textbox(slide, 0.36, 0.88, 9.0, 0.28, f"Engineering Diff 摘要（{len(eng_diffs)} 項異動/待確認）", font_name=font, font_pt=11.0, color=theme["title_color"], bold=True, align=PP_ALIGN.LEFT, name="Eng Diff Section Title")
+    rows_cnt = max(2, len(eng_taken) + 1)
+    tbl_shape = slide.shapes.add_table(rows_cnt, 6, Inches(0.36), Inches(1.20), Inches(12.61), Inches(min(eng_limit, eng_h)))
     tbl = tbl_shape.table
-    for ci, (hdr, w_in) in enumerate(zip(["工程特徵", "Baseline", "Compare", "差額 (Cmp−Base)", "變化率", "狀態 / 可靠度"], [3.2, 1.7, 1.7, 1.9, 1.3, 2.81])):
+    for ci, (hdr, w_in) in enumerate(zip(ENG_HEADERS, ENG_COL_WIDTHS)):
         tbl.columns[ci].width = Inches(w_in)
         cell = tbl.cell(0, ci)
         cell.text = hdr
@@ -228,36 +250,44 @@ def _render_slide2_eng_ng(
         cell.fill.fore_color.rgb = _rgb(theme["accent"])
         for p in cell.text_frame.paragraphs:
             p.font.name, p.font.size, p.font.bold, p.font.color.rgb = font, Pt(8.8), True, _rgb("FFFFFF")
-    if not eng_diffs:
+    tbl.rows[0].height = Inches(0.30)
+    if not eng_taken:
         tbl.cell(1, 0).text = "工程參數無變更（僅顯示或無規格差異）"
+        tbl.rows[1].height = Inches(0.26)
     else:
-        for ri, item in enumerate(eng_diffs, start=1):
-            vals = [str(item.get("featureLabel") or ""), str(item.get("baselineDisplay") or "—"), str(item.get("compareDisplay") or "—"), str(item.get("deltaDisplay") or "—"), str(item.get("percentDisplay") or "—"), str(item.get("reliabilityNote") or ("規格界限變更" if item.get("specVersionChanged") else "定量可比較"))]
-            for ci, val in enumerate(vals):
+        for ri, row in enumerate(eng_taken, start=1):
+            tbl.rows[ri].height = Inches(_eng_row_height(row))
+            for ci, val in enumerate(row):
                 cell = tbl.cell(ri, ci)
                 cell.text = val
+                cell.text_frame.word_wrap = True
                 for p in cell.text_frame.paragraphs:
-                    p.font.name, p.font.size, p.font.color.rgb = font, Pt(8.2), _rgb(theme["title_color"])
+                    p.font.name, p.font.size, p.font.color.rgb = font, Pt(ENG_FONT_PT), _rgb(theme["title_color"])
     shapes += 2
 
     ng_y = 4.28
-    _add_textbox(slide, 0.36, ng_y, 9.0, 0.28, f"NG 差異與上游原因追溯（直接修改 {ng_summary.get('directEditCount', 0)} 項 · 下游超限 {ng_summary.get('downstreamNgCount', 0)} 項）", font_name=font, font_pt=11.0, color=theme["title_color"], bold=True, align=PP_ALIGN.LEFT, name="NG Trace Title")
+    _add_textbox(slide, 0.36, ng_y, 9.6, 0.28, f"NG 差異與上游原因追溯（直接修改 {ng_summary.get('directEditCount', 0)} 項 · 下游超限 {ng_summary.get('downstreamNgCount', 0)} 項 · 共 {len(ng_diffs)} 項）", font_name=font, font_pt=11.0, color=theme["title_color"], bold=True, align=PP_ALIGN.LEFT, name="NG Trace Title")
     shapes += 1
     cy = ng_y + 0.34
     if not ng_diffs:
         _add_rect(slide, 0.36, cy, 12.61, 0.62, rounded=True, radius_ratio=0.1, fill_hex=theme["card_bg"], stroke_hex="10B981", width_pt=0.9, name="No NG Card")
         _add_textbox(slide, 0.52, cy + 0.16, 12.2, 0.30, "無新增或持續 NG 項目（若存在未確認或待補站點，請以實際站點狀態為準）。", font_name=font, font_pt=9.2, color=theme["title_color"], bold=False, align=PP_ALIGN.LEFT, name="No NG Text")
-        return shapes + 2
-    for ng in ng_diffs[:5]:
-        cat = str(ng.get("category") or "")
-        border = "DC2626" if cat in ("new_ng", "persistent_ng") else ("059669" if cat == "resolved_ng" else "D97706")
-        cat_lbl = {"new_ng": "新增 NG", "persistent_ng": "持續 NG", "resolved_ng": "已解除", "needs_review": "待確認", "insufficient_data": "資料不足"}.get(cat, cat)
-        _add_rect(slide, 0.36, cy, 12.61, 0.50, rounded=True, radius_ratio=0.12, fill_hex=theme["card_bg"], stroke_hex=border, width_pt=1.0, name=f"NG Card: {ng.get('ruleName')}")
-        line1 = f"[{cat_lbl}] {ng.get('ruleName', '')} ({ng.get('stepCode') or ng.get('scope')}) · {ng.get('baselineValue', '—')} → {ng.get('compareValue', '—')} {ng.get('unit', '')} · {ng.get('causeSummary', '')}"
-        _add_textbox(slide, 0.50, cy + 0.08, 12.32, 0.34, line1, font_name=font, font_pt=8.4, color=theme["title_color"], bold=(cat == "new_ng"), align=PP_ALIGN.LEFT, name=f"NG Text: {ng.get('ruleName')}")
-        cy += 0.56
-        shapes += 2
-    return shapes
+        return shapes + 2, len(eng_taken), 0
+    ng_taken = 0
+    for ng in ng_diffs:
+        h = _ng_card_height(ng)
+        if cy + h > 7.16:
+            break
+        shapes += _render_ng_card(slide, ng, cy, h, font, theme)
+        cy += h + 0.06
+        ng_taken += 1
+
+    if len(eng_taken) < len(eng_diffs) or ng_taken < len(ng_diffs):
+        _add_textbox(slide, 0.36, 7.18, 12.61, 0.24,
+                     f"完整明細：Engineering Diff {len(eng_diffs)} 項 · NG {len(ng_diffs)} 項，依序續見後續明細頁（無遺漏／無重複）",
+                     font_name=font, font_pt=8.2, color=theme["accent"], bold=True, align=PP_ALIGN.LEFT, name="Continuation Note")
+        shapes += 1
+    return shapes, len(eng_taken), ng_taken
 
 
 def build_comparison_pptx(payload: dict[str, Any]) -> tuple[bytes, str, dict[str, Any]]:
@@ -290,10 +320,19 @@ def build_comparison_pptx(payload: dict[str, Any]) -> tuple[bytes, str, dict[str
     s1 = prs.slides.add_slide(blank_layout)
     s2 = prs.slides.add_slide(blank_layout)
     total_shapes = _render_slide1_final(s1, doc_name, base_label, cmp_label, section_name, calibrated, badge_text, badge_color, report, ab_w, ab_h, pub_style, theme)
-    total_shapes += _render_slide2_eng_ng(s2, doc_name, base_label, cmp_label, badge_text, badge_color, report, theme)
+    s2_shapes, eng_overview, ng_overview = _render_slide2_eng_ng(s2, doc_name, base_label, cmp_label, badge_text, badge_color, report, theme)
+    total_shapes += s2_shapes
+    eng_total = len([e for e in (report.get("engineeringDiffs") or []) if e.get("changed") or e.get("reliability") != "quantitative"])
+    ng_total = len([n for n in (report.get("ngDiffs") or []) if n.get("category") != "pass_unchanged"])
+    if eng_overview < eng_total or ng_overview < ng_total:
+        total_shapes += render_detail_slides(prs, blank_layout, doc_name, base_label, cmp_label, badge_text, badge_color, report, theme, _render_slide_chrome)
 
     buf = io.BytesIO()
     prs.save(buf)
     safe_name = "".join(c if c.isalnum() or c in ("-", "_", ".") else "_" for c in doc_name)
-    meta = {"slideCount": len(prs.slides), "shapeCount": total_shapes, "pubStyle": pub_style, "editableDrawingML": True, "referenceImageStripped": True}
+    meta = {
+        "slideCount": len(prs.slides), "shapeCount": total_shapes, "pubStyle": pub_style,
+        "editableDrawingML": True, "referenceImageStripped": True,
+        "engineeringDetailCount": eng_total, "ngDetailCount": ng_total,
+    }
     return buf.getvalue(), f"{safe_name}_comparison.pptx", meta
