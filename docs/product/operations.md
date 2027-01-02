@@ -105,6 +105,21 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 - 底部可收合製程時間軸、本站變更疊圖與站表重新匯入保護：`frontend/src/features/profile/state/useProcessTimeline.ts`、`panels/ProcessTimelineDock.vue`、`panels/ProcessTimelineBar.vue`、`panels/ProcessStepOpsBar.vue`、`panels/ReimportFlowModal.vue`、`canvas/StepDeltaOverlay.vue`（整合於 `StudioPage.vue`、`StatusBar.vue` 與 `InspectorPanel.vue`）。
 - 後端站表匯入、淨化與 MCP：`backend/app/profile/flow_table_import.py`、`wave2_router.py`（`POST /api/profile/flow-table/parse`）、`sanitizer.py`（公版強制剝離 `processFlow` 與 `designChecks`）、`mcp_server.py`（`profile_get_flow_context`）。
 
+## Phase 4 Wave 2：工程方案比較、NG 追溯與原生可編輯比較 PPTX（HD-24、HD-25）
+
+### 本機測試與驗證指令
+
+- 前端 4.1 四項重現回歸、4.2 比較引擎（Step / Final / Engineering Diff / NG 追溯 / 逐站採用）與 20／356 站規模效能測試：`Set-Location frontend; npm.cmd test -- --run`（涵蓋 `p4w1ArchitectRegressions.test.ts`、`comparison.test.ts`、`scaleAcceptance.test.ts`，共 18 檔 86 項測試）。
+- 後端 Headless CLI 比較一致性與原生可編輯比較 PPTX 測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_process_timeline.py tests/test_comparison_publishing.py`。
+- 完整健康檢查（架構、保護檔、17 項治理回歸、Headless Bundle 同步、TypeScript、Vite、全套 57 項 pytest）：`python run.py check`。
+
+### 4.2 核心程式入口
+
+- 比較引擎、NG 追溯與逐站採用：`frontend/src/features/profile/comparison/types.ts`、`engineeringDiff.ts`、`ngTrace.ts`、`engine.ts`、`stepAdoption.ts`、`headless/cli.ts`（`action: 'compare'`）。
+- 4.1 站表重匯入身分消歧與單位差異：`frontend/src/features/profile/process/reimportDiff.ts`、`reimportApply.ts`、`backend/app/profile/flow_table_import.py`。
+- 比較工作區 UIUX：`frontend/src/features/profile/panels/ComparisonWorkspace.vue`、`ComparisonCanvasStage.vue`（整合於 `TopbarWorkbench.vue` 與 `StudioPage.vue`）。
+- 原生可編輯比較 PPTX 出版：`backend/app/profile/pptx_comparison.py`、`wave2_router.py`（`POST /api/profile/export/comparison-pptx`）、`frontend/src/features/profile/api.ts`（`exportComparisonPptxBlob`）。
+
 ## 框架來源基準
 - **框架來源**：`zuohjchat/app-starter@db3ee89546ab5ea666efef5e7a03894418978742`
 - **初始化參數**：`--name "Profile Studio" --pages 剖面工作台 --layout top --theme slate --auth local`（不含清冊範例）

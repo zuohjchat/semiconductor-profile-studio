@@ -81,11 +81,8 @@ Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與�
 - **選擇性重算與實驗隔離**：`process/engine.ts`、`process/impact.ts` 與 `process/flowHandlers.ts` 保護獨立檢查點、人工站（標示 `needs_review` 不覆寫）與獨立支線，攔截循環依賴；實驗方案（`Exp A` 等）採獨立 `stepOverrides` 不污染 Baseline；未存檔載入範例會先提示確認並清除雲端綁定，切換文件或帳號時自動重置時間軸影響與 NG 差異狀態。
 - **通用跨 Layer 工程規格檢查（HD-24）**：`process/specChecker.ts`、`specValidator.ts`、`DesignCheckSection.vue` 與 `DesignCheckForm.vue` 支援一般工程師從空白畫布自行建立單圖、指定站進站／出站、跨站多運算項加減／間距與 Final 檢查（含編輯、停用、刪除與從畫布帶入選取，不猜測位置／方向）；修正進站規格讀取、未完成 Flow 禁偽造 Final PASS、不完整公式驗證與斜壁／非矩形間距防呆；Headless CLI、MCP 與前端完全一致。
 
-### V3.0 · Wave 2｜雙層差異比較（單站 Step Diff ＋ 最終元件 Final Product Diff）與工程差異交付
-- **雙層幾何與規格差異引擎（Impact Diff）**：同時支援「**單站 Layer 前後差異**（點任一受影響站看 `Rev 1 vs Rev 2`）」與「**最終合成元件總覽差異**（`★ 最終元件` 頁籤看全部站點疊完後的完整長相與規格變化總表）」。
-- **視覺化 Diff 檢視與審核**：複用捲簾滑動比對（Split Curtain）與並排比較模式，在畫布上以語意色高亮「新增區域（綠）、幾何／膜厚變動（橘）、移除區域（紅虛線）」，工程師可逐站確認採用、保留原站或匯出「變更前後對照組圖（PNG / PPTX）」供製程審查會議簽核。
-
-- **4.2 規格差異**：比較方案／修訂間新增、持續、解除的 NG 與待核對，分辨設計值變動或要求版本變動，納入比較出版。
-- **Engineering Diff**：單站與最終視圖均支援同切面跨方案或版本比較，數值差額連動圖面定位，輸出會議對照，不新增簽核流程。
-
-- 加入「目標設計 vs 製程推演」雙態疊圖，若需對照實際切面僅以可選參考底圖（定性目視對照）與外部實測數值表呈現，不做跨 SEM 影像自動定量疊圖。規格容忍帶只在比例與幾何有意義時驗證。完整 Flow 生成評估由 SPI 負責。
+### V3.0 · Wave 2｜雙層差異比較（單站 Step Diff ＋ 最終元件 Final Product Diff）、Engineering Diff、NG 追溯與專業比較出版（✅ 已直接於 `main` 完成交付並通過全套自動化與瀏覽器驗收）
+- **4.1 四項重現缺陷收斂與永久回歸**：修正 `flow_table_import.py` 與 `reimportDiff.ts`/`reimportApply.ts` 之同碼不同名（`010 Etch`／`010 Clean`）來源識別碰撞與歧義「待配對」保護（絕不按出現順序猜配）；統一站表匯入預覽與套用異動（涵蓋 `100 nm → 100 μm` 工程值變化、`1000 nm → 1 μm` 表示單位變化與欄位清除）；修正 `bus.ts`／`stepBridge.ts` 混合批次（`node.update`＋`flow.set_active`）保存歸屬與原子回滾；修正 `specChecker.ts` 無 Flow 時 `step_before`/`step_after`/`final` 絕不退回畫布假 PASS。
+- **雙層幾何與工程差異引擎（`comparison/`＋Headless CLI `action: 'compare'`）**：支援跨實驗方案、單站進出站、跨修訂與目標／外部推演檔案比較；提供 Step Diff、Final Product Diff（嚴格區分結構變更與純顯示／標註位置調整）、Engineering Diff（`比較−基準`，驗證 `1.50 → 1.85 μm = +0.35 μm (+23.33%)`、單位換算、零基準與未校正／非等比例／異位置防呆）與具證據鏈之 NG 上游原因追溯（完整驗證 S010 `200→170 nm` 導致 S030 `80→50 nm` 與 Final `180→150 nm` 各低於下限 `10 nm`、純規格改版與人工站保護）。
+- **逐站採用與比較工作區 UIUX（`ComparisonWorkspace.vue`、`ComparisonCanvasStage.vue`、`stepAdoption.ts`）**：提供並排同步平移縮放、互動捲簾（Split Curtain）、疊圖（Overlay）與原圖切換，支援雙向定位、356 站即時搜尋篩選、逐站採用依賴與人工站保護（一次 Undo／Redo，不污染 Baseline），並於 `1440×900`／`1280×720` 及 Slate／Obsidian 雙主題通過真實 Chrome 驗證。
+- **專業會議比較出版（`pptx_comparison.py`、`POST /api/profile/export/comparison-pptx`）**：提供 2× 高解析對照 PNG 與 2 頁原生可編輯 DrawingML `.pptx`（左／右向量剖面＋語意差異框＋材料圖例＋可編輯 Engineering Diff 表格＋NG 原因追溯卡，絕不降級為截圖，並嚴格剝離參考底圖、隱藏層與未採用候選）。

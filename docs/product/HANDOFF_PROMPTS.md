@@ -1,8 +1,8 @@
 # Profile Studio 施工交接
 
-## 目前施工｜4.1 收尾與 4.2 工程比較出版（直接於 `main` 開發，依 HD-25）
+## 目前狀態｜Phase 4 Wave 2 已完成交付（直接於 `main` 維護，依 HD-25）
 
-直接於最新 `main` 開發（依 **HD-25**，不再建立 `feat/studio-comparison` 或任何 Phase / Wave / feat / fix / review 分支；禁止 force push `main`，保留工作區與既有合法差異）。歷史分支已完成整合與清理。先補 4.1 四項回歸，再在同次交付完成 Roadmap V3.0 Wave 2 全部內容。對照 HD-23、HD-24、HD-25、UIUX、acceptance 和實際程式。沿用現有命令、時間軸、Ghost 及出版，不做 SPI 或新增簽核。以多個清楚且具邏輯意義的 Commit 直接提交並推送 `main`，更新實作狀態與 operations，區分實測、替身和未測項。詳見 acceptance.md 末節。
+Semiconductor Profile Studio 正式 Roadmap（Stage 0 ～ Phase 4 Wave 2）已全數於 `main` 完成交付並通過自動化與真實瀏覽器驗收。後續任何修正或企業環境實測回饋均直接於最新 `main` 開發（依 **HD-25**，不再建立 Phase / Wave / feat / fix / review 分支；禁止 force push `main`，保留未提交合法變更）。企業實務 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 版面複核待企業環境驗證。
 
 ## 歷史交接（2.1 至 3.2a，僅供回歸查考）
 
