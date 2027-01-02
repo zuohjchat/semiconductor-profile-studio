@@ -87,6 +87,21 @@ export type EngineeringDiffReliability =
   | 'unit_mismatch'
   | 'insufficient_data'
 
+/** Distinguishes what actually changed in an engineering specification without fabricating numeric deltas. */
+export type SpecChangeKind =
+  | 'none'
+  | 'engineering_value'
+  | 'spec_limits'
+  | 'version_only'
+  | 'unit_expression_only'
+
+export type SpecMappingStatus =
+  | 'matched'
+  | 'missing_spec'
+  | 'added_spec'
+  | 'disabled_spec'
+  | 'unmatched_spec'
+
 export interface EngineeringDiffItem {
   id: string
   stepId?: string
@@ -109,6 +124,7 @@ export interface EngineeringDiffItem {
   baselineRange?: { min?: number; nominal?: number; max?: number; specVersion?: string }
   compareRange?: { min?: number; nominal?: number; max?: number; specVersion?: string }
   specVersionChanged: boolean
+  specChangeKind?: SpecChangeKind
   measurementBaseline?: { value: number; unit: SpecUnit; source?: string }
   measurementCompare?: { value: number; unit: SpecUnit; source?: string }
   reliability: EngineeringDiffReliability
@@ -165,6 +181,10 @@ export interface NgDiffEntry {
   violationSide?: 'above' | 'below'
   baselineLimitsText: string
   compareLimitsText: string
+  baselineSpecVersion?: string
+  compareSpecVersion?: string
+  specChangeKind?: SpecChangeKind
+  specMappingStatus?: SpecMappingStatus
   rootCauseChain: NgCauseEvidence[]
   targetNodeIds: string[]
 }
@@ -175,9 +195,41 @@ export interface NgDiffSummary {
   resolvedNg: number
   needsReview: number
   insufficientData: number
+  missingSpecCount: number
+  addedSpecCount: number
+  disabledSpecCount: number
+  unmatchedSpecCount: number
   directEditCount: number
   downstreamNgCount: number
   banner: string
+}
+
+export interface DesignCheckVersionDiff {
+  ruleId: string
+  ruleName: string
+  baselineVersion?: string
+  compareVersion?: string
+  baselineSourceRef?: string
+  compareSourceRef?: string
+  baselineUnit?: SpecUnit
+  compareUnit?: SpecUnit
+  baselineLimitsText: string
+  compareLimitsText: string
+  kind: SpecChangeKind
+  limitsEquivalent: boolean
+  engineeringValueChanged: boolean
+}
+
+export interface StepComparisonScope {
+  stepId: string
+  stepCode?: string
+  stepName?: string
+  sectionId?: string
+  beforeRuleCount: number
+  afterRuleCount: number
+  downstreamImpactSummary?: string
+  fullFlowExistingNgCount: number
+  note: string
 }
 
 export interface FinalProductDiff {
@@ -202,6 +254,8 @@ export interface ComparisonReport {
   engineeringDiffs: EngineeringDiffItem[]
   ngDiffs: NgDiffEntry[]
   ngSummary: NgDiffSummary
+  designCheckVersionDiffs?: DesignCheckVersionDiff[]
+  stepScope?: StepComparisonScope
   summaryText: string
   computedAtMs: number
 }
@@ -211,6 +265,11 @@ export interface StepAdoptionPlan {
   blockedReason?: string
   sourceVariantId: string
   targetVariantId: string
+  /** When isolating the target, a fresh working variant cloned from targetVariantId receives the adopted steps. */
+  baselineVariantId?: string
+  workingVariantId?: string
+  /** Content fingerprint of the source/target preview; stale plans must be rejected before dispatch. */
+  previewFingerprint?: string
   sectionId: string
   selectedStepIds: string[]
   requiredDependencyIds: string[]

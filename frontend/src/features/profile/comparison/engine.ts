@@ -1,18 +1,21 @@
 import type { ProfileDocument } from '../document/types'
 import {
+  analyzeUpstreamImpact,
   extractSnapshotFromArtboard,
   getActiveVariant,
   getSortedSteps,
   type ResolvedStepState,
   type ResolvedTimeline,
 } from '../process/engine'
+import { evaluateAllDesignChecks } from '../process/specChecker'
 import { resolveFlowWithBus } from '../process/replayAdapter'
 import type { ProcessStepInstance, StepCheckpointSnapshot } from '../process/types'
 import { computeEngineeringDiffsFromSnapshots, diffSnapshots } from './engineeringDiff'
 import { computeNgDiffAndTrace } from './ngTrace'
 import type { CompareSourceRef, ComparisonReport, FinalProductDiff, StepDiffEntry } from './types'
 
-export { buildStepAdoptionPlan } from './stepAdoption'
+export { buildStepAdoptionPlan, computeAdoptionPreviewFingerprint } from './stepAdoption'
+export { filterStepDiffs, findStepDiffByCode } from './stepList'
 
 function emptySnapshot(): StepCheckpointSnapshot {
   return { nodeIds: [], nodes: {}, bindings: [] }
@@ -287,6 +290,7 @@ export function compareVariantsInDocument(
     engineeringDiffs,
     ngDiffs: ng.entries,
     ngSummary: ng.summary,
+    designCheckVersionDiffs: ng.versionDiffs,
     summaryText,
     computedAtMs: Date.now() - t0,
   }
@@ -319,8 +323,31 @@ export function compareStepBeforeAfter(
     baselineAb: ab,
     compareAb: ab,
   })
-  const ng = computeNgDiffAndTrace(doc, doc, tl, tl)
-
+  // P1-02: only evaluate Design Checks belonging to this exact step + section + before/after phase.
+  // Full-flow S030/Final NG must never be attributed to S010's before/after comparison.
+  const stepRules = (doc.designChecks ?? []).filter(
+    (r) =>
+      (r.scope === 'step_before' || r.scope === 'step_after') &&
+      r.stepId === stepId &&
+      r.enabled !== false &&
+      (!r.sectionId || r.sectionId === secId),
+  )
+  const scopedDoc = { ...doc, designChecks: stepRules }
+  const scopedNg = computeNgDiffAndTrace(scopedDoc, scopedDoc, tl, tl)
+  const fullFlowNgCount = evaluateAllDesignChecks(doc, tl).ngCount
+  const stepNgCount = evaluateAllDesignChecks(scopedDoc, tl).ngCount
+  const downstreamImpact = analyzeUpstreamImpact(doc, stepId, secId ?? '', activeVar?.id)
+  const stepScope = {
+    stepId,
+    stepCode: st?.stepCode,
+    stepName: st?.stepName,
+    sectionId: secId,
+    beforeRuleCount: stepRules.filter((r) => r.scope === 'step_before').length,
+    afterRuleCount: stepRules.filter((r) => r.scope === 'step_after').length,
+    downstreamImpactSummary: downstreamImpact?.summaryText,
+    fullFlowExistingNgCount: Math.max(0, fullFlowNgCount - stepNgCount),
+    note: '本站進出站僅納入本站在指定切面之 Before／After 規則；下游影響與全流程既有 NG 分列，不歸為本站結果',
+  }
   const stepLabel = st ? `${st.stepCode} ${st.stepName}` : stepId
   return {
     baseline: { kind: 'step_phase', label: `${stepLabel}（進站）`, docId: doc.id, stepId, stepCode: st?.stepCode, sectionId: secId, sectionName: secDef?.name, phase: 'before' },
@@ -332,9 +359,11 @@ export function compareStepBeforeAfter(
     stepDiffs: [],
     finalDiff,
     engineeringDiffs,
-    ngDiffs: ng.entries,
-    ngSummary: ng.summary,
-    summaryText: `${stepLabel} 進站 vs 出站 · ${finalDiff.summaryText}`,
+    ngDiffs: scopedNg.entries,
+    ngSummary: scopedNg.summary,
+    designCheckVersionDiffs: scopedNg.versionDiffs,
+    stepScope,
+    summaryText: `${stepLabel} 進站 vs 出站 · ${finalDiff.summaryText} · 本站規則 ${stepRules.length} 項 · 全流程其他既有 NG ${stepScope.fullFlowExistingNgCount} 項（未併入本站）`,
     computedAtMs: Date.now() - t0,
   }
 }
@@ -408,6 +437,7 @@ export function compareDocuments(
     engineeringDiffs,
     ngDiffs: ng.entries,
     ngSummary: ng.summary,
+    designCheckVersionDiffs: ng.versionDiffs,
     summaryText: `${baselineRef.label} vs ${compareRef.label} · ${finalDiff.summaryText} · ${ng.summary.banner}`,
     computedAtMs: Date.now() - t0,
   }

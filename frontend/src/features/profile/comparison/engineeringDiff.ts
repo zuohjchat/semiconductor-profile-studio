@@ -3,7 +3,7 @@ import { areUnitsCompatible, convertUnitValue } from '../commands/wave2Handlers'
 import { formatPreciseNumber } from '../document/sem'
 import type { Artboard, ProfileNode, SpecUnit } from '../document/types'
 import type { StepCheckpointSnapshot } from '../process/types'
-import type { EngineeringDiffItem, NodeDiffEntry, NodeDiffStatus } from './types'
+import type { EngineeringDiffItem, NodeDiffEntry, NodeDiffStatus, SpecChangeKind } from './types'
 
 function cleanFloat(n: number): number {
   if (Math.abs(n) < 1e-12) return 0
@@ -27,6 +27,60 @@ export function formatPercentDelta(baseline: number, compare: number): { percent
   const pct = cleanFloat(((compare - baseline) / baseline) * 100)
   const sign = pct > 0 ? '+' : ''
   return { percent: pct, display: `${sign}${pct.toFixed(2)}%` }
+}
+
+/** Normalize baseline engineering value into the compare unit before any subtraction or percentage. */
+export function normalizeEngineeringPair(
+  base?: { value?: number; unit?: SpecUnit },
+  cmp?: { value?: number; unit?: SpecUnit },
+): { baseValue: number; compareValue: number; delta: number; unit: SpecUnit } | null {
+  const bVal = base?.value
+  const cVal = cmp?.value
+  if (bVal === undefined || cVal === undefined || !Number.isFinite(bVal) || !Number.isFinite(cVal)) return null
+  const bUnit: SpecUnit = base?.unit ?? 'nm'
+  const cUnit: SpecUnit = cmp?.unit ?? bUnit
+  if (!areUnitsCompatible(bUnit, cUnit)) return null
+  const baseValue = bUnit === cUnit ? cleanFloat(bVal) : cleanFloat(convertUnitValue(bVal, bUnit, cUnit))
+  const compareValue = cleanFloat(cVal)
+  return { baseValue, compareValue, delta: cleanFloat(compareValue - baseValue), unit: cUnit }
+}
+
+function approxEqValue(a?: number, b?: number, unitA: SpecUnit = 'nm', unitB: SpecUnit = 'nm'): boolean {
+  if (a === undefined && b === undefined) return true
+  if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) return false
+  if (!areUnitsCompatible(unitA, unitB)) return false
+  const bInA = unitA === unitB ? b : cleanFloat(convertUnitValue(b, unitB, unitA))
+  return Math.abs(a - bInA) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(bInA))
+}
+
+/** Compare spec limits after unit normalization; 160 nm and 0.16 um are equivalent limits. */
+export function normalizedLimitsEquivalent(
+  a?: { min?: number; max?: number; nominal?: number; unit?: SpecUnit },
+  b?: { min?: number; max?: number; nominal?: number; unit?: SpecUnit },
+): boolean {
+  if (!a && !b) return true
+  if (!a || !b) return false
+  const unitA = a.unit ?? 'nm'
+  const unitB = b.unit ?? unitA
+  if (!areUnitsCompatible(unitA, unitB)) return false
+  return (
+    approxEqValue(a.min, b.min, unitA, unitB) &&
+    approxEqValue(a.max, b.max, unitA, unitB) &&
+    approxEqValue(a.nominal, b.nominal, unitA, unitB)
+  )
+}
+
+export function classifySpecChange(opts: {
+  valueChanged?: boolean
+  limitsEquivalent: boolean
+  versionOrSourceChanged: boolean
+  unitExpressionChanged: boolean
+}): SpecChangeKind {
+  if (opts.valueChanged) return 'engineering_value'
+  if (!opts.limitsEquivalent) return 'spec_limits'
+  if (opts.versionOrSourceChanged) return 'version_only'
+  if (opts.unitExpressionChanged) return 'unit_expression_only'
+  return 'none'
 }
 
 function approxEq(a?: number, b?: number): boolean {
@@ -256,14 +310,15 @@ export function computeEngineeringDiffsFromSnapshots(
         ? { min: sb.min, nominal: sb.nominal, max: sb.max, specVersion: sb.version ?? sb.sourceRef }
         : undefined
 
-      const specVersionChanged = Boolean(
-        sa && sb && (
-          !approxEq(sa.min, sb.min) ||
-          !approxEq(sa.max, sb.max) ||
-          !approxEq(sa.nominal, sb.nominal) ||
-          (sa.version ?? sa.sourceRef ?? '') !== (sb.version ?? sb.sourceRef ?? '')
-        ),
+      const limitsEquivalent = normalizedLimitsEquivalent(
+        sa ? { min: sa.min, nominal: sa.nominal, max: sa.max, unit: sa.unit } : undefined,
+        sb ? { min: sb.min, nominal: sb.nominal, max: sb.max, unit: sb.unit } : undefined,
       )
+      const versionOrSourceChanged = Boolean(
+        sa && sb && (sa.version ?? sa.sourceRef ?? '') !== (sb.version ?? sb.sourceRef ?? ''),
+      )
+      const unitExpressionChanged = Boolean(sa && sb && sa.unit !== sb.unit)
+      const specVersionChanged = Boolean(sa && sb && (!limitsEquivalent || versionOrSourceChanged))
 
       if (!opts.sectionMatched) {
         items.push({
@@ -273,6 +328,7 @@ export function computeEngineeringDiffsFromSnapshots(
           compareDisplay: sb?.designValue !== undefined ? `${formatPreciseNumber(sb.designValue)} ${unitGlyph(sb.unit)}` : '—',
           deltaDisplay: '無法定量比較（切面不對應）',
           baselineRange, compareRange, specVersionChanged,
+          specChangeKind: classifySpecChange({ limitsEquivalent, versionOrSourceChanged, unitExpressionChanged }),
           reliability: 'unmatched_section',
           reliabilityNote: '兩側切面無法對應，不可推算定量差額',
           changed: true,
@@ -288,6 +344,7 @@ export function computeEngineeringDiffsFromSnapshots(
           compareDisplay: sb.designValue !== undefined ? `${formatPreciseNumber(sb.designValue)} ${unitGlyph(sb.unit)} (${sb.location})` : '—',
           deltaDisplay: '無法定量比較（工程位置不同）',
           baselineRange, compareRange, specVersionChanged,
+          specChangeKind: classifySpecChange({ limitsEquivalent, versionOrSourceChanged, unitExpressionChanged }),
           reliability: 'different_location',
           reliabilityNote: `工程位置不符（${sa.location} vs ${sb.location}），不可直接相減`,
           changed: true,
@@ -303,6 +360,7 @@ export function computeEngineeringDiffsFromSnapshots(
           compareDisplay: sb.designValue !== undefined ? `${formatPreciseNumber(sb.designValue)} ${unitGlyph(sb.unit)}` : '—',
           deltaDisplay: '單位量綱不符',
           baselineRange, compareRange, specVersionChanged,
+          specChangeKind: classifySpecChange({ limitsEquivalent, versionOrSourceChanged, unitExpressionChanged }),
           reliability: 'unit_mismatch',
           reliabilityNote: `單位 ${sa.unit} 與 ${sb.unit} 量綱不相容`,
           changed: true,
@@ -310,11 +368,15 @@ export function computeEngineeringDiffsFromSnapshots(
         continue
       }
 
-      const rawBase = sa?.designValue
-      const rawCmp = sb?.designValue
-      if (rawBase === undefined || rawCmp === undefined || !Number.isFinite(rawBase) || !Number.isFinite(rawCmp)) {
-        // Explicit design values missing — NEVER fabricate quantitative delta from schematic pixels!
+      const pair = normalizeEngineeringPair(
+        sa ? { value: sa.designValue, unit: sa.unit } : undefined,
+        sb ? { value: sb.designValue, unit: sb.unit } : undefined,
+      )
+      if (!pair) {
+        // Explicit design values missing or incomparable — NEVER fabricate quantitative delta from schematic pixels!
         const reliability = isAnisotropic ? 'anisotropic' : isUncalibrated ? 'uncalibrated' : 'insufficient_data'
+        const rawBase = sa?.designValue
+        const rawCmp = sb?.designValue
         items.push({
           id, stepId: opts.stepId, stepCode: opts.stepCode, sectionId: opts.sectionId,
           nodeId, nodeName, paramKey, featureLabel, sourceKind: 'design_spec', unit,
@@ -323,6 +385,9 @@ export function computeEngineeringDiffsFromSnapshots(
           compareDisplay: rawCmp !== undefined ? `${formatPreciseNumber(rawCmp)} ${unitGlyph(sb!.unit)}` : '未填設計值',
           deltaDisplay: '資料不足（無完整設計值）',
           baselineRange, compareRange, specVersionChanged,
+          specChangeKind: classifySpecChange({
+            limitsEquivalent, versionOrSourceChanged, unitExpressionChanged,
+          }),
           measurementBaseline: baseMeas ? { value: baseMeas.value, unit: baseMeas.unit, source: baseMeas.source } : undefined,
           measurementCompare: cmpMeas ? { value: cmpMeas.value, unit: cmpMeas.unit, source: cmpMeas.source } : undefined,
           reliability,
@@ -336,24 +401,27 @@ export function computeEngineeringDiffsFromSnapshots(
         continue
       }
 
-      // Convert baseline to compare's display unit (delta = compare - baseline!)
-      const baseInCmpUnit = sa!.unit === sb!.unit ? rawBase : cleanFloat(convertUnitValue(rawBase, sa!.unit, sb!.unit))
-      const delta = cleanFloat(rawCmp - baseInCmpUnit)
+      // Delta = compare - baseline after normalizing both sides into compare's display unit.
+      const { baseValue: baseInCmpUnit, compareValue: rawCmp, delta } = pair
       const pct = formatPercentDelta(baseInCmpUnit, rawCmp)
-      const changed = Math.abs(delta) > 1e-9 * Math.max(1, Math.abs(baseInCmpUnit), Math.abs(rawCmp)) || specVersionChanged
+      const valueChanged = Math.abs(delta) > 1e-9 * Math.max(1, Math.abs(baseInCmpUnit), Math.abs(rawCmp))
+      const changed = valueChanged || specVersionChanged
+      const specChangeKind = classifySpecChange({
+        valueChanged, limitsEquivalent, versionOrSourceChanged, unitExpressionChanged,
+      })
 
       items.push({
         id, stepId: opts.stepId, stepCode: opts.stepCode, sectionId: opts.sectionId,
         nodeId, nodeName, paramKey, featureLabel, sourceKind: 'design_spec', unit: sb!.unit,
         baselineValue: baseInCmpUnit,
         compareValue: rawCmp,
-        baselineDisplay: `${formatPreciseNumber(rawBase)} ${unitGlyph(sa!.unit)}`.trim(),
+        baselineDisplay: `${formatPreciseNumber(pair.baseValue)} ${unitGlyph(sa!.unit)}`.trim(),
         compareDisplay: `${formatPreciseNumber(rawCmp)} ${unitGlyph(sb!.unit)}`.trim(),
         delta,
         deltaDisplay: formatDeltaNumber(delta, sb!.unit),
         percentDelta: pct.percent,
         percentDisplay: pct.display,
-        baselineRange, compareRange, specVersionChanged,
+        baselineRange, compareRange, specVersionChanged, specChangeKind,
         measurementBaseline: baseMeas ? { value: baseMeas.value, unit: baseMeas.unit, source: baseMeas.source } : undefined,
         measurementCompare: cmpMeas ? { value: cmpMeas.value, unit: cmpMeas.unit, source: cmpMeas.source } : undefined,
         reliability: 'quantitative',
