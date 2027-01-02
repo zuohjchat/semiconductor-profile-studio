@@ -11218,6 +11218,39 @@ function formatPercentDelta(baseline, compare) {
   const sign = pct > 0 ? "+" : "";
   return { percent: pct, display: `${sign}${pct.toFixed(2)}%` };
 }
+function normalizeEngineeringPair(base, cmp) {
+  const bVal = base?.value;
+  const cVal = cmp?.value;
+  if (bVal === void 0 || cVal === void 0 || !Number.isFinite(bVal) || !Number.isFinite(cVal)) return null;
+  const bUnit = base?.unit ?? "nm";
+  const cUnit = cmp?.unit ?? bUnit;
+  if (!areUnitsCompatible(bUnit, cUnit)) return null;
+  const baseValue = bUnit === cUnit ? cleanFloat3(bVal) : cleanFloat3(convertUnitValue(bVal, bUnit, cUnit));
+  const compareValue = cleanFloat3(cVal);
+  return { baseValue, compareValue, delta: cleanFloat3(compareValue - baseValue), unit: cUnit };
+}
+function approxEqValue(a, b, unitA = "nm", unitB = "nm") {
+  if (a === void 0 && b === void 0) return true;
+  if (a === void 0 || b === void 0 || !Number.isFinite(a) || !Number.isFinite(b)) return false;
+  if (!areUnitsCompatible(unitA, unitB)) return false;
+  const bInA = unitA === unitB ? b : cleanFloat3(convertUnitValue(b, unitB, unitA));
+  return Math.abs(a - bInA) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(bInA));
+}
+function normalizedLimitsEquivalent(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  const unitA = a.unit ?? "nm";
+  const unitB = b.unit ?? unitA;
+  if (!areUnitsCompatible(unitA, unitB)) return false;
+  return approxEqValue(a.min, b.min, unitA, unitB) && approxEqValue(a.max, b.max, unitA, unitB) && approxEqValue(a.nominal, b.nominal, unitA, unitB);
+}
+function classifySpecChange(opts) {
+  if (opts.valueChanged) return "engineering_value";
+  if (!opts.limitsEquivalent) return "spec_limits";
+  if (opts.versionOrSourceChanged) return "version_only";
+  if (opts.unitExpressionChanged) return "unit_expression_only";
+  return "none";
+}
 function approxEq(a, b) {
   if (a === void 0 && b === void 0) return true;
   if (a === void 0 || b === void 0) return false;
@@ -11402,9 +11435,15 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
       const cmpMeas = sb?.measurements?.[sb.measurements.length - 1] ?? sb?.measurement;
       const baselineRange = sa ? { min: sa.min, nominal: sa.nominal, max: sa.max, specVersion: sa.version ?? sa.sourceRef } : void 0;
       const compareRange = sb ? { min: sb.min, nominal: sb.nominal, max: sb.max, specVersion: sb.version ?? sb.sourceRef } : void 0;
-      const specVersionChanged = Boolean(
-        sa && sb && (!approxEq(sa.min, sb.min) || !approxEq(sa.max, sb.max) || !approxEq(sa.nominal, sb.nominal) || (sa.version ?? sa.sourceRef ?? "") !== (sb.version ?? sb.sourceRef ?? ""))
+      const limitsEquivalent = normalizedLimitsEquivalent(
+        sa ? { min: sa.min, nominal: sa.nominal, max: sa.max, unit: sa.unit } : void 0,
+        sb ? { min: sb.min, nominal: sb.nominal, max: sb.max, unit: sb.unit } : void 0
       );
+      const versionOrSourceChanged = Boolean(
+        sa && sb && (sa.version ?? sa.sourceRef ?? "") !== (sb.version ?? sb.sourceRef ?? "")
+      );
+      const unitExpressionChanged = Boolean(sa && sb && sa.unit !== sb.unit);
+      const specVersionChanged = Boolean(sa && sb && (!limitsEquivalent || versionOrSourceChanged));
       if (!opts.sectionMatched) {
         items.push({
           id,
@@ -11423,6 +11462,7 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
           baselineRange,
           compareRange,
           specVersionChanged,
+          specChangeKind: classifySpecChange({ limitsEquivalent, versionOrSourceChanged, unitExpressionChanged }),
           reliability: "unmatched_section",
           reliabilityNote: "\u5169\u5074\u5207\u9762\u7121\u6CD5\u5C0D\u61C9\uFF0C\u4E0D\u53EF\u63A8\u7B97\u5B9A\u91CF\u5DEE\u984D",
           changed: true
@@ -11447,6 +11487,7 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
           baselineRange,
           compareRange,
           specVersionChanged,
+          specChangeKind: classifySpecChange({ limitsEquivalent, versionOrSourceChanged, unitExpressionChanged }),
           reliability: "different_location",
           reliabilityNote: `\u5DE5\u7A0B\u4F4D\u7F6E\u4E0D\u7B26\uFF08${sa.location} vs ${sb.location}\uFF09\uFF0C\u4E0D\u53EF\u76F4\u63A5\u76F8\u6E1B`,
           changed: true
@@ -11471,16 +11512,21 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
           baselineRange,
           compareRange,
           specVersionChanged,
+          specChangeKind: classifySpecChange({ limitsEquivalent, versionOrSourceChanged, unitExpressionChanged }),
           reliability: "unit_mismatch",
           reliabilityNote: `\u55AE\u4F4D ${sa.unit} \u8207 ${sb.unit} \u91CF\u7DB1\u4E0D\u76F8\u5BB9`,
           changed: true
         });
         continue;
       }
-      const rawBase = sa?.designValue;
-      const rawCmp = sb?.designValue;
-      if (rawBase === void 0 || rawCmp === void 0 || !Number.isFinite(rawBase) || !Number.isFinite(rawCmp)) {
+      const pair = normalizeEngineeringPair(
+        sa ? { value: sa.designValue, unit: sa.unit } : void 0,
+        sb ? { value: sb.designValue, unit: sb.unit } : void 0
+      );
+      if (!pair) {
         const reliability = isAnisotropic ? "anisotropic" : isUncalibrated ? "uncalibrated" : "insufficient_data";
+        const rawBase = sa?.designValue;
+        const rawCmp2 = sb?.designValue;
         items.push({
           id,
           stepId: opts.stepId,
@@ -11493,25 +11539,36 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
           sourceKind: "design_spec",
           unit,
           baselineValue: rawBase,
-          compareValue: rawCmp,
+          compareValue: rawCmp2,
           baselineDisplay: rawBase !== void 0 ? `${formatPreciseNumber(rawBase)} ${unitGlyph3(sa.unit)}` : "\u672A\u586B\u8A2D\u8A08\u503C",
-          compareDisplay: rawCmp !== void 0 ? `${formatPreciseNumber(rawCmp)} ${unitGlyph3(sb.unit)}` : "\u672A\u586B\u8A2D\u8A08\u503C",
+          compareDisplay: rawCmp2 !== void 0 ? `${formatPreciseNumber(rawCmp2)} ${unitGlyph3(sb.unit)}` : "\u672A\u586B\u8A2D\u8A08\u503C",
           deltaDisplay: "\u8CC7\u6599\u4E0D\u8DB3\uFF08\u7121\u5B8C\u6574\u8A2D\u8A08\u503C\uFF09",
           baselineRange,
           compareRange,
           specVersionChanged,
+          specChangeKind: classifySpecChange({
+            limitsEquivalent,
+            versionOrSourceChanged,
+            unitExpressionChanged
+          }),
           measurementBaseline: baseMeas ? { value: baseMeas.value, unit: baseMeas.unit, source: baseMeas.source } : void 0,
           measurementCompare: cmpMeas ? { value: cmpMeas.value, unit: cmpMeas.unit, source: cmpMeas.source } : void 0,
           reliability,
           reliabilityNote: isAnisotropic ? "\u975E\u7B49\u6BD4\u4F8B\u5716\u9762\u4E14\u7F3A\u5C11\u660E\u78BA\u5DE5\u7A0B\u8A2D\u8A08\u503C\uFF0C\u4E0D\u63A8\u7B97\u5B9A\u91CF\u5DEE\u984D" : isUncalibrated ? "\u672A\u6821\u6B63\u793A\u610F\u5716\u4E14\u7F3A\u5C11\u660E\u78BA\u5DE5\u7A0B\u8A2D\u8A08\u503C\uFF0C\u4E0D\u63A8\u7B97\u5B9A\u91CF\u5DEE\u984D" : "\u81F3\u5C11\u4E00\u5074\u7F3A\u5C11\u660E\u78BA\u8A2D\u8A08\u503C",
-          changed: rawBase !== rawCmp || specVersionChanged
+          changed: rawBase !== rawCmp2 || specVersionChanged
         });
         continue;
       }
-      const baseInCmpUnit = sa.unit === sb.unit ? rawBase : cleanFloat3(convertUnitValue(rawBase, sa.unit, sb.unit));
-      const delta = cleanFloat3(rawCmp - baseInCmpUnit);
+      const { baseValue: baseInCmpUnit, compareValue: rawCmp, delta } = pair;
       const pct = formatPercentDelta(baseInCmpUnit, rawCmp);
-      const changed = Math.abs(delta) > 1e-9 * Math.max(1, Math.abs(baseInCmpUnit), Math.abs(rawCmp)) || specVersionChanged;
+      const valueChanged = Math.abs(delta) > 1e-9 * Math.max(1, Math.abs(baseInCmpUnit), Math.abs(rawCmp));
+      const changed = valueChanged || specVersionChanged;
+      const specChangeKind = classifySpecChange({
+        valueChanged,
+        limitsEquivalent,
+        versionOrSourceChanged,
+        unitExpressionChanged
+      });
       items.push({
         id,
         stepId: opts.stepId,
@@ -11525,7 +11582,7 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
         unit: sb.unit,
         baselineValue: baseInCmpUnit,
         compareValue: rawCmp,
-        baselineDisplay: `${formatPreciseNumber(rawBase)} ${unitGlyph3(sa.unit)}`.trim(),
+        baselineDisplay: `${formatPreciseNumber(pair.baseValue)} ${unitGlyph3(sa.unit)}`.trim(),
         compareDisplay: `${formatPreciseNumber(rawCmp)} ${unitGlyph3(sb.unit)}`.trim(),
         delta,
         deltaDisplay: formatDeltaNumber(delta, sb.unit),
@@ -11534,6 +11591,7 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
         baselineRange,
         compareRange,
         specVersionChanged,
+        specChangeKind,
         measurementBaseline: baseMeas ? { value: baseMeas.value, unit: baseMeas.unit, source: baseMeas.source } : void 0,
         measurementCompare: cmpMeas ? { value: cmpMeas.value, unit: cmpMeas.unit, source: cmpMeas.source } : void 0,
         reliability: "quantitative",
@@ -11544,11 +11602,7 @@ function computeEngineeringDiffsFromSnapshots(baselineSnap, compareSnap, opts) {
   return items;
 }
 
-// src/features/profile/comparison/ngTrace.ts
-function cleanFloat4(n) {
-  if (Math.abs(n) < 1e-12) return 0;
-  return Number(n.toPrecision(12));
-}
+// src/features/profile/comparison/rulePairing.ts
 function formatLimits(r) {
   if (!r) return "\u7121\u898F\u5247";
   const u = unitGlyph3(r.unit);
@@ -11558,10 +11612,113 @@ function formatLimits(r) {
   if (r.nominal !== void 0 && parts.length === 0) parts.push(`Nom ${formatPreciseNumber(r.nominal)} ${u}`);
   return parts.length ? parts.join(" / ") : "\u7121\u4E0A\u4E0B\u9650";
 }
-function limitsChanged(a, b) {
-  if (!a || !b) return Boolean(a !== b);
-  return a.min !== b.min || a.max !== b.max || a.nominal !== b.nominal || a.unit !== b.unit;
+function ruleVersion(r) {
+  return r?.version ?? r?.sourceRef;
 }
+function ruleSignature(r) {
+  return JSON.stringify({
+    sourceRef: r.sourceRef,
+    name: r.name,
+    scope: r.scope,
+    stepId: r.stepId,
+    sectionId: r.sectionId,
+    exprKind: r.exprKind,
+    terms: r.terms
+  });
+}
+function pairDesignRules(baseRules, cmpRules) {
+  const pairs = [];
+  const usedBase = /* @__PURE__ */ new Set();
+  const usedCmp = /* @__PURE__ */ new Set();
+  const cmpById = new Map(cmpRules.map((r) => [r.id, r]));
+  for (const b of baseRules) {
+    const c = cmpById.get(b.id);
+    if (c && !usedCmp.has(c.id)) {
+      pairs.push({ key: b.id, base: b, cmp: c, status: "matched" });
+      usedBase.add(b.id);
+      usedCmp.add(c.id);
+    }
+  }
+  const cmpBySignature = /* @__PURE__ */ new Map();
+  for (const c of cmpRules) {
+    if (usedCmp.has(c.id) || !c.sourceRef?.trim()) continue;
+    const sig = ruleSignature(c);
+    const arr = cmpBySignature.get(sig) ?? [];
+    arr.push(c);
+    cmpBySignature.set(sig, arr);
+  }
+  for (const b of baseRules) {
+    if (usedBase.has(b.id) || !b.sourceRef?.trim()) continue;
+    const cands = (cmpBySignature.get(ruleSignature(b)) ?? []).filter((c) => !usedCmp.has(c.id));
+    if (cands.length === 1) {
+      const c = cands[0];
+      pairs.push({ key: `${b.id}~${c.id}`, base: b, cmp: c, status: "matched" });
+      usedBase.add(b.id);
+      usedCmp.add(c.id);
+    }
+  }
+  const restBase = baseRules.filter((r) => !usedBase.has(r.id));
+  const restCmp = cmpRules.filter((r) => !usedCmp.has(r.id));
+  const matchedRestBase = /* @__PURE__ */ new Set();
+  const matchedRestCmp = /* @__PURE__ */ new Set();
+  for (const b of restBase) {
+    const plausible = restCmp.filter(
+      (c) => !matchedRestCmp.has(c.id) && (b.sourceRef && c.sourceRef && b.sourceRef === c.sourceRef || b.name === c.name && b.scope === c.scope && b.stepId === c.stepId)
+    );
+    if (plausible.length === 1) {
+      const c = plausible[0];
+      pairs.push({ key: `${b.id}!${c.id}`, base: b, cmp: c, status: "unmatched_spec" });
+      matchedRestBase.add(b.id);
+      matchedRestCmp.add(c.id);
+    }
+  }
+  for (const b of restBase) {
+    if (matchedRestBase.has(b.id)) continue;
+    pairs.push({ key: `base:${b.id}`, base: b, status: "missing_spec" });
+  }
+  for (const c of restCmp) {
+    if (matchedRestCmp.has(c.id)) continue;
+    pairs.push({ key: `cmp:${c.id}`, cmp: c, status: "added_spec" });
+  }
+  return pairs;
+}
+function buildVersionDiffs(pairs, baseResults, cmpResults) {
+  const diffs = [];
+  for (const pair of pairs) {
+    const { base, cmp } = pair;
+    if (!base && !cmp) continue;
+    const limitsEquivalent = normalizedLimitsEquivalent(base, cmp);
+    const versionOrSourceChanged = Boolean(base && cmp && (ruleVersion(base) ?? "") !== (ruleVersion(cmp) ?? ""));
+    const unitExpressionChanged = Boolean(base && cmp && base.unit !== cmp.unit);
+    const numericPair = normalizeEngineeringPair(
+      base ? { value: baseResults.get(base.id)?.actualValue, unit: base.unit } : void 0,
+      cmp ? { value: cmpResults.get(cmp.id)?.actualValue, unit: cmp.unit } : void 0
+    );
+    const valueChanged = Boolean(
+      numericPair && Math.abs(numericPair.delta) > 1e-9 * Math.max(1, Math.abs(numericPair.baseValue), Math.abs(numericPair.compareValue))
+    );
+    const kind = pair.status === "matched" ? classifySpecChange({ valueChanged, limitsEquivalent, versionOrSourceChanged, unitExpressionChanged }) : "none";
+    if (kind === "none" && pair.status !== "unmatched_spec") continue;
+    diffs.push({
+      ruleId: cmp?.id ?? base.id,
+      ruleName: cmp?.name ?? base.name,
+      baselineVersion: ruleVersion(base),
+      compareVersion: ruleVersion(cmp),
+      baselineSourceRef: base?.sourceRef,
+      compareSourceRef: cmp?.sourceRef,
+      baselineUnit: base?.unit,
+      compareUnit: cmp?.unit,
+      baselineLimitsText: formatLimits(base),
+      compareLimitsText: formatLimits(cmp),
+      kind,
+      limitsEquivalent,
+      engineeringValueChanged: valueChanged
+    });
+  }
+  return diffs;
+}
+
+// src/features/profile/comparison/ngTrace.ts
 function findFirstDivergenceStep(baselineTl, compareTl, nodeId, paramKey, upToStepId) {
   if (!baselineTl || !compareTl) return null;
   const baseById = new Map(baselineTl.steps.map((s) => [s.stepId, s]));
@@ -11573,14 +11730,21 @@ function findFirstDivergenceStep(baselineTl, compareTl, nodeId, paramKey, upToSt
     const cSpec = cNode?.specs?.[paramKey];
     const bVal = bSpec?.designValue;
     const cVal = cSpec?.designValue;
-    if (bVal !== cVal || bSpec?.unit !== cSpec?.unit) {
+    const pair = normalizeEngineeringPair(
+      bVal !== void 0 ? { value: bVal, unit: bSpec.unit } : void 0,
+      cVal !== void 0 ? { value: cVal, unit: cSpec.unit } : void 0
+    );
+    const incompatibleUnits = bVal !== void 0 && cVal !== void 0 && !pair;
+    const diverged = pair ? Math.abs(pair.delta) > 1e-9 * Math.max(1, Math.abs(pair.baseValue), Math.abs(pair.compareValue)) : bVal !== cVal && !incompatibleUnits;
+    if (diverged || bSpec?.unit !== cSpec?.unit) {
+      if (incompatibleUnits) continue;
       return {
         stepId: cs.stepId,
         stepCode: cs.stepCode,
         stepName: cs.stepName,
         nodeName: cNode?.name ?? bNode?.name ?? nodeId,
-        baseVal: bVal,
-        cmpVal: cVal,
+        baseVal: pair?.baseValue ?? bVal,
+        cmpVal: pair?.compareValue ?? cVal,
         unit: cSpec?.unit ?? bSpec?.unit ?? "nm",
         isManualOverride: cs.mode === "manual_override"
       };
@@ -11593,142 +11757,244 @@ function computeNgDiffAndTrace(baselineDoc, compareDoc, baselineTl, compareTl) {
   const baseSummary = evaluateAllDesignChecks(baselineDoc, baselineTl);
   const cmpSummary = evaluateAllDesignChecks(compareDoc, compareTl);
   const baseResultMap = new Map(baseSummary.results.map((r) => [r.ruleId, r]));
-  const baseRuleMap = new Map((baselineDoc.designChecks ?? []).map((r) => [r.id, r]));
-  const cmpRuleMap = new Map((compareDoc.designChecks ?? []).map((r) => [r.id, r]));
+  const cmpResultMap = new Map(cmpSummary.results.map((r) => [r.ruleId, r]));
+  const pairs = pairDesignRules(baselineDoc.designChecks ?? [], compareDoc.designChecks ?? []);
   const entries = [];
   const directSourceKeys = /* @__PURE__ */ new Set();
   let downstreamNgCount = 0;
-  for (const cmpRes of cmpSummary.results) {
-    if (cmpRes.status === "not_applicable") continue;
-    const baseRes = baseResultMap.get(cmpRes.ruleId);
-    const baseRule = baseRuleMap.get(cmpRes.ruleId);
-    const cmpRule = cmpRuleMap.get(cmpRes.ruleId);
+  let missingSpecCount = 0;
+  let addedSpecCount = 0;
+  let disabledSpecCount = 0;
+  let unmatchedSpecCount = 0;
+  for (const pair of pairs) {
+    const { base: baseRule, cmp: cmpRule } = pair;
+    const baseRes = baseRule ? baseResultMap.get(baseRule.id) : void 0;
+    const cmpRes = cmpRule ? cmpResultMap.get(cmpRule.id) : void 0;
     const baseStatus = baseRes?.status ?? "not_applicable";
+    const cmpStatus = cmpRes?.status ?? "not_applicable";
+    const bothInapplicable = baseStatus === "not_applicable" && cmpStatus === "not_applicable";
+    if (bothInapplicable && pair.status === "matched") continue;
+    const limitsEquivalent = normalizedLimitsEquivalent(baseRule, cmpRule);
+    const versionOrSourceChanged = Boolean(
+      baseRule && cmpRule && (ruleVersion(baseRule) ?? "") !== (ruleVersion(cmpRule) ?? "")
+    );
+    const unitExpressionChanged = Boolean(baseRule && cmpRule && baseRule.unit !== cmpRule.unit);
+    const numericPair = normalizeEngineeringPair(
+      baseRes ? { value: baseRes.actualValue, unit: baseRes.unit ?? baseRule?.unit } : void 0,
+      cmpRes ? { value: cmpRes.actualValue, unit: cmpRes.unit ?? cmpRule?.unit } : void 0
+    );
+    const delta = numericPair?.delta;
+    const deltaDisplay = delta !== void 0 && cmpRes ? formatDeltaNumber(delta, cmpRes.unit) : numericPair === null && baseRes && cmpRes ? "\u7121\u6CD5\u5B9A\u91CF\u6BD4\u8F03\uFF08\u55AE\u4F4D\u91CF\u7DB1\u4E0D\u7B26\uFF09" : void 0;
     let category = "pass_unchanged";
-    if (cmpRes.status === "ng") {
-      category = baseStatus === "ng" ? "persistent_ng" : "new_ng";
-    } else if (baseStatus === "ng" && cmpRes.status === "pass") {
-      category = "resolved_ng";
-    } else if (cmpRes.status === "needs_review") {
-      category = "needs_review";
-    } else if (cmpRes.status === "insufficient_data") {
-      category = "insufficient_data";
-    }
-    const delta = baseRes?.actualValue !== void 0 && cmpRes.actualValue !== void 0 ? cleanFloat4(cmpRes.actualValue - baseRes.actualValue) : void 0;
-    const deltaDisplay = delta !== void 0 ? formatDeltaNumber(delta, cmpRes.unit) : void 0;
-    const rootCauseChain = [];
-    const targetNodeIds = [...new Set(cmpRes.sourceRefs.map((s) => s.nodeId).filter((x) => Boolean(x)))];
+    let specMappingStatus = pair.status;
     let causeKind = "unknown";
-    let causeSummary = cmpRes.reason;
-    const specChanged = limitsChanged(baseRule, cmpRule);
-    const valChanged = delta !== void 0 && Math.abs(delta) > 1e-9;
-    if (category === "insufficient_data") {
+    let causeSummary = cmpRes?.reason ?? baseRes?.reason ?? "";
+    const rootCauseChain = [];
+    const targetNodeIds = [...new Set((cmpRes?.sourceRefs ?? baseRes?.sourceRefs ?? []).map((s) => s.nodeId).filter((x) => Boolean(x)))];
+    if (pair.status === "missing_spec") {
+      missingSpecCount++;
+      category = "needs_review";
       causeKind = "missing_data";
-      causeSummary = cmpRes.reason;
-    } else if (category === "needs_review") {
-      const hasManual = compareTl?.steps.some((s) => s.mode === "manual_override" && s.syncState === "needs_review");
-      causeKind = hasManual ? "manual_override" : "missing_data";
-      causeSummary = cmpRes.reason;
-    } else if (category === "resolved_ng") {
-      causeKind = "resolved";
-      causeSummary = specChanged && !valChanged ? `\u898F\u683C\u754C\u9650\u8ABF\u6574\uFF08${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}\uFF09\uFF0C\u539F NG \u5DF2\u89E3\u9664` : `\u5DE5\u7A0B\u503C\u6539\u5584\uFF08${deltaDisplay ?? ""}\uFF09\uFF0C\u539F NG \u5DF2\u89E3\u9664`;
-    } else if (specChanged && !valChanged) {
-      causeKind = "spec_version_change";
-      causeSummary = `\u5DE5\u7A0B\u503C\u672A\u8B8A\uFF0C\u898F\u683C\u754C\u9650\u7531\u300C${formatLimits(baseRule)}\u300D\u8B8A\u66F4\u70BA\u300C${formatLimits(cmpRule)}\u300D`;
-      rootCauseChain.push({
-        stepId: cmpRes.stepId,
-        stepCode: cmpRes.stepCode,
-        description: "\u898F\u683C\u7248\u672C / \u5141\u6536\u754C\u9650\u8B8A\u66F4",
-        evidence: `${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}`
+      causeSummary = `\u6BD4\u8F03\u65B9\u6848\u7F3A\u5C11\u539F\u6709\u898F\u683C\u300C${baseRule?.name ?? baseRule?.id}\u300D${baseStatus === "ng" ? "\uFF08\u539F\u70BA NG\uFF0C\u4E0D\u5F97\u4EE5\u5408\u683C\u6216\u89E3\u9664\u5448\u73FE\uFF09" : ""}\uFF0C\u9700\u4EBA\u5DE5\u6838\u5C0D\u6216\u88DC\u56DE\u898F\u5247`;
+    } else if (pair.status === "unmatched_spec") {
+      unmatchedSpecCount++;
+      category = "needs_review";
+      causeKind = "missing_data";
+      causeSummary = "\u96D9\u65B9\u898F\u683C\u7121\u6CD5\u53EF\u9760\u5C0D\u61C9\uFF08\u8B58\u5225\u8207\u4F86\u6E90\u8B49\u64DA\u4E0D\u8DB3\uFF09\uFF0C\u5217\u70BA\u5F85\u6838\u5C0D\uFF0C\u4E0D\u731C\u6E2C\u914D\u5C0D\u4E5F\u7B97\u5DEE\u984D";
+    } else if (pair.status === "added_spec") {
+      addedSpecCount++;
+      category = "needs_review";
+      causeKind = "missing_data";
+      causeSummary = `\u6BD4\u8F03\u65B9\u6848\u65B0\u589E\u898F\u683C\u300C${cmpRule?.name ?? cmpRule?.id}\u300D\uFF0C\u7121\u57FA\u6E96\u5C0D\u7167\uFF0C\u9700\u4EBA\u5DE5\u6838\u5C0D`;
+    } else if (cmpRule?.enabled === false && baseStatus !== "not_applicable") {
+      disabledSpecCount++;
+      category = "needs_review";
+      specMappingStatus = "disabled_spec";
+      causeKind = "missing_data";
+      causeSummary = `\u6BD4\u8F03\u65B9\u6848\u505C\u7528\u539F\u6709\u898F\u683C\u300C${baseRule?.name ?? baseRule?.id}\u300D${baseStatus === "ng" ? "\uFF08\u539F\u70BA NG\uFF0C\u505C\u7528\u4E0D\u4EE3\u8868\u89E3\u9664\uFF09" : ""}\uFF0C\u9700\u4EBA\u5DE5\u6838\u5C0D`;
+    } else if (baseRule?.enabled === false && cmpStatus !== "not_applicable") {
+      disabledSpecCount++;
+      category = "needs_review";
+      specMappingStatus = "disabled_spec";
+      causeKind = "missing_data";
+      causeSummary = "\u57FA\u6E96\u898F\u5247\u5DF2\u505C\u7528\u800C\u6BD4\u8F03\u7248\u555F\u7528\uFF0C\u9700\u4EBA\u5DE5\u6838\u5C0D\u751F\u6548\u7248\u672C\u8207\u5F71\u97FF";
+    } else if (cmpRes?.status === "not_applicable") {
+      continue;
+    } else {
+      if (cmpRes.status === "ng") {
+        category = baseStatus === "ng" ? "persistent_ng" : "new_ng";
+      } else if (baseStatus === "ng" && cmpRes.status === "pass") {
+        category = "resolved_ng";
+      } else if (cmpRes.status === "needs_review") {
+        category = "needs_review";
+      } else if (cmpRes.status === "insufficient_data") {
+        category = "insufficient_data";
+      }
+      const specChanged = !limitsEquivalent;
+      const valChanged = delta !== void 0 && Math.abs(delta) > 1e-9 * Math.max(1, Math.abs(numericPair.baseValue), Math.abs(numericPair.compareValue));
+      const specChangeKind = classifySpecChange({
+        valueChanged: valChanged,
+        limitsEquivalent,
+        versionOrSourceChanged,
+        unitExpressionChanged
       });
-    } else if (valChanged || category === "new_ng" || category === "persistent_ng") {
-      let tracedUpstream = false;
-      let tracedDirect = false;
-      let tracedManual = false;
-      for (const sr of cmpRes.sourceRefs) {
-        if (!sr.nodeId || !sr.paramKey) continue;
-        const div = findFirstDivergenceStep(baselineTl, compareTl, sr.nodeId, sr.paramKey, cmpRes.stepId);
-        if (!div) continue;
-        const srcKey = `${div.stepId}:${sr.nodeId}:${sr.paramKey}`;
-        directSourceKeys.add(srcKey);
-        const valText = `${div.baseVal ?? "\u2014"} \u2192 ${div.cmpVal ?? "\u2014"} ${unitGlyph3(div.unit)}`;
-        if (div.isManualOverride) {
-          tracedManual = true;
-          rootCauseChain.push({
-            stepId: div.stepId,
-            stepCode: div.stepCode,
-            stepName: div.stepName,
-            nodeId: sr.nodeId,
-            nodeName: div.nodeName,
-            paramKey: sr.paramKey,
-            description: `\u4EBA\u5DE5\u8986\u5BEB\u7AD9\u9EDE ${div.stepCode} ${div.stepName}`,
-            evidence: `${div.nodeName}.${sr.paramKey}: ${valText}`
-          });
-        } else if (cmpRes.scope === "final" || cmpRes.stepId && div.stepId !== cmpRes.stepId) {
-          tracedUpstream = true;
-          rootCauseChain.push({
-            stepId: div.stepId,
-            stepCode: div.stepCode,
-            stepName: div.stepName,
-            nodeId: sr.nodeId,
-            nodeName: div.nodeName,
-            paramKey: sr.paramKey,
-            description: `\u4E0A\u6E38\u7AD9\u9EDE ${div.stepCode} ${div.stepName} \u76F4\u63A5\u4FEE\u6539\u9023\u52D5`,
-            evidence: `${div.nodeName}.${sr.paramKey}: ${valText}\uFF08\u5F8C\u7E8C\u79FB\u9664/\u6C89\u7A4D\u8A2D\u5B9A\u672A\u8B8A\uFF09`
-          });
+      if (category === "insufficient_data") {
+        causeKind = "missing_data";
+        causeSummary = cmpRes.reason;
+      } else if (category === "needs_review") {
+        const hasManual = compareTl?.steps.some((s) => s.mode === "manual_override" && s.syncState === "needs_review");
+        causeKind = hasManual ? "manual_override" : "missing_data";
+        causeSummary = cmpRes.reason;
+      } else if (category === "resolved_ng") {
+        causeKind = "resolved";
+        causeSummary = specChanged && !valChanged ? `\u898F\u683C\u754C\u9650\u8ABF\u6574\uFF08${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}\uFF09\uFF0C\u539F NG \u5DF2\u89E3\u9664` : `\u5DE5\u7A0B\u503C\u6539\u5584\uFF08${deltaDisplay ?? ""}\uFF09\uFF0C\u539F NG \u5DF2\u89E3\u9664`;
+      } else if (specChangeKind === "version_only") {
+        causeKind = "spec_version_change";
+        causeSummary = `\u7D14 Design Check \u7248\u672C\u8B8A\u52D5\uFF08${ruleVersion(baseRule) ?? "\u2014"} \u2192 ${ruleVersion(cmpRule) ?? "\u2014"}\uFF09\uFF0C\u5DE5\u7A0B\u503C\u8207\u898F\u683C\u754C\u9650\u5747\u672A\u8B8A`;
+        rootCauseChain.push({
+          stepId: cmpRes.stepId,
+          stepCode: cmpRes.stepCode,
+          description: "Design Check \u7248\u672C / \u4F86\u6E90\u8B58\u5225\u8B8A\u66F4",
+          evidence: `${ruleVersion(baseRule) ?? "\u2014"} \u2192 ${ruleVersion(cmpRule) ?? "\u2014"}`
+        });
+      } else if (specChangeKind === "unit_expression_only") {
+        causeKind = "unknown";
+        causeSummary = `\u7D14\u55AE\u4F4D\u8868\u9054\u5DEE\u7570\uFF08${unitGlyph3(baseRule.unit)} \u2194 ${unitGlyph3(cmpRule.unit)}\uFF09\uFF0C\u7D93\u63DB\u7B97\u5F8C\u5DE5\u7A0B\u503C\u8207\u754C\u9650\u7B49\u6548`;
+      } else if (specChanged && !valChanged) {
+        causeKind = "spec_version_change";
+        causeSummary = `\u5DE5\u7A0B\u503C\u672A\u8B8A\uFF0C\u898F\u683C\u754C\u9650\u7531\u300C${formatLimits(baseRule)}\u300D\u8B8A\u66F4\u70BA\u300C${formatLimits(cmpRule)}\u300D`;
+        rootCauseChain.push({
+          stepId: cmpRes.stepId,
+          stepCode: cmpRes.stepCode,
+          description: "\u898F\u683C\u7248\u672C / \u5141\u6536\u754C\u9650\u8B8A\u66F4",
+          evidence: `${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}`
+        });
+      } else if (valChanged || category === "new_ng" || category === "persistent_ng") {
+        let tracedUpstream = false;
+        let tracedDirect = false;
+        let tracedManual = false;
+        for (const sr of cmpRes.sourceRefs) {
+          if (!sr.nodeId || !sr.paramKey) continue;
+          const div = findFirstDivergenceStep(baselineTl, compareTl, sr.nodeId, sr.paramKey, cmpRes.stepId);
+          if (!div) continue;
+          const srcKey = `${div.stepId}:${sr.nodeId}:${sr.paramKey}`;
+          directSourceKeys.add(srcKey);
+          const valText = `${div.baseVal ?? "\u2014"} \u2192 ${div.cmpVal ?? "\u2014"} ${unitGlyph3(div.unit)}`;
+          if (div.isManualOverride) {
+            tracedManual = true;
+            rootCauseChain.push({
+              stepId: div.stepId,
+              stepCode: div.stepCode,
+              stepName: div.stepName,
+              nodeId: sr.nodeId,
+              nodeName: div.nodeName,
+              paramKey: sr.paramKey,
+              description: `\u4EBA\u5DE5\u8986\u5BEB\u7AD9\u9EDE ${div.stepCode} ${div.stepName}`,
+              evidence: `${div.nodeName}.${sr.paramKey}: ${valText}`
+            });
+          } else if (cmpRes.scope === "final" || cmpRes.stepId && div.stepId !== cmpRes.stepId) {
+            tracedUpstream = true;
+            rootCauseChain.push({
+              stepId: div.stepId,
+              stepCode: div.stepCode,
+              stepName: div.stepName,
+              nodeId: sr.nodeId,
+              nodeName: div.nodeName,
+              paramKey: sr.paramKey,
+              description: `\u4E0A\u6E38\u7AD9\u9EDE ${div.stepCode} ${div.stepName} \u76F4\u63A5\u4FEE\u6539\u9023\u52D5`,
+              evidence: `${div.nodeName}.${sr.paramKey}: ${valText}\uFF08\u5F8C\u7E8C\u79FB\u9664/\u6C89\u7A4D\u8A2D\u5B9A\u672A\u8B8A\uFF09`
+            });
+          } else {
+            tracedDirect = true;
+            rootCauseChain.push({
+              stepId: div.stepId,
+              stepCode: div.stepCode,
+              stepName: div.stepName,
+              nodeId: sr.nodeId,
+              nodeName: div.nodeName,
+              paramKey: sr.paramKey,
+              description: `\u672C\u7AD9 ${div.stepCode} \u76F4\u63A5\u4FEE\u6539`,
+              evidence: `${div.nodeName}.${sr.paramKey}: ${valText}`
+            });
+          }
+        }
+        if (tracedManual) {
+          causeKind = "manual_override";
+          causeSummary = `\u4E0A\u6E38\u4EBA\u5DE5\u8986\u5BEB\u7AD9\u5C0E\u81F4\uFF08${rootCauseChain.map((c) => c.evidence).join("\uFF1B")}\uFF09`;
+        } else if (tracedUpstream) {
+          causeKind = "upstream_propagation";
+          if (category === "new_ng" || category === "persistent_ng") downstreamNgCount++;
+          causeSummary = `\u4E0A\u6E38\u9023\u52D5\u8D85\u9650\uFF1A${rootCauseChain.map((c) => `${c.stepCode ?? ""} ${c.evidence}`).join("\uFF1B")}`;
+        } else if (tracedDirect) {
+          causeKind = "direct_edit";
+          causeSummary = `\u672C\u7AD9\u76F4\u63A5\u4FEE\u6539\uFF1A${rootCauseChain.map((c) => c.evidence).join("\uFF1B")}`;
+        } else if (specChanged) {
+          causeKind = "spec_version_change";
+          causeSummary = `\u898F\u683C\u754C\u9650\u8B8A\u66F4\uFF08${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}\uFF09`;
         } else {
-          tracedDirect = true;
-          rootCauseChain.push({
-            stepId: div.stepId,
-            stepCode: div.stepCode,
-            stepName: div.stepName,
-            nodeId: sr.nodeId,
-            nodeName: div.nodeName,
-            paramKey: sr.paramKey,
-            description: `\u672C\u7AD9 ${div.stepCode} \u76F4\u63A5\u4FEE\u6539`,
-            evidence: `${div.nodeName}.${sr.paramKey}: ${valText}`
-          });
+          causeKind = "unknown";
+          causeSummary = `${cmpRes.reason}\uFF08\u67E5\u7121\u660E\u78BA\u4E0A\u6E38\u8B8A\u66F4\u4F9D\u64DA\uFF0C\u4E0D\u81EA\u884C\u63A8\u8AD6\u56E0\u679C\uFF09`;
         }
       }
-      if (tracedManual) {
-        causeKind = "manual_override";
-        causeSummary = `\u4E0A\u6E38\u4EBA\u5DE5\u8986\u5BEB\u7AD9\u5C0E\u81F4\uFF08${rootCauseChain.map((c) => c.evidence).join("\uFF1B")}\uFF09`;
-      } else if (tracedUpstream) {
-        causeKind = "upstream_propagation";
-        if (category === "new_ng" || category === "persistent_ng") downstreamNgCount++;
-        causeSummary = `\u4E0A\u6E38\u9023\u52D5\u8D85\u9650\uFF1A${rootCauseChain.map((c) => `${c.stepCode ?? ""} ${c.evidence}`).join("\uFF1B")}`;
-      } else if (tracedDirect) {
-        causeKind = "direct_edit";
-        causeSummary = `\u672C\u7AD9\u76F4\u63A5\u4FEE\u6539\uFF1A${rootCauseChain.map((c) => c.evidence).join("\uFF1B")}`;
-      } else if (specChanged) {
-        causeKind = "spec_version_change";
-        causeSummary = `\u898F\u683C\u754C\u9650\u8B8A\u66F4\uFF08${formatLimits(baseRule)} \u2192 ${formatLimits(cmpRule)}\uFF09`;
-      } else {
-        causeKind = "unknown";
-        causeSummary = `${cmpRes.reason}\uFF08\u67E5\u7121\u660E\u78BA\u4E0A\u6E38\u8B8A\u66F4\u4F9D\u64DA\uFF0C\u4E0D\u81EA\u884C\u63A8\u8AD6\u56E0\u679C\uFF09`;
-      }
+      entries.push({
+        ruleId: cmpRes.ruleId,
+        ruleName: cmpRes.ruleName,
+        scope: cmpRes.scope,
+        stepId: cmpRes.stepId,
+        stepCode: cmpRes.stepCode,
+        sectionId: cmpRes.sectionId,
+        category,
+        causeKind,
+        causeSummary,
+        baselineStatus: baseStatus,
+        compareStatus: cmpStatus,
+        baselineValue: numericPair?.baseValue ?? baseRes?.actualValue,
+        compareValue: cmpRes.actualValue,
+        unit: cmpRes.unit,
+        delta,
+        deltaDisplay,
+        violationAmount: cmpRes.violationAmount,
+        violationSide: cmpRes.violationSide,
+        baselineLimitsText: formatLimits(baseRule),
+        compareLimitsText: formatLimits(cmpRule),
+        baselineSpecVersion: ruleVersion(baseRule),
+        compareSpecVersion: ruleVersion(cmpRule),
+        specChangeKind,
+        specMappingStatus,
+        rootCauseChain,
+        targetNodeIds
+      });
+      continue;
     }
     entries.push({
-      ruleId: cmpRes.ruleId,
-      ruleName: cmpRes.ruleName,
-      scope: cmpRes.scope,
-      stepId: cmpRes.stepId,
-      stepCode: cmpRes.stepCode,
-      sectionId: cmpRes.sectionId,
+      ruleId: cmpRule?.id ?? baseRule.id,
+      ruleName: cmpRule?.name ?? baseRule.name,
+      scope: cmpRule?.scope ?? baseRule.scope,
+      stepId: cmpRule?.stepId ?? baseRule.stepId,
+      stepCode: cmpRes?.stepCode ?? baseRes?.stepCode,
+      sectionId: cmpRes?.sectionId ?? baseRes?.sectionId,
       category,
       causeKind,
       causeSummary,
       baselineStatus: baseStatus,
-      compareStatus: cmpRes.status,
-      baselineValue: baseRes?.actualValue,
-      compareValue: cmpRes.actualValue,
-      unit: cmpRes.unit,
+      compareStatus: cmpStatus,
+      baselineValue: numericPair?.baseValue ?? baseRes?.actualValue,
+      compareValue: cmpRes?.actualValue,
+      unit: cmpRes?.unit ?? baseRes?.unit ?? cmpRule?.unit ?? baseRule.unit,
       delta,
       deltaDisplay,
-      violationAmount: cmpRes.violationAmount,
-      violationSide: cmpRes.violationSide,
+      violationAmount: cmpRes?.violationAmount ?? baseRes?.violationAmount,
+      violationSide: cmpRes?.violationSide ?? baseRes?.violationSide,
       baselineLimitsText: formatLimits(baseRule),
-      compareLimitsText: formatLimits(cmpRule),
+      compareLimitsText: cmpRule?.enabled === false ? `${formatLimits(cmpRule)}\uFF08\u5DF2\u505C\u7528\uFF09` : formatLimits(cmpRule),
+      baselineSpecVersion: ruleVersion(baseRule),
+      compareSpecVersion: ruleVersion(cmpRule),
+      specChangeKind: classifySpecChange({
+        limitsEquivalent,
+        versionOrSourceChanged,
+        unitExpressionChanged
+      }),
+      specMappingStatus,
       rootCauseChain,
       targetNodeIds
     });
@@ -11745,7 +12011,13 @@ function computeNgDiffAndTrace(baselineDoc, compareDoc, baselineTl, compareTl) {
   if (resolvedNg) parts.push(`\u5DF2\u89E3\u9664 NG ${resolvedNg}`);
   if (needsReview) parts.push(`\u5F85\u78BA\u8A8D ${needsReview}`);
   if (insufficientData) parts.push(`\u8CC7\u6599\u4E0D\u8DB3 ${insufficientData}`);
-  const banner = parts.length ? parts.join(" \xB7 ") : "\u7121\u65B0\u589E\u5DE5\u7A0B\u898F\u683C\u7570\u5E38";
+  const missingParts = [];
+  if (missingSpecCount) missingParts.push(`\u7F3A\u5C11\u539F\u6709\u898F\u683C ${missingSpecCount}`);
+  if (disabledSpecCount) missingParts.push(`\u505C\u7528 ${disabledSpecCount}`);
+  if (unmatchedSpecCount) missingParts.push(`\u7121\u6CD5\u5C0D\u61C9 ${unmatchedSpecCount}`);
+  if (addedSpecCount) missingParts.push(`\u65B0\u589E\u898F\u683C ${addedSpecCount}`);
+  const detail = missingParts.length ? `\uFF08${missingParts.join(" \xB7 ")}\uFF09` : "";
+  const banner = parts.length ? `${parts.join(" \xB7 ")}${detail}` : "\u7121\u65B0\u589E\u5DE5\u7A0B\u898F\u683C\u7570\u5E38";
   return {
     entries,
     summary: {
@@ -11754,10 +12026,15 @@ function computeNgDiffAndTrace(baselineDoc, compareDoc, baselineTl, compareTl) {
       resolvedNg,
       needsReview,
       insufficientData,
+      missingSpecCount,
+      addedSpecCount,
+      disabledSpecCount,
+      unmatchedSpecCount,
       directEditCount,
       downstreamNgCount,
       banner
-    }
+    },
+    versionDiffs: buildVersionDiffs(pairs, baseResultMap, cmpResultMap)
   };
 }
 
@@ -11991,6 +12268,7 @@ function compareVariantsInDocument(doc, baselineVariantId, compareVariantId, sec
     engineeringDiffs,
     ngDiffs: ng.entries,
     ngSummary: ng.summary,
+    designCheckVersionDiffs: ng.versionDiffs,
     summaryText,
     computedAtMs: Date.now() - t0
   };
@@ -12015,7 +12293,25 @@ function compareStepBeforeAfter(doc, stepId, sectionId, variantId) {
     baselineAb: ab,
     compareAb: ab
   });
-  const ng = computeNgDiffAndTrace(doc, doc, tl, tl);
+  const stepRules = (doc.designChecks ?? []).filter(
+    (r) => (r.scope === "step_before" || r.scope === "step_after") && r.stepId === stepId && r.enabled !== false && (!r.sectionId || r.sectionId === secId)
+  );
+  const scopedDoc = { ...doc, designChecks: stepRules };
+  const scopedNg = computeNgDiffAndTrace(scopedDoc, scopedDoc, tl, tl);
+  const fullFlowNgCount = evaluateAllDesignChecks(doc, tl).ngCount;
+  const stepNgCount = evaluateAllDesignChecks(scopedDoc, tl).ngCount;
+  const downstreamImpact = analyzeUpstreamImpact(doc, stepId, secId ?? "", activeVar?.id);
+  const stepScope = {
+    stepId,
+    stepCode: st?.stepCode,
+    stepName: st?.stepName,
+    sectionId: secId,
+    beforeRuleCount: stepRules.filter((r) => r.scope === "step_before").length,
+    afterRuleCount: stepRules.filter((r) => r.scope === "step_after").length,
+    downstreamImpactSummary: downstreamImpact?.summaryText,
+    fullFlowExistingNgCount: Math.max(0, fullFlowNgCount - stepNgCount),
+    note: "\u672C\u7AD9\u9032\u51FA\u7AD9\u50C5\u7D0D\u5165\u672C\u7AD9\u5728\u6307\u5B9A\u5207\u9762\u4E4B Before\uFF0FAfter \u898F\u5247\uFF1B\u4E0B\u6E38\u5F71\u97FF\u8207\u5168\u6D41\u7A0B\u65E2\u6709 NG \u5206\u5217\uFF0C\u4E0D\u6B78\u70BA\u672C\u7AD9\u7D50\u679C"
+  };
   const stepLabel = st ? `${st.stepCode} ${st.stepName}` : stepId;
   return {
     baseline: { kind: "step_phase", label: `${stepLabel}\uFF08\u9032\u7AD9\uFF09`, docId: doc.id, stepId, stepCode: st?.stepCode, sectionId: secId, sectionName: secDef?.name, phase: "before" },
@@ -12027,9 +12323,11 @@ function compareStepBeforeAfter(doc, stepId, sectionId, variantId) {
     stepDiffs: [],
     finalDiff,
     engineeringDiffs,
-    ngDiffs: ng.entries,
-    ngSummary: ng.summary,
-    summaryText: `${stepLabel} \u9032\u7AD9 vs \u51FA\u7AD9 \xB7 ${finalDiff.summaryText}`,
+    ngDiffs: scopedNg.entries,
+    ngSummary: scopedNg.summary,
+    designCheckVersionDiffs: scopedNg.versionDiffs,
+    stepScope,
+    summaryText: `${stepLabel} \u9032\u7AD9 vs \u51FA\u7AD9 \xB7 ${finalDiff.summaryText} \xB7 \u672C\u7AD9\u898F\u5247 ${stepRules.length} \u9805 \xB7 \u5168\u6D41\u7A0B\u5176\u4ED6\u65E2\u6709 NG ${stepScope.fullFlowExistingNgCount} \u9805\uFF08\u672A\u4F75\u5165\u672C\u7AD9\uFF09`,
     computedAtMs: Date.now() - t0
   };
 }
@@ -12088,6 +12386,7 @@ function compareDocuments(baselineDoc, compareDoc, opts) {
     engineeringDiffs,
     ngDiffs: ng.entries,
     ngSummary: ng.summary,
+    designCheckVersionDiffs: ng.versionDiffs,
     summaryText: `${baselineRef.label} vs ${compareRef.label} \xB7 ${finalDiff.summaryText} \xB7 ${ng.summary.banner}`,
     computedAtMs: Date.now() - t0
   };

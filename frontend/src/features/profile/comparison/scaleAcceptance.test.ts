@@ -37,7 +37,10 @@ describe('Phase 4 Wave 2 Acceptance: 20-Step Multi-Section & 356-Step Scale Perf
     expect(elapsedMs).toBeLessThan(2000)
 
     // Save/reopen parity
+    const tSave0 = performance.now()
     const saved = serializeDocument(bus.getDocument())
+    const saveMs = performance.now() - tSave0
+    console.log(`[20-Step Perf] compare2Sections=${elapsedMs.toFixed(1)}ms save=${saveMs.toFixed(1)}ms`)
     const reopened = validateDocument(JSON.parse(saved))
     expect(reopened.ok).toBe(true)
     if (reopened.ok && reopened.document) {

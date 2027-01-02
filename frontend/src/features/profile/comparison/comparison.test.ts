@@ -290,14 +290,24 @@ describe('Phase 4 Wave 2 Comparison Engine (Step, Final, Engineering Diff, NG Tr
     expect(blockedManual.ok).toBe(false)
     expect(blockedManual.protectedSteps.length).toBe(1)
 
-    // Step-by-step adoption of S010 into a fresh Exp B succeeds and supports 1x Undo/Redo without touching Baseline!
+    // Step-by-step adoption of S010 from var_style creates an isolated working result based on var_target,
+    // supports 1x Undo/Redo, and never mutates var_target or the original Baseline!
     expect(bus.dispatch({ type: 'flow.variant_create', id: 'var_target', name: 'Exp Target', baseVariantId: baseVarId, activate: false }).ok).toBe(true)
     const plan = buildStepAdoptionPlan(bus.getDocument(), 'var_style', 'var_target', [s010Id])
     expect(plan.ok).toBe(true)
-    expect(plan.commands.length).toBe(1)
+    expect(plan.workingVariantId).toBeTruthy()
+    expect(plan.baselineVariantId).toBe('var_target')
     expect(bus.dispatchBatch(plan.commands).ok).toBe(true)
-    const afterAdopt = compareVariantsInDocument(bus.getDocument(), baseVarId, 'var_target')
+    const workingId = plan.workingVariantId!
+    const afterAdopt = compareVariantsInDocument(bus.getDocument(), baseVarId, workingId)
     expect(afterAdopt.stepDiffs[0].nodeDiffSummary.styleOnly).toBe(1)
+    const targetUnchanged = compareVariantsInDocument(bus.getDocument(), baseVarId, 'var_target')
+    expect(targetUnchanged.stepDiffs[0].nodeDiffSummary.styleOnly).toBe(0)
+    expect(bus.undo()).toBe(true)
+    expect(bus.getDocument().processFlow!.variants.some((v) => v.id === workingId)).toBe(false)
+    expect(bus.redo()).toBe(true)
+    const afterRedo = compareVariantsInDocument(bus.getDocument(), baseVarId, workingId)
+    expect(afterRedo.stepDiffs[0].nodeDiffSummary.styleOnly).toBe(1)
     expect(bus.undo()).toBe(true)
     const afterUndo = compareVariantsInDocument(bus.getDocument(), baseVarId, 'var_target')
     expect(afterUndo.stepDiffs[0].nodeDiffSummary.styleOnly).toBe(0)

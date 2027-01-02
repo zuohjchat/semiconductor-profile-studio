@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import * as apiW2 from '../apiWave2'
-import { buildStepAdoptionPlan, compareDocuments, compareStepBeforeAfter, compareVariantsInDocument } from '../comparison/engine'
+import {
+  compareDocuments,
+  compareStepBeforeAfter,
+  compareVariantsInDocument,
+  filterStepDiffs,
+} from '../comparison/engine'
 import type { CompareTab, CompareViewMode, ComparisonReport } from '../comparison/types'
 import { validateDocument } from '../document/validator'
 import type { StudioStore } from '../state/studioStore'
 import type { ProcessTimelineState } from '../state/useProcessTimeline'
 import ComparisonCanvasStage from './ComparisonCanvasStage.vue'
+import { useComparisonWorkspaceActions } from './useComparisonWorkspaceActions'
 
 const props = defineProps<{ open: boolean; store: StudioStore; timeline: ProcessTimelineState }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
@@ -22,6 +28,8 @@ const selectedStepId = ref<string | null>(null)
 const focusedNodeId = ref<string | null>(null)
 const stepSearch = ref('')
 const stepFilter = ref<'all' | 'changed' | 'manual' | 'pending'>('changed')
+const stepJumpCode = ref('')
+const stepListRef = ref<HTMLElement | null>(null)
 const showUnchangedEng = ref(false)
 const ngFilter = ref<'all' | 'ng' | 'resolved' | 'review'>('all')
 const adoptStepIds = ref<string[]>([])
@@ -48,6 +56,16 @@ watch(
     }
   },
 )
+
+// Switching source mode, section or variants invalidates step selections and adoption previews.
+watch([sourceMode, activeSectionId, baselineVariantId, compareVariantId], () => {
+  adoptStepIds.value = []
+  stepJumpCode.value = ''
+  const steps = flow.value?.steps ?? []
+  if (selectedStepId.value && !steps.some((s) => s.id === selectedStepId.value)) {
+    selectedStepId.value = steps[0]?.id ?? null
+  }
+})
 
 const report = computed<ComparisonReport>(() => {
   const doc = props.store.doc.value
@@ -81,16 +99,7 @@ const stageBaselineSnap = computed(() => activeStepDiff.value?.baselineSnapshot 
 const stageCompareSnap = computed(() => activeStepDiff.value?.compareSnapshot ?? report.value.finalDiff.compareSnapshot)
 const stageNodeDiffs = computed(() => activeStepDiff.value?.nodeDiffs ?? report.value.finalDiff.nodeDiffs)
 
-const filteredSteps = computed(() => {
-  const q = stepSearch.value.trim().toLowerCase()
-  return report.value.stepDiffs.filter((s) => {
-    if (stepFilter.value === 'changed' && s.status === 'unchanged') return false
-    if (stepFilter.value === 'manual' && !s.isManualOverride) return false
-    if (stepFilter.value === 'pending' && !s.isPending) return false
-    if (q && !`${s.stepCode} ${s.stepName} ${s.summary}`.toLowerCase().includes(q)) return false
-    return true
-  })
-})
+const filteredSteps = computed(() => filterStepDiffs(report.value.stepDiffs, stepSearch.value, stepFilter.value))
 
 const filteredEngDiffs = computed(() =>
   showUnchangedEng.value
@@ -107,38 +116,26 @@ const filteredNgDiffs = computed(() =>
   }),
 )
 
-const adoptionPlan = computed(() => {
-  if (!flow.value || sourceMode.value !== 'variants' || adoptStepIds.value.length === 0) return null
-  return buildStepAdoptionPlan(
-    props.store.doc.value,
-    compareVariantId.value,
-    baselineVariantId.value,
-    adoptStepIds.value,
-    activeSectionId.value || undefined,
-  )
+const {
+  adoptionPlan,
+  toggleAdoptStep,
+  executeStepAdoption,
+  locateStepByCode,
+  scrollToStepCard,
+} = useComparisonWorkspaceActions({
+  store: props.store,
+  sourceMode,
+  activeSectionId,
+  baselineVariantId,
+  compareVariantId,
+  adoptStepIds,
+  stepJumpCode,
+  stepFilter,
+  stepSearch,
+  selectedStepId,
+  report,
+  stepListRef,
 })
-
-function toggleAdoptStep(stepId: string) {
-  const idx = adoptStepIds.value.indexOf(stepId)
-  if (idx >= 0) adoptStepIds.value.splice(idx, 1)
-  else adoptStepIds.value.push(stepId)
-}
-
-function executeStepAdoption() {
-  const plan = adoptionPlan.value
-  if (!plan || !plan.ok) return
-  if (plan.baseDocUpdatedAt !== props.store.doc.value.updatedAt) {
-    props.store.showToast('文件已更新，候選方案已過期，請重新驗證後再採用', 'error')
-    return
-  }
-  const res = props.store.dispatchBatch(plan.commands)
-  if (res.ok) {
-    adoptStepIds.value = []
-    props.store.showToast(`已逐站採用 ${plan.selectedStepIds.length} 站至目標方案（Ctrl+Z 可一次復原）`)
-  } else {
-    props.store.showToast(res.reason || '逐站採用失敗', 'error')
-  }
-}
 
 function jumpToEditorStep(stepId?: string, nodeId?: string) {
   if (stepId && flow.value) {
@@ -280,6 +277,7 @@ async function onExportComparePptx() {
     <div class="cmp-ribbon">
       <span class="ribbon-summary">{{ report.summaryText }}</span>
       <span v-if="report.sectionWarning" class="ribbon-warn">⚠ {{ report.sectionWarning }}</span>
+      <span v-if="report.designCheckVersionDiffs?.some(d => d.kind === 'version_only' || d.kind === 'unit_expression_only')" class="ribbon-ver">規格版本：{{ report.designCheckVersionDiffs.filter(d => d.kind === 'version_only' || d.kind === 'unit_expression_only').map(d => `${d.ruleName} ${d.baselineVersion ?? '—'} → ${d.compareVersion ?? '—'}`).join('；') }}</span>
       <span class="ribbon-ms">{{ report.computedAtMs }} ms</span>
     </div>
 
@@ -334,7 +332,7 @@ async function onExportComparePptx() {
         </div>
 
         <!-- Tab 2: Step Diff + Step-by-Step Adoption -->
-        <div v-if="activeTab === 'step'" class="cmp-panel-body">
+        <div v-if="activeTab === 'step'" class="cmp-panel-body" ref="stepListRef">
           <div class="cmp-filter-row">
             <input v-model="stepSearch" class="cmp-search" placeholder="搜尋站號/站名 (356站)…" />
             <select v-model="stepFilter" class="cmp-sel-sm">
@@ -344,15 +342,16 @@ async function onExportComparePptx() {
               <option value="pending">待補</option>
             </select>
           </div>
+          <div class="cmp-filter-row"><input v-model="stepJumpCode" class="cmp-search" placeholder="定位站號（如 121 / 200 / 356）" @keydown.enter="locateStepByCode" /><button type="button" class="cmp-btn sm" @click="locateStepByCode">定位</button></div>
+          <div v-if="report.stepScope" class="cmp-meta-line">{{ report.stepScope.note }} · 全流程其他既有 NG {{ report.stepScope.fullFlowExistingNgCount }} 項</div>
           <div v-if="adoptionPlan" class="adopt-box" :class="{ err: !adoptionPlan.ok }">
-            <div class="adopt-txt">
-              {{ adoptionPlan.ok ? `已選 ${adoptionPlan.selectedStepIds.length} 站 · ${adoptionPlan.downstreamImpactSummary}` : adoptionPlan.blockedReason }}
-            </div>
+            <div class="adopt-txt">{{ adoptionPlan.ok ? `已選 ${adoptionPlan.selectedStepIds.length} 站 · 以「${adoptionPlan.baselineVariantId ? '原基準' : '目標'}」建立獨立工作副本 · ${adoptionPlan.downstreamImpactSummary}` : adoptionPlan.blockedReason }}</div>
             <button v-if="adoptionPlan.ok" type="button" class="cmp-btn primary sm" @click="executeStepAdoption">逐站採用</button>
           </div>
           <div
-            v-for="s in filteredSteps.slice(0, 120)"
+            v-for="s in filteredSteps"
             :key="s.stepKey"
+            :data-step-id="s.compareStepId || s.baselineStepId || s.stepKey"
             class="cmp-card"
             :class="{ focused: selectedStepId === (s.compareStepId || s.baselineStepId) }"
             @click="selectedStepId = s.compareStepId || s.baselineStepId || null"
@@ -413,6 +412,8 @@ async function onExportComparePptx() {
               <span class="tag" :class="n.category">
                 {{ n.category === 'new_ng' ? '新增 NG' : n.category === 'persistent_ng' ? '持續 NG' : n.category === 'resolved_ng' ? '已解除' : n.category === 'needs_review' ? '待確認' : n.category === 'insufficient_data' ? '資料不足' : '符合' }}
               </span>
+              <span v-if="n.specMappingStatus && n.specMappingStatus !== 'matched'" class="tag review">{{ n.specMappingStatus === 'missing_spec' ? '缺少原有規格' : n.specMappingStatus === 'disabled_spec' ? '已停用' : n.specMappingStatus === 'unmatched_spec' ? '無法對應' : '新增規格' }}</span>
+              <span v-if="n.specChangeKind === 'version_only' || n.specChangeKind === 'unit_expression_only'" class="tag review">{{ n.specChangeKind === 'version_only' ? `純版本 ${n.baselineSpecVersion ?? '—'} → ${n.compareSpecVersion ?? '—'}` : '純單位表達差異' }}</span>
               <strong class="flex-1">{{ n.ruleName }}</strong>
               <span class="mono-code">{{ n.stepCode || n.scope }}</span>
             </div>
@@ -453,7 +454,8 @@ async function onExportComparePptx() {
 .cmp-btn.sm { height: 22px; padding: 0 8px; font-size: 11px; }
 .cmp-ribbon { display: flex; align-items: center; gap: 10px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 11px; }
 .ribbon-summary { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ribbon-warn { color: #d97706; font-weight: 600; }
+.ribbon-warn { color: #d97706; font-weight: 600; } .ribbon-ver { color: #4338ca; font-weight: 600; }
+.cmp-meta-line { font-size: 11px; color: #64748b; margin: 4px 0 6px; }
 .ribbon-ms, .mono-code, .mono-delta { font-family: var(--font-mono); }
 .ribbon-ms { color: var(--muted); }
 .cmp-main { flex: 1; min-height: 0; display: flex; }
