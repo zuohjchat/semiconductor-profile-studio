@@ -83,7 +83,7 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 - 後端 Headless CLI 一致性、PPTX 隱藏標線群組排除與公版淨化測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_spec_dimensions.py`。
 - 完整檢查（含 Headless Bundle 同步驗證、TypeScript、Vite、治理與全套 pytest）：`python run.py check`。
 
-### 下一位 Antigravity 視覺與 UX 精修接手入口
+### 3.2b 既有程式入口（本次由 Anthropic 同輪整合）
 
 - 自動標線核心與預覽：`frontend/src/features/profile/annotations/dimensionGeometry.ts`、`specDimensions.ts`、`autoDimension.ts`、`panels/AutoDimPanel.vue`、`canvas/AutoDimPreviewOverlay.vue`（由 `store.openAutoDimPreview()` 觸發）。
 - 標線分層與獨顯切換：`frontend/src/features/profile/panels/DimensionLayerPanel.vue`（掛載於 `StructureTree.vue` 的「標線分層」頁籤）與 `panels/DimensionInspectorSection.vue`（單選標線時於右側 Inspector 顯示）。

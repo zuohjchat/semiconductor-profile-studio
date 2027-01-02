@@ -2,12 +2,12 @@
 
 **產品定位**：企業級半導體製程剖面向量設計工具。讓 RD、PRS、Module 與製程工程師即使在沒有 AI 與 Process Flow 的情況下，也能「畫得快、畫得好、改得動」，獨立產出出版級品質且可重開修改的半導體剖面圖。
 
-- **目前階段**：**Phase 3（V2.0）Wave 2b 核心能力與可操作介面已於 `feat/spec-dimension-layers` 分支完成**（依 HD-23 聚焦卡通剖面與工程規格標線，不做真實 TEM/SEM 影像標線器與含原圖成果出版），已交付確定性自動標線（選取／全畫板、預覽、部分採用、去重、一次 Undo/Redo）、完整標線關聯生命週期、標線編號與多組標線分層管理（獨顯／恢復／批次移動／文字獨立拖移）、規格多筆外部實測被動對照（Å/nm/μm 換算、上下限與相對標稱差、絕不覆寫設計值），以及 SVG／PNG／原生可編輯 PPTX 與公版淨化的分層可見性整合；下一步由 Antigravity 於同分支進行完整專業視覺與 UX 精修（見 [operations.md](operations.md)）。企業實務 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 仍待企業環境驗證。
+- **目前施工**　3.2b 核心已在 main（dc3a85b）。本次由 Anthropic 一次交付標線正確性修復、操作精修及 Phase 4 Wave 1 製程演進。4.1 仍待實作，依 [交接](HANDOFF_PROMPTS.md) 及 [驗收](acceptance.md) 判定。
 - **與研究倉之邊界**：公開論文、PDF、研究筆記與演算法實驗保留於 `zuohjchat/semiconductor-profile-lab`；本倉僅包含正式產品程式、合成範例、測試基準與產品文件，確保企業移轉合規與乾淨的 AI Coding Context。
 
 ## 2027-01-01 交付基準
 
-先看 [HD-17～22](decisions.md) 與[當波範圍](roadmap-and-workplan.md)。目前施工以 3.1 為準，2.1、2.2 交接只供回歸查考。網站微調與外部 Agent 共用命令，實作時點不同。各波驗收見 [acceptance.md](acceptance.md)。
+先讀 [HD-23、HD-24](decisions.md) 與 [當波範圍](roadmap-and-workplan.md)。Studio 可獨立管理各站圖面。企業製程語意與整條 Flow 的自動推導由 SPI 探索。
 
 [反重力第三輪報告](research-archive/2027-01-01-round3/round3-independent-review.md) · [離線 Demo HTML](research-archive/2027-01-01-round3/profile-studio-next-prototype.html) · [採納結果與模擬限制](research-archive/2027-01-01-round3/README.md)。下載 HTML 後直接以瀏覽器開啟。歷史建議有不同時，以正式決策與當波規劃為準。
 

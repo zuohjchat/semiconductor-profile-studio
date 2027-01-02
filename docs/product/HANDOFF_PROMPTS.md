@@ -1,6 +1,10 @@
 # Profile Studio 施工交接
 
-2027-01-01 第三輪審查已結束。目前從 Phase 3 Wave 2 開始，2.1 至 3.1 僅供歷史查考，一次完成指定的一波。每段可獨立交辦。正式依據為 docs/product/README.md、decisions.md、當波 roadmap-and-workplan.md 與 acceptance.md。研究歸檔供參考。
+## 目前唯一施工任務｜Anthropic 3.2b 收斂與 Phase 4 Wave 1
+
+從最新 main 開 feat/studio-process-timeline，保留使用者現有修改。一次完成標線正確性、現有介面精修與可操作的逐站演進。先以 acceptance.md 第七節重現並建立回歸，讓修正後的標線跟著跨站命令重播。依 HD-23、HD-24、URD、UIUX 第十及十一節、document-model、SASD 與 ai-control-architecture 的 4.1 範圍施工。Anthropic 負責前後端、介面、測試與整合，中途不另等交接。完成全套 check、真實瀏覽器與出版驗證，更新文件與 operations，推送分支並回報 SHA、實測及缺口。未授權合併 main。
+
+## 歷史交接（2.1 至 3.2a，僅供回歸查考）
 
 ## Phase 2 Wave 1｜讓 RD 每天能存圖、找圖、還原
 
@@ -36,17 +40,9 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 已完成底圖兩點校正、局部 ROI 邊界輔助描圖轉可編輯路徑、大圖文字 AI 保護、公版深度淨化、SiC Double Trench 雙版面 Excel/CSV 解析與 MCP 知識卡片／固定版模組／Flow 補值審查，以及 Headless Bundle 同步檢查（`python run.py check`）。依 HD-23 不做真實 TEM/SEM 標線器、Benchmark 跨圖重定位與含原圖 SEM 成果匯出。
 
-### 3.2b 收斂
+## 後續 Phase 4 Wave 2｜看懂實驗差異
 
-從最新 main 接續 dc3a85b 已交付功能。先實跑 acceptance.md 的 3.2b 獨立審查案例，修正角度／長度來源及外部實測判定。保留既有分組、部分採用及人工排版。依第七節跑真實瀏覽器、出版及 check，附重現、修後證據及未測項。
-
-## Phase 4 Wave 1｜製程演進（設計草案）
-
-依 UIUX 第十一節、SASD 及 acceptance 的 4.1 草案，以 Studio 的站點、累積圖、回放及已知依賴為範圍。保留人工站與多切面，無 SPI 也能完成旅程。完整企業製程推理不在 Studio 施工範圍。
-
-## Phase 4 Wave 2｜看懂實驗差異
-
-依 docs/product 當波規格打通 Step、Final Product 與 Engineering Diff，雙向定位、捲簾、並排、三態疊圖與會議輸出。依 acceptance.md 和 AI 架構第九節驗證偏差、無法對應切面、完整 Flow 候選與人工修正成本。跑 python run.py check，回報可靠範圍與限制。
+依 docs/product 當波規格打通 Step、Final Product 與 Engineering Diff，雙向定位、捲簾、並排、目標與推演雙態疊圖與會議輸出。依 acceptance.md 和 AI 架構第九節驗證偏差、無法對應切面、外部候選與人工修正成本。跑 python run.py check，回報可靠範圍與限制。
 
 ## 後續回饋
 
