@@ -393,6 +393,34 @@ export async function exportPptxBlob(
   return { blob, meta }
 }
 
+export async function exportComparisonPptxBlob(payload: {
+  docName: string
+  pubStyle: string
+  artboardWidth: number
+  artboardHeight: number
+  calibrated: boolean
+  report: import('./comparison/types').ComparisonReport
+}): Promise<{ blob: Blob; meta: { slideCount: number; shapeCount: number; editableDrawingML?: boolean } }> {
+  const scope = requestScope(false)
+  const res = await fetch('/api/profile/export/comparison-pptx', {
+    method: 'POST',
+    headers: { ...scope.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload, (key, value) =>
+      key === 'referenceImage' ? undefined : value),
+    signal: scope.signal,
+  })
+  scope.checkAccess(res)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err?.detail || `比較簡報 PPTX 匯出失敗 (${res.status})`)
+  }
+  const rawMeta = res.headers.get('X-Profile-Export-Meta')
+  const meta = rawMeta ? JSON.parse(rawMeta) : { slideCount: 2, shapeCount: 0, editableDrawingML: true }
+  const blob = await res.blob()
+  scope.signal.throwIfAborted()
+  return { blob, meta }
+}
+
 export interface ParsedFlowTableResponse {
   sheet: string
   availableSheets: string[]

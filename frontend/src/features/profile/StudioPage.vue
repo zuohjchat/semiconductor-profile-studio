@@ -9,6 +9,7 @@ import StudioCanvas from './canvas/StudioCanvas.vue'
 import { downloadTextFile } from './canvas/renderHelpers'
 import AutoDimPanel from './panels/AutoDimPanel.vue'
 import CommandPalette from './panels/CommandPalette.vue'
+import ComparisonWorkspace from './panels/ComparisonWorkspace.vue'
 import ContextMenu from './panels/ContextMenu.vue'
 import GhostCandidateBar from './panels/GhostCandidateBar.vue'
 import InspectorPanel from './panels/InspectorPanel.vue'
@@ -37,6 +38,7 @@ const activeCandidate = ref<apiW2.CandidateDetail | null>(null)
 const showGhostPreview = ref(true)
 const focusedGhostNodeId = ref<string | null>(null)
 const publishOpen = ref(false)
+const comparisonOpen = ref(false)
 
 watch(
   () => cloud.state.drawingId,
@@ -293,6 +295,10 @@ function onGlobalKeyDown(e: KeyboardEvent) {
     return
   }
   if (e.key === 'Escape') {
+    if (comparisonOpen.value) {
+      comparisonOpen.value = false
+      return
+    }
     store.ui.libraryOpen = false
     store.ui.commandPaletteOpen = false
     store.ui.contextMenu.open = false
@@ -335,6 +341,7 @@ onUnmounted(() => {
       @export-pptx="onExportPptx"
       @export-sprofile="onExportSprofile"
       @open-publish="publishOpen = true"
+      @open-compare="comparisonOpen = !comparisonOpen"
       @open-json-candidate="ghostBarRef?.openJsonModal()"
       @import-file="onImportFile"
       @zoom-fit="canvasRef?.zoomFit()"
@@ -375,6 +382,7 @@ onUnmounted(() => {
       />
       <AutoDimPanel :store="store" />
       <InspectorPanel :store="store" :timeline="timeline" />
+      <ComparisonWorkspace :open="comparisonOpen" :store="store" :timeline="timeline" @close="comparisonOpen = false" />
     </div>
 
     <ProcessTimelineDock :store="store" :timeline="timeline" @clear-cloud="cloud.clearBinding()" />

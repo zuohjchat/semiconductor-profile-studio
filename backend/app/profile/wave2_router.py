@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from .. import identity
 from .flow_table_import import parse_flow_table_bytes
 from .knowledge_service import KnowledgeService
+from .pptx_comparison import build_comparison_pptx
 from .semantic_cards import resolve_source, search
 from .rule import ConflictError, CoreExecutionError
 
@@ -74,6 +75,15 @@ class ExportPptxPayload(BaseModel):
     drawingId: str | None = None
     document: dict | None = None
     artboardIds: list[str] | None = None
+
+
+class ExportComparisonPptxPayload(BaseModel):
+    docName: str = Field(default="Profile_Comparison", max_length=160)
+    pubStyle: str = Field(default="corporate", max_length=32)
+    artboardWidth: float = Field(default=840.0, gt=0)
+    artboardHeight: float = Field(default=520.0, gt=0)
+    calibrated: bool = False
+    report: dict
 
 
 class FlowTableParsePayload(BaseModel):
@@ -202,6 +212,19 @@ def build_wave2_router(svc: KnowledgeService) -> APIRouter:
         if isinstance(res, JSONResponse):
             return res
         pptx_bytes, filename, meta = res
+        return Response(
+            content=pptx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
+                "X-Profile-Export-Meta": json.dumps(meta, ensure_ascii=True),
+            },
+        )
+
+    @router.post("/export/comparison-pptx", dependencies=read_g)
+    def export_comparison_pptx(request: Request, body: ExportComparisonPptxPayload):
+        _owner(request)
+        pptx_bytes, filename, meta = build_comparison_pptx(body.model_dump())
         return Response(
             content=pptx_bytes,
             media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",

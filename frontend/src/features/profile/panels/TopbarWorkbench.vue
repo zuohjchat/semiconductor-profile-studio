@@ -15,6 +15,7 @@ const emit = defineEmits<{
   (e: 'export-pptx'): void
   (e: 'export-sprofile'): void
   (e: 'open-publish'): void
+  (e: 'open-compare'): void
   (e: 'open-json-candidate'): void
   (e: 'import-file', file: File): void
   (e: 'zoom-fit'): void
@@ -141,6 +142,12 @@ function onFileChange(e: Event) {
           title="依選取結構或目前畫板自動產生工程規格標線（預覽、去重、一次復原）"
           @click="store.openAutoDimPreview()"
         >📐 自動標線</button>
+        <button
+          type="button"
+          class="tb-mini"
+          title="開啟工程方案比較工作區（Step / Final / Engineering Diff / NG 追溯 / 出版）"
+          @click="emit('open-compare')"
+        >⇄ 比較</button>
         <button
           type="button"
           class="tb-mini"
