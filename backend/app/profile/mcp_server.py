@@ -127,6 +127,16 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "profile_get_flow_context",
+        "description": "Read authorized drawing's processFlow step IDs, stepCodes, cross-section IDs, variants, and workingEtag for safe multi-step candidate submission.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"drawingId": {"type": "string", "description": "Target drawing ID"}},
+            "required": ["drawingId"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "profile_get_candidate_preview",
         "description": "Retrieve diff summary and resulting candidate document for a submitted AI candidate.",
         "inputSchema": {
@@ -244,6 +254,30 @@ class ProfileMcpBridge:
             if args.get("requestId"):
                 payload["requestId"] = args["requestId"]
             return self._req("POST", f"/api/profile/drawings/{quote(args['drawingId'], safe='')}/commands", body=payload)
+        if name == "profile_get_flow_context":
+            res = self._req("GET", f"/api/profile/drawings/{quote(args['drawingId'], safe='')}")
+            if not res["ok"]:
+                return res
+            drw = res["data"]
+            doc = drw.get("document") or {}
+            flow = doc.get("processFlow") or {}
+            return {
+                "ok": True,
+                "data": {
+                    "drawingId": drw.get("id"),
+                    "workingEtag": drw.get("workingEtag"),
+                    "hasFlow": bool(flow),
+                    "flowId": flow.get("id"),
+                    "flowName": flow.get("name"),
+                    "sections": flow.get("sections", []),
+                    "variants": [{"id": v.get("id"), "name": v.get("name")} for v in flow.get("variants", [])],
+                    "stepCount": len(flow.get("steps", [])),
+                    "steps": [
+                        {"id": s.get("id"), "stepCode": s.get("stepCode"), "name": s.get("name"), "order": s.get("order")}
+                        for s in flow.get("steps", [])
+                    ],
+                },
+            }
         if name == "profile_get_candidate_preview":
             return self._req("GET", f"/api/profile/drawings/{quote(args['drawingId'], safe='')}/candidates/{quote(args['candidateId'], safe='')}")
         return {"ok": False, "error": {"detail": f"Unknown tool: {name}"}}

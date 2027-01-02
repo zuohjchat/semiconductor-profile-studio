@@ -5,11 +5,13 @@ import type { ProfileNode } from '../document/types'
 import type { BranchLockMode } from '../geometry/types'
 import { MATERIAL_LIST, SEMICONDUCTOR_SYMBOLS, getMaterialColor } from '../materials/catalog'
 import type { StudioStore } from '../state/studioStore'
+import type { ProcessTimelineState } from '../state/useProcessTimeline'
+import DesignCheckSection from './DesignCheckSection.vue'
 import DimensionInspectorSection from './DimensionInspectorSection.vue'
 import ReferenceInspector from './ReferenceInspector.vue'
 import SpecInspectorSection from './SpecInspectorSection.vue'
 
-const props = defineProps<{ store: StudioStore }>()
+const props = defineProps<{ store: StudioStore; timeline: ProcessTimelineState }>()
 
 const arrayCount = ref(2)
 const arrayPitch = ref(180)
@@ -111,7 +113,10 @@ function onDelete() {
     </div>
 
     <div class="insp-body">
-      <ReferenceInspector v-if="store.ui.selectedIds.length === 0" :store="store" />
+      <template v-if="store.ui.selectedIds.length === 0">
+        <ReferenceInspector :store="store" />
+        <DesignCheckSection :store="store" :timeline="timeline" />
+      </template>
 
       <template v-else-if="store.ui.selectedIds.length > 1">
         <section v-if="canPathfinder" class="sec">
@@ -262,7 +267,8 @@ function onDelete() {
 
         <DimensionInspectorSection v-if="singleNode.type === 'dimension'" :store="store" :node="singleNode" />
 
-        <SpecInspectorSection :store="store" :node="singleNode" />
+        <SpecInspectorSection :store="store" :node="singleNode" :timeline="timeline" />
+        <DesignCheckSection :store="store" :timeline="timeline" />
 
         <section v-if="'mat' in singleNode || 'fillMat' in singleNode" class="sec">
           <div class="sec-title">語意材料</div>

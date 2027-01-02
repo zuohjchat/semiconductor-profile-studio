@@ -5,6 +5,7 @@ import { checkAiCommandGuard } from './provenanceGuard'
 import { aiRestriction, validateAiResult } from './aiSafety'
 import { applyWave2Command } from './wave2Handlers'
 import { applyDimensionCommand, assignUniqueNumbersToClonedDimensions, refreshDimensionNodeLabel } from './dimensionHandlers'
+import { applyFlowCommand } from '../process/flowHandlers'
 import { detachDimensionsForRemovedTargets, detachParametricDimensionsOnConvert, syncDimensionsForNodes } from '../annotations/specDimensions'
 import { applyAlignment, applyAutoTidy, applyBooleanOp, applyZOrder, convertNodeToPath, deepClone, getActiveArtboard, getNodeBounds, isDescendantOf, mirrorNodeX, nextUid, shiftNode, validateNodeGeometry, withReplayIds } from './operations'
 import type { CommandResult, DispatchOptions, SemanticCommand } from './types'
@@ -359,6 +360,8 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   if (wave2Res) return wave2Res
   const dimRes = applyDimensionCommand(doc, cmd, provenance)
   if (dimRes) return dimRes
+  const flowRes = applyFlowCommand(doc, cmd, provenance)
+  if (flowRes) return flowRes
   return { ok: false, code: 'INVALID_COMMAND', reason: '未支援的命令類型' }
 }
 

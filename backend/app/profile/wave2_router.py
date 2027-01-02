@@ -1,6 +1,7 @@
 """FastAPI router for Phase 2 Wave 2: templates, public gallery, modules, knowledge search, and PPTX export."""
 from __future__ import annotations
 
+import base64
 import json
 from urllib.parse import quote
 
@@ -9,6 +10,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import identity
+from .flow_table_import import parse_flow_table_bytes
 from .knowledge_service import KnowledgeService
 from .semantic_cards import resolve_source, search
 from .rule import ConflictError, CoreExecutionError
@@ -72,6 +74,13 @@ class ExportPptxPayload(BaseModel):
     drawingId: str | None = None
     document: dict | None = None
     artboardIds: list[str] | None = None
+
+
+class FlowTableParsePayload(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=200)
+    contentBase64: str = Field(..., min_length=1)
+    sheet: str | None = None
+    columnMap: dict[str, int] | None = None
 
 
 def _owner(request: Request) -> str:
@@ -201,5 +210,13 @@ def build_wave2_router(svc: KnowledgeService) -> APIRouter:
                 "X-Profile-Export-Meta": json.dumps(meta, ensure_ascii=True),
             },
         )
+
+    @router.post("/flow-table/parse", dependencies=read_g)
+    def parse_flow_table(body: FlowTableParsePayload):
+        try:
+            raw = base64.b64decode(body.contentBase64, validate=True)
+            return parse_flow_table_bytes(raw, body.filename, sheet=body.sheet, column_map=body.columnMap)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return router

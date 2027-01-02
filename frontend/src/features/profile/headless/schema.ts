@@ -357,4 +357,54 @@ export const COMMAND_SCHEMAS: CommandSchemaEntry[] = [
       measurementId: { type: 'string', description: '實測紀錄 ID' },
     },
   },
+  {
+    type: 'flow.init',
+    description: '為文件建立製程站序時間軸（可選從目前畫板建立初始基準站）',
+    aiAllowed: false,
+    required: ['name'],
+    properties: {
+      name: { type: 'string', description: '流程名稱' },
+      seedFromCurrentArtboard: { type: 'boolean', description: '是否以目前畫板建立首站檢查點' },
+    },
+  },
+  {
+    type: 'flow.import_steps',
+    description: '匯入有序製程站表（以穩定識別與 sourceKey 配對，保留前導零與重複站名）',
+    aiAllowed: false,
+    required: ['rows'],
+    properties: {
+      rows: { type: 'array', description: '有序站點清單' },
+      defaultMode: { type: 'string', description: '新站預設狀態（預設 pending，不可偽裝完成）' },
+    },
+  },
+  {
+    type: 'flow.step_set_commands',
+    description: '為指定站點與切面設定可重播幾何命令（AI 候選隔離驗證，不覆寫人工站或固定基準）',
+    aiAllowed: true,
+    required: ['stepId', 'commands'],
+    properties: {
+      stepId: { type: 'string', description: '穩定站點識別碼' },
+      sectionId: { type: 'string', description: '切面識別碼（省略為目前切面）' },
+      commands: { type: 'array', description: 'SemanticCommand[]' },
+    },
+  },
+  {
+    type: 'flow.variant_create',
+    description: '從固定基準建立獨立實驗方案（修改實驗不污染原始版本）',
+    aiAllowed: false,
+    required: ['name'],
+    properties: {
+      name: { type: 'string', description: '實驗方案名稱（如 Exp A）' },
+      baseVariantId: { type: 'string', description: '來源基準方案 ID' },
+    },
+  },
+  {
+    type: 'design_check.upsert',
+    description: '建立或更新跨 Layer / 跨站 / Final 設計規格檢查規則（AI 禁止自動修改界限）',
+    aiAllowed: false,
+    required: ['rule'],
+    properties: {
+      rule: { type: 'object', description: 'DesignSpecRule 定義' },
+    },
+  },
 ]

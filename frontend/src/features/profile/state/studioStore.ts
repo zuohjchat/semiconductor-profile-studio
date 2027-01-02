@@ -395,6 +395,17 @@ export function createStudioStore() {
     ui.autoDimSelectedKeys = []
   }
 
+  function syncActiveArtboardView(artboardId: string, nodeIds: string[], nodes: Record<string, ProfileNode>) {
+    const d = bus.getDocument()
+    const ab = d.artboards.find((a) => a.id === artboardId) ?? d.artboards[0]
+    if (!ab) return
+    for (const [nid, n] of Object.entries(nodes)) {
+      d.nodes[nid] = deepClone(n)
+    }
+    ab.nodeIds = [...nodeIds]
+    version.value++
+  }
+
   function switchArtboard(id: string) {
     if (!bus.setActiveArtboard(id)) return
     version.value++
@@ -432,6 +443,7 @@ export function createStudioStore() {
     openAutoDimPreview,
     closeAutoDimPreview,
     switchArtboard,
+    syncActiveArtboardView,
     showToast,
     resetAll,
   }

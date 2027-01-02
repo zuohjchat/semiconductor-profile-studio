@@ -2,11 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import * as apiW2 from '../apiWave2'
 import { formatSpecLabel } from '../commands/wave2Handlers'
-import { specMeasurements } from '../document/sem'
+import { formatPreciseNumber, specMeasurements } from '../document/sem'
 import type { EngineeringSpec, ProfileNode, SpecUnit } from '../document/types'
 import type { StudioStore } from '../state/studioStore'
+import type { ProcessTimelineState } from '../state/useProcessTimeline'
 
-const props = defineProps<{ store: StudioStore; node: ProfileNode }>()
+const props = defineProps<{ store: StudioStore; node: ProfileNode; timeline?: ProcessTimelineState }>()
 
 const PARAM_OPTIONS: Record<string, Array<{ key: string; label: string; defUnit: SpecUnit }>> = {
   trench: [
@@ -69,6 +70,7 @@ const linkedMeasurements = computed(() =>
 )
 
 const nomDraft = ref('')
+const designDraft = ref('')
 const minDraft = ref('')
 const maxDraft = ref('')
 const unitDraft = ref<SpecUnit>('nm')
@@ -81,6 +83,7 @@ watch(
   [() => props.node.id, currentSpec],
   ([, sp]) => {
     nomDraft.value = sp?.nominal !== undefined ? String(sp.nominal) : ''
+    designDraft.value = sp?.designValue !== undefined ? String(sp.designValue) : ''
     minDraft.value = sp?.min !== undefined ? String(sp.min) : ''
     maxDraft.value = sp?.max !== undefined ? String(sp.max) : ''
     unitDraft.value = sp?.unit ?? (props.node.type === 'layer' ? 'um' : 'nm')
@@ -114,6 +117,35 @@ function parseOptNum(raw: string): number | undefined {
   if (!t) return undefined
   const n = Number(t)
   return Number.isFinite(n) ? n : undefined
+}
+
+function applyDesignValueOnly() {
+  if (!primaryParamKey.value) return
+  const val = parseOptNum(designDraft.value)
+  if (val === undefined) {
+    props.store.showToast('請輸入有效的實際設計數值', 'warn')
+    return
+  }
+  const f = props.timeline?.flow.value
+  if (f && f.activeStepId !== 'final' && props.timeline) {
+    const ok = props.timeline.updateStepNodeDesignValue(f.activeStepId, props.node.id, primaryParamKey.value, val)
+    if (ok) props.store.showToast(`已更新實際設計值為 ${val} ${unitDraft.value}（規格上下限與實測未動）`)
+    return
+  }
+  const prev = currentSpec.value
+  const res = props.store.dispatch({
+    type: 'spec.set',
+    nodeId: props.node.id,
+    paramKey: primaryParamKey.value,
+    spec: {
+      nominal: prev?.nominal,
+      min: prev?.min,
+      max: prev?.max,
+      unit: prev?.unit ?? unitDraft.value,
+      designValue: val,
+    },
+  })
+  if (res.ok) props.store.showToast(`已更新實際設計值為 ${val} ${prev?.unit ?? unitDraft.value}（規格界限未變動）`)
 }
 
 function applySpec() {
@@ -301,6 +333,16 @@ function applyUpgrade() {
       </label>
     </div>
 
+    <div class="design-val-row">
+      <label>
+        <span>實際設計值（獨立於規格界限）</span>
+        <div class="dv-in-wrap">
+          <input v-model="designDraft" type="number" step="any" placeholder="如 200 / 170" @keydown.enter="applyDesignValueOnly" />
+          <button type="button" class="s-btn" @click="applyDesignValueOnly">更新設計值</button>
+        </div>
+      </label>
+    </div>
+
     <div class="spec-actions">
       <button type="button" class="s-btn primary" @click="applySpec">
         {{ boundSharedVar ? `同步更新 (${sharedUsageCount} 處)` : '套用工程規格' }}
@@ -331,17 +373,31 @@ function applyUpgrade() {
         <div class="meas-top">
           <span>{{ m.label }} · <strong>{{ m.rawText }}</strong></span>
           <span class="meas-tag" :class="m.status">
-            {{ m.status === 'pass' ? '合格' : m.status === 'above' ? '超上限' : m.status === 'below' ? '低於下限' : '未校正' }}
+            {{
+              m.status === 'pass'
+                ? '合格'
+                : m.status === 'above'
+                  ? '超上限'
+                  : m.status === 'below'
+                    ? '低於下限'
+                    : m.status === 'reference_only'
+                      ? '僅供對照'
+                      : m.status === 'unit_mismatch'
+                        ? '量綱不符'
+                        : '未校正'
+            }}
           </span>
           <button type="button" class="ov-clear" title="移除此筆實測" @click.stop="removeExternalMeasurement(m.id)">✕</button>
         </div>
         <span v-if="m.diff" class="meas-diff">
-          <template v-if="m.diff.delta !== undefined">Δ {{ m.diff.delta > 0 ? '+' : '' }}{{ m.diff.delta.toFixed(2) }} nm</template>
+          <template v-if="m.diff.delta !== undefined">Δ {{ m.diff.delta > 0 ? '+' : '' }}{{ formatPreciseNumber(m.diff.delta) }} nm</template>
           <template v-else>僅上下限區間</template>
-          <template v-if="m.diff.above"> · 超上限 +{{ m.diff.above.toFixed(2) }} nm</template>
-          <template v-if="m.diff.below"> · 低於下限 -{{ m.diff.below.toFixed(2) }} nm</template>
+          <template v-if="m.status === 'reference_only'"> · 無允收界限</template>
+          <template v-if="m.diff.above"> · 超上限 +{{ formatPreciseNumber(m.diff.above) }} nm</template>
+          <template v-if="m.diff.below"> · 低於下限 -{{ formatPreciseNumber(m.diff.below) }} nm</template>
         </span>
-        <span v-else class="meas-warn">僅定性紀錄（未校正或非長度單位）</span>
+        <span v-else-if="m.status === 'unit_mismatch'" class="meas-warn">單位量綱與設計規格不相容，無法判定</span>
+        <span v-else class="meas-warn">僅定性紀錄（未校正或非可比較數值）</span>
       </div>
       <div class="meas-add">
         <div class="meas-add-row">
@@ -401,6 +457,11 @@ function applyUpgrade() {
   background: var(--bg); color: var(--fg); font-size: 11.5px;
 }
 .spec-actions { display: flex; gap: 6px; }
+.design-val-row { padding: 5px 6px; border: 1px dashed var(--border); border-radius: 5px; background: var(--bg); }
+.design-val-row label { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: var(--muted); }
+.dv-in-wrap { display: flex; gap: 4px; }
+.dv-in-wrap input { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--fg); font-size: 11px; }
+.dv-in-wrap .s-btn { flex: 0 0 auto; height: 24px; padding: 0 8px; }
 .s-btn {
   flex: 1; height: 26px; border: 1px solid var(--border); border-radius: 5px;
   background: var(--bg); color: var(--fg); font-size: 11px; cursor: pointer;
@@ -423,7 +484,9 @@ function applyUpgrade() {
 .meas-tag { font-size: 9.5px; padding: 1px 5px; border-radius: 3px; font-weight: 700; }
 .meas-tag.pass { background: rgba(16, 185, 129, 0.14); color: #059669; }
 .meas-tag.above, .meas-tag.below { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
-.meas-tag.uncalibrated { background: rgba(100, 116, 139, 0.16); color: var(--muted); }
+.meas-tag.uncalibrated, .meas-tag.reference_only, .meas-tag.unit_mismatch { background: rgba(100, 116, 139, 0.16); color: var(--muted); }
+.meas-tag.reference_only { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+.meas-tag.unit_mismatch { background: rgba(217, 119, 6, 0.16); color: #b45309; }
 .meas-diff { font-family: var(--font-mono); color: var(--accent); font-size: 10px; }
 .meas-warn { color: var(--muted); font-size: 10px; }
 .meas-add { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); }

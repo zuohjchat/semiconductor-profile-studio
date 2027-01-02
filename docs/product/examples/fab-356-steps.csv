@@ -1,0 +1,357 @@
+StepCode,StepName,Category,Value,Unit,KeyStep,Note
+0010,Substrate & Initial Dielectric Dep,Dep,200,nm,Y,S010 Spec 160-220 nm
+0020,N- Drift EPI Growth,EPI,10,um,Y,10 um N- drift
+0030,Dielectric Etch Back (-120 nm),Etch,120,nm,Y,Remaining >= 60 nm
+0040,Gate Trench Photo & RIE Etch,Etch,1.5,um,Y,Gate trench
+0050,Gate Oxide Thermal Oxidation,Oxide,50,nm,Y,50 +/- 5 nm
+0060,Poly-Si Trench Fill,Dep,0.8,um,Y,Poly fill
+0070,Manual CMP Profile Adjustment,CMP,,,Y,Protected manual step
+0080,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0090,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0100,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0110,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0120,Ash & Wet Strip,Clean,,,N,Resist strip
+0130,ILD Cap Oxide Dep (+100 nm),Dep,100,nm,Y,Final total >= 160 nm
+0140,Thermal Anneal,Thermal,,,N,Anneal step
+0150,Defect Inspection,Metrology,,,N,Optical check
+0160,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0170,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0180,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0190,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0200,Ash & Wet Strip,Clean,,,N,Resist strip
+0210,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0220,Thermal Anneal,Thermal,,,N,Anneal step
+0230,Defect Inspection,Metrology,,,N,Optical check
+0240,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0250,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0260,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0270,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0280,Ash & Wet Strip,Clean,,,N,Resist strip
+0290,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0300,Thermal Anneal,Thermal,,,N,Anneal step
+0310,Defect Inspection,Metrology,,,N,Optical check
+0320,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0330,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0340,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0350,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0360,Ash & Wet Strip,Clean,,,N,Resist strip
+0370,Oxide Liner Dep,Oxide,,,N,Missing param - pending confirmation
+0380,Thermal Anneal,Thermal,,,N,Anneal step
+0390,Defect Inspection,Metrology,,,N,Optical check
+0400,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+0410,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0420,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0430,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0440,Ash & Wet Strip,Clean,,,N,Resist strip
+0450,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0460,Thermal Anneal,Thermal,,,N,Anneal step
+0470,Defect Inspection,Metrology,,,N,Optical check
+0480,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0490,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0500,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0510,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0520,Ash & Wet Strip,Clean,,,N,Resist strip
+0530,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0540,Thermal Anneal,Thermal,,,N,Anneal step
+0550,Defect Inspection,Metrology,,,N,Optical check
+0560,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0570,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0580,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0590,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0600,Ash & Wet Strip,Clean,,,N,Resist strip
+0610,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0620,Thermal Anneal,Thermal,,,N,Anneal step
+0630,Defect Inspection,Metrology,,,N,Optical check
+0640,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0650,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0660,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0670,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0680,Ash & Wet Strip,Clean,,,N,Resist strip
+0690,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0700,Thermal Anneal,Thermal,,,N,Anneal step
+0710,Defect Inspection,Metrology,,,N,Optical check
+0720,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0730,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0740,Photo Resist Coat & Bake,Photo,,,N,Missing param - pending confirmation
+0750,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0760,Ash & Wet Strip,Clean,,,N,Resist strip
+0770,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0780,Thermal Anneal,Thermal,,,N,Anneal step
+0790,Defect Inspection,Metrology,,,N,Optical check
+0800,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+0810,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0820,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0830,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0840,Ash & Wet Strip,Clean,,,N,Resist strip
+0850,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0860,Thermal Anneal,Thermal,,,N,Anneal step
+0870,Defect Inspection,Metrology,,,N,Optical check
+0880,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0890,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0900,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0910,Dry Etch Trim,Etch,25,nm,N,Trim etch
+0920,Ash & Wet Strip,Clean,,,N,Resist strip
+0930,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+0940,Thermal Anneal,Thermal,,,N,Anneal step
+0950,Defect Inspection,Metrology,,,N,Optical check
+0960,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+0970,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+0980,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+0990,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1000,Ash & Wet Strip,Clean,,,N,Resist strip
+1010,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1020,Thermal Anneal,Thermal,,,N,Anneal step
+1030,Defect Inspection,Metrology,,,N,Optical check
+1040,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1050,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1060,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1070,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1080,Ash & Wet Strip,Clean,,,N,Resist strip
+1090,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1100,Thermal Anneal,Thermal,,,N,Anneal step
+1110,Defect Inspection,Metrology,,,N,Missing param - pending confirmation
+1120,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1130,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1140,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1150,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1160,Ash & Wet Strip,Clean,,,N,Resist strip
+1170,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1180,Thermal Anneal,Thermal,,,N,Anneal step
+1190,Defect Inspection,Metrology,,,N,Optical check
+1200,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+1210,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1220,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1230,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1240,Ash & Wet Strip,Clean,,,N,Resist strip
+1250,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1260,Thermal Anneal,Thermal,,,N,Anneal step
+1270,Defect Inspection,Metrology,,,N,Optical check
+1280,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1290,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1300,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1310,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1320,Ash & Wet Strip,Clean,,,N,Resist strip
+1330,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1340,Thermal Anneal,Thermal,,,N,Anneal step
+1350,Defect Inspection,Metrology,,,N,Optical check
+1360,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1370,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1380,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1390,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1400,Ash & Wet Strip,Clean,,,N,Resist strip
+1410,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1420,Thermal Anneal,Thermal,,,N,Anneal step
+1430,Defect Inspection,Metrology,,,N,Optical check
+1440,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1450,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1460,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1470,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1480,Ash & Wet Strip,Clean,,,N,Missing param - pending confirmation
+1490,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1500,Thermal Anneal,Thermal,,,N,Anneal step
+1510,Defect Inspection,Metrology,,,N,Optical check
+1520,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1530,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1540,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1550,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1560,Ash & Wet Strip,Clean,,,N,Resist strip
+1570,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1580,Thermal Anneal,Thermal,,,N,Anneal step
+1590,Defect Inspection,Metrology,,,N,Optical check
+1600,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+1610,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1620,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1630,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1640,Ash & Wet Strip,Clean,,,N,Resist strip
+1650,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1660,Thermal Anneal,Thermal,,,N,Anneal step
+1670,Defect Inspection,Metrology,,,N,Optical check
+1680,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1690,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1700,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1710,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1720,Ash & Wet Strip,Clean,,,N,Resist strip
+1730,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1740,Thermal Anneal,Thermal,,,N,Anneal step
+1750,Defect Inspection,Metrology,,,N,Optical check
+1760,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1770,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1780,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1790,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1800,Ash & Wet Strip,Clean,,,N,Resist strip
+1810,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1820,Thermal Anneal,Thermal,,,N,Anneal step
+1830,Defect Inspection,Metrology,,,N,Optical check
+1840,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1850,Inline CD-SEM Metrology,Metrology,,,N,Missing param - pending confirmation
+1860,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1870,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1880,Ash & Wet Strip,Clean,,,N,Resist strip
+1890,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1900,Thermal Anneal,Thermal,,,N,Anneal step
+1910,Defect Inspection,Metrology,,,N,Optical check
+1920,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+1930,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+1940,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+1950,Dry Etch Trim,Etch,25,nm,N,Trim etch
+1960,Ash & Wet Strip,Clean,,,N,Resist strip
+1970,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+1980,Thermal Anneal,Thermal,,,N,Anneal step
+1990,Defect Inspection,Metrology,,,N,Optical check
+2000,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+2010,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2020,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2030,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2040,Ash & Wet Strip,Clean,,,N,Resist strip
+2050,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2060,Thermal Anneal,Thermal,,,N,Anneal step
+2070,Defect Inspection,Metrology,,,N,Optical check
+2080,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2090,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2100,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2110,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2120,Ash & Wet Strip,Clean,,,N,Resist strip
+2130,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2140,Thermal Anneal,Thermal,,,N,Anneal step
+2150,Defect Inspection,Metrology,,,N,Optical check
+2160,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2170,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2180,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2190,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2200,Ash & Wet Strip,Clean,,,N,Resist strip
+2210,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2220,Thermal Anneal,Thermal,,,N,Missing param - pending confirmation
+2230,Defect Inspection,Metrology,,,N,Optical check
+2240,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2250,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2260,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2270,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2280,Ash & Wet Strip,Clean,,,N,Resist strip
+2290,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2300,Thermal Anneal,Thermal,,,N,Anneal step
+2310,Defect Inspection,Metrology,,,N,Optical check
+2320,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2330,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2340,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2350,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2360,Ash & Wet Strip,Clean,,,N,Resist strip
+2370,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2380,Thermal Anneal,Thermal,,,N,Anneal step
+2390,Defect Inspection,Metrology,,,N,Optical check
+2400,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+2410,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2420,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2430,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2440,Ash & Wet Strip,Clean,,,N,Resist strip
+2450,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2460,Thermal Anneal,Thermal,,,N,Anneal step
+2470,Defect Inspection,Metrology,,,N,Optical check
+2480,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2490,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2500,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2510,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2520,Ash & Wet Strip,Clean,,,N,Resist strip
+2530,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2540,Thermal Anneal,Thermal,,,N,Anneal step
+2550,Defect Inspection,Metrology,,,N,Optical check
+2560,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2570,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2580,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2590,Dry Etch Trim,Etch,,,N,Missing param - pending confirmation
+2600,Ash & Wet Strip,Clean,,,N,Resist strip
+2610,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2620,Thermal Anneal,Thermal,,,N,Anneal step
+2630,Defect Inspection,Metrology,,,N,Optical check
+2640,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2650,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2660,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2670,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2680,Ash & Wet Strip,Clean,,,N,Resist strip
+2690,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2700,Thermal Anneal,Thermal,,,N,Anneal step
+2710,Defect Inspection,Metrology,,,N,Optical check
+2720,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2730,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2740,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2750,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2760,Ash & Wet Strip,Clean,,,N,Resist strip
+2770,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2780,Thermal Anneal,Thermal,,,N,Anneal step
+2790,Defect Inspection,Metrology,,,N,Optical check
+2800,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+2810,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2820,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2830,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2840,Ash & Wet Strip,Clean,,,N,Resist strip
+2850,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2860,Thermal Anneal,Thermal,,,N,Anneal step
+2870,Defect Inspection,Metrology,,,N,Optical check
+2880,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+2890,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2900,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2910,Dry Etch Trim,Etch,25,nm,N,Trim etch
+2920,Ash & Wet Strip,Clean,,,N,Resist strip
+2930,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+2940,Thermal Anneal,Thermal,,,N,Anneal step
+2950,Defect Inspection,Metrology,,,N,Optical check
+2960,RCA Pre-Clean,Clean,,,N,Missing param - pending confirmation
+2970,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+2980,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+2990,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3000,Ash & Wet Strip,Clean,,,N,Resist strip
+3010,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+3020,Thermal Anneal,Thermal,,,N,Anneal step
+3030,Defect Inspection,Metrology,,,N,Optical check
+3040,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+3050,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+3060,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+3070,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3080,Ash & Wet Strip,Clean,,,N,Resist strip
+3090,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+3100,Thermal Anneal,Thermal,,,N,Anneal step
+3110,Defect Inspection,Metrology,,,N,Optical check
+3120,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+3130,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+3140,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+3150,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3160,Ash & Wet Strip,Clean,,,N,Resist strip
+3170,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+3180,Thermal Anneal,Thermal,,,N,Anneal step
+3190,Defect Inspection,Metrology,,,N,Optical check
+3200,RCA Pre-Clean,Clean,,,Y,Non-geometric wet clean
+3210,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+3220,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+3230,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3240,Ash & Wet Strip,Clean,,,N,Resist strip
+3250,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+3260,Thermal Anneal,Thermal,,,N,Anneal step
+3270,Defect Inspection,Metrology,,,N,Optical check
+3280,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+3290,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+3300,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+3310,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3320,Ash & Wet Strip,Clean,,,N,Resist strip
+3330,Oxide Liner Dep,Oxide,,,N,Missing param - pending confirmation
+3340,Thermal Anneal,Thermal,,,N,Anneal step
+3350,Defect Inspection,Metrology,,,N,Optical check
+3360,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+3370,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+3380,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+3390,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3400,Ash & Wet Strip,Clean,,,N,Resist strip
+3410,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+3420,Thermal Anneal,Thermal,,,N,Anneal step
+3430,Defect Inspection,Metrology,,,N,Optical check
+3440,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+3450,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+3460,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+3470,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3480,Ash & Wet Strip,Clean,,,N,Resist strip
+3490,Oxide Liner Dep,Oxide,150,A,N,150 Angstrom liner
+3500,Thermal Anneal,Thermal,,,N,Anneal step
+3510,Defect Inspection,Metrology,,,N,Optical check
+3520,RCA Pre-Clean,Clean,,,N,Non-geometric wet clean
+3530,Inline CD-SEM Metrology,Metrology,48.5,nm,N,Inline monitoring
+3540,Photo Resist Coat & Bake,Photo,1.2,um,N,Mask alignment
+3550,Dry Etch Trim,Etch,25,nm,N,Trim etch
+3560,Ash & Wet Strip,Clean,,,Y,Resist strip

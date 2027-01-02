@@ -22,6 +22,7 @@ import {
   resolveInitialLabelCollisions,
   resolveSpecForNodeParam,
 } from './specDimensions'
+import { transform as refTransform } from '../document/sem'
 
 export interface AutoDimensionCandidate {
   autoKey: string
@@ -68,17 +69,80 @@ export interface AutoDimensionOptions {
 }
 
 const STRUCTURAL_TYPES = new Set(['layer', 'trench', 'branch', 'implant', 'path'])
+const ANGLE_FEATURES = new Set<DimensionFeatureKind>(['trench_taper_angle', 'branch_angle'])
 
-function getCalibratedDistance(ab: Artboard, x1: number, y1: number, x2: number, y2: number): { value: number; unit: SpecUnit } | undefined {
-  if (ab.scaleMode !== 'calibrated' || !ab.calibration || !(ab.calibration.pxPerUm > 0)) return undefined
-  if (ab.referenceImage?.distorted) return undefined
-  const px = Math.hypot(x2 - x1, y2 - y1)
-  if (!(px > 0)) return undefined
+function isCalibrationReliable(ab: Artboard): boolean {
+  if (ab.scaleMode !== 'calibrated' || !ab.calibration || !(ab.calibration.pxPerUm > 0)) return false
+  if (ab.styleOverrides?.nonUniformHint) return false
+  if (ab.referenceImage) {
+    if (ab.referenceImage.distorted) return false
+    if (ab.referenceImage.pixelWidth && ab.referenceImage.pixelHeight && !refTransform(ab.referenceImage).reliable) {
+      return false
+    }
+  }
+  return true
+}
+
+function pxToCalibratedLength(ab: Artboard, px: number): { value: number; unit: SpecUnit } | undefined {
+  if (!isCalibrationReliable(ab) || !ab.calibration || !(px > 0) || !Number.isFinite(px)) return undefined
   const um = px / ab.calibration.pxPerUm
   if (ab.calibration.unit === 'nm' || um < 0.2) {
     return { value: Number((um * 1000).toFixed(1)), unit: 'nm' }
   }
   return { value: Number(um.toFixed(3)), unit: 'um' }
+}
+
+function getCalibratedFeatureValue(
+  ab: Artboard,
+  node: ProfileNode,
+  featureKind: DimensionFeatureKind,
+  secondary?: ProfileNode,
+): { value: number; unit: SpecUnit } | undefined {
+  if (featureKind === 'manual') return undefined
+  if (!isCalibrationReliable(ab)) return undefined
+
+  // Angle features: NEVER convert visual line pixel lengths into length units!
+  if (ANGLE_FEATURES.has(featureKind)) {
+    if (featureKind === 'trench_taper_angle' && node.type === 'trench') {
+      if (!(node.h > 0) || !(node.taper >= 0) || !Number.isFinite(node.h) || !Number.isFinite(node.taper)) return undefined
+      const deg = Math.atan2(node.h, node.taper) * (180 / Math.PI)
+      return Number.isFinite(deg) ? { value: Number(deg.toFixed(2)), unit: 'deg' } : undefined
+    }
+    if (featureKind === 'branch_angle' && node.type === 'branch') {
+      return Number.isFinite(node.angleDeg) ? { value: Number(node.angleDeg.toFixed(2)), unit: 'deg' } : undefined
+    }
+    return undefined
+  }
+
+  // Length features: derive ONLY from true underlying node geometry, never clamped visual leader handles.
+  let rawPx: number | undefined
+  if (featureKind === 'layer_thickness' && node.type === 'layer') {
+    if (node.thin) return undefined // Thin layers may use visual exaggeration
+    rawPx = node.h
+  } else if (node.type === 'trench') {
+    if (featureKind === 'trench_depth') rawPx = node.h
+    else if (featureKind === 'trench_top_width') rawPx = node.w
+    else if (featureKind === 'trench_bottom_width') rawPx = node.w - 2 * node.taper
+    else if (featureKind === 'trench_radius') rawPx = node.radius
+    else if (featureKind === 'trench_sidewall_oxide' || featureKind === 'trench_bottom_oxide') rawPx = node.oxideThick
+  } else if (node.type === 'implant') {
+    if (featureKind === 'implant_depth') rawPx = node.h
+    else if (featureKind === 'implant_width') rawPx = node.w
+  } else if (node.type === 'branch' && featureKind === 'branch_length') {
+    rawPx = node.length
+  }
+
+  if ((featureKind === 'pitch' || featureKind === 'spacing') && secondary) {
+    const ba = getNodeBounds(node)
+    const bb = getNodeBounds(secondary)
+    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba]
+    rawPx = featureKind === 'pitch'
+      ? Math.abs((right.x + right.w / 2) - (left.x + left.w / 2))
+      : right.x - (left.x + left.w)
+  }
+
+  if (rawPx === undefined || !(rawPx > 0)) return undefined
+  return pxToCalibratedLength(ab, rawPx)
 }
 
 function findExistingDimension(
@@ -136,7 +200,7 @@ function pushCandidate(
   const autoKey = buildAutoDimKey(node.id, featureKind, location, secondary?.id)
   const existing = findExistingDimension(doc, ab, autoKey, node.id, featureKind, location, targetParam, secondary?.id)
   const resolved = resolveSpecForNodeParam(node, targetParam, featureKind)
-  const calVal = !resolved.spec && !resolved.fallbackText ? getCalibratedDistance(ab, ep.x1, ep.y1, ep.x2, ep.y2) : undefined
+  const calVal = !resolved.spec && !resolved.fallbackText ? getCalibratedFeatureValue(ab, node, featureKind, secondary) : undefined
   const effectiveSpec: EngineeringSpec | null =
     resolved.spec ?? (calVal ? { nominal: calVal.value, unit: calVal.unit } : null)
   const hasValue = Boolean(effectiveSpec || resolved.fallbackText)
@@ -186,7 +250,7 @@ function pushCandidate(
     reason: existing
       ? `已有標線 ${existing.dimNumber ? `[${existing.dimNumber}] ` : ''}${existing.name}（不會重複建立）`
       : hasValue
-        ? (calVal ? '來自已校正等比例畫板量測' : '來自節點工程規格')
+        ? (calVal ? '來自已校正等比例幾何推算（非設計標稱，不寫入規格）' : '來自節點工程規格')
         : '尚無工程規格值（可僅顯示名稱或於此補值，不以示意像素充數）',
     previewLabel,
   })

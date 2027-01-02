@@ -83,12 +83,27 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 - 後端 Headless CLI 一致性、PPTX 隱藏標線群組排除與公版淨化測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_spec_dimensions.py`。
 - 完整檢查（含 Headless Bundle 同步驗證、TypeScript、Vite、治理與全套 pytest）：`python run.py check`。
 
-### 3.2b 既有程式入口（本次由 Antigravity 同輪整合）
+### 3.2b 既有程式入口（已收斂修正）
 
-- 自動標線核心與預覽：`frontend/src/features/profile/annotations/dimensionGeometry.ts`、`specDimensions.ts`、`autoDimension.ts`、`panels/AutoDimPanel.vue`、`canvas/AutoDimPreviewOverlay.vue`（由 `store.openAutoDimPreview()` 觸發）。
-- 標線分層與獨顯切換：`frontend/src/features/profile/panels/DimensionLayerPanel.vue`（掛載於 `StructureTree.vue` 的「標線分層」頁籤）與 `panels/DimensionInspectorSection.vue`（單選標線時於右側 Inspector 顯示）。
-- 畫布渲染與獨立文字／端點拖曳：`frontend/src/features/profile/canvas/CanvasNodes.vue`（`data-handle="dimLabel"`）、`CanvasOverlay.vue`（`dimP1`/`dimP2`）與 `StudioCanvas.vue`（`drag.kind === 'dimHandle'`）。
-- 規格多筆外部實測對照：`frontend/src/features/profile/panels/SpecInspectorSection.vue` 與 `document/sem.ts`。
+- 自動標線核心與預覽：`frontend/src/features/profile/annotations/dimensionGeometry.ts`、`specDimensions.ts`、`autoDimension.ts`（已修正特徵量綱分離：角度特徵不再以視覺端點長度換算為 `μm`，非等比例與薄層不推算虛假物理尺寸）、`panels/AutoDimPanel.vue`、`canvas/AutoDimPreviewOverlay.vue`。
+- 標線分層與獨顯切換：`frontend/src/features/profile/panels/DimensionLayerPanel.vue` 與 `panels/DimensionInspectorSection.vue`。
+- 規格與多筆實測正確性：`frontend/src/features/profile/document/sem.ts`（原精度判定 `55.00004 nm` 不先四捨五入、無界限回傳 `reference_only`、量綱不符回傳 `unit_mismatch`）、`commands/wave2Handlers.ts`（`spec.set`／共用變數綁定保留既有 `measurement`/`measurements`/`designValue`）與 `panels/SpecInspectorSection.vue`。
+
+## Phase 4 Wave 1：製程時間軸、356 站合成站表與跨 Layer 工程規格檢查（HD-24）
+
+### 本機測試、範例與驗證指令
+
+- 重新產生 356 站合成 CSV 與多工作表 XLSX：`uv run --directory backend python ../docs/product/examples/generate_356_flow.py`（輸出 `docs/product/examples/fab-356-steps.csv` 與 `fab-356-steps.xlsx`）。
+- 前端 3.2b 回歸與 4.1 製程時間軸／跨 Layer 規格檢查測試：`Set-Location frontend; npm.cmd test -- --run`（涵蓋 `wave2bRegressions.test.ts`、`processTimeline.test.ts`，共 13 檔 71 項測試）。
+- 後端 356 站解析、公式拒絕、公版剝離與 Headless CLI 跨層檢查測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_process_timeline.py`。
+- 完整健康檢查（治理、Headless Bundle 同步、TypeScript、Vite、全套 53 項 pytest）：`python run.py check`。
+
+### 4.1 核心程式入口
+
+- 製程模型與選擇性連動：`frontend/src/features/profile/process/types.ts`、`engine.ts`、`impact.ts`、`flowHandlers.ts`、`replayAdapter.ts`、`syntheticFlows.ts`。
+- 跨 Layer 工程規格檢查：`frontend/src/features/profile/process/specChecker.ts`、`panels/DesignCheckSection.vue`。
+- 底部可收合製程時間軸：`frontend/src/features/profile/state/useProcessTimeline.ts`、`panels/ProcessTimelineDock.vue`（整合於 `StudioPage.vue`、`StatusBar.vue` 與 `InspectorPanel.vue`）。
+- 後端站表匯入、淨化與 MCP：`backend/app/profile/flow_table_import.py`、`wave2_router.py`（`POST /api/profile/flow-table/parse`）、`sanitizer.py`（公版強制剝離 `processFlow` 與 `designChecks`）、`mcp_server.py`（`profile_get_flow_context`）。
 
 ## 框架來源基準
 - **框架來源**：`zuohjchat/app-starter@db3ee89546ab5ea666efef5e7a03894418978742`

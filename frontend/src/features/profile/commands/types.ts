@@ -122,6 +122,84 @@ export type SemanticCommand =
       paramKey: string
       measurementId: string
     }
+  | {
+      type: 'flow.init'
+      name: string
+      product?: import('../process/types').ProductRef
+      sectionId?: string
+      sectionName?: string
+      baseArtboardId?: string
+      seedFromCurrentArtboard?: boolean
+      initialStepCode?: string
+      initialStepName?: string
+    }
+  | {
+      type: 'flow.import_steps'
+      flowName?: string
+      product?: import('../process/types').ProductRef
+      rows: import('../process/engine').ReimportStepInput[]
+      defaultMode?: import('../process/types').ProcessStepMode
+      keepUnmatched?: boolean
+      sourceFile?: { name: string; sheet?: string }
+    }
+  | {
+      type: 'flow.step_add'
+      id?: string
+      sourceKey?: string
+      stepCode: string
+      name: string
+      category?: string
+      keyStep?: boolean
+      insertAfterStepId?: string
+      insertAtIndex?: number
+      sectionId?: string
+      mode?: import('../process/types').ProcessStepMode
+      commands?: SemanticCommand[]
+      checkpoint?: import('../process/types').StepCheckpointSnapshot
+      upstreamStepIds?: string[]
+      independentBranch?: boolean
+      rawParams?: Record<string, string | number>
+      rawUnit?: string
+    }
+  | { type: 'flow.step_delete'; stepId: string }
+  | { type: 'flow.step_reorder'; stepId: string; targetIndex: number }
+  | {
+      type: 'flow.step_set_mode'
+      stepIds: string[]
+      mode: import('../process/types').ProcessStepMode
+      sectionId?: string
+      variantId?: string
+      checkpoint?: import('../process/types').StepCheckpointSnapshot
+      commands?: SemanticCommand[]
+      upstreamStepIds?: string[]
+      independentBranch?: boolean
+      reason?: string
+    }
+  | {
+      type: 'flow.step_set_commands'
+      stepId: string
+      commands: SemanticCommand[]
+      sectionId?: string
+      variantId?: string
+    }
+  | { type: 'flow.section_add'; id?: string; name: string; label?: string; baseArtboardId?: string }
+  | {
+      type: 'flow.variant_create'
+      id?: string
+      name: string
+      baseVariantId?: string
+      baseRevisionNote?: string
+      activate?: boolean
+    }
+  | {
+      type: 'flow.set_active'
+      sectionId?: string
+      variantId?: string
+      stepId?: string
+      viewPhase?: 'after' | 'before' | 'delta'
+    }
+  | { type: 'design_check.upsert'; rule: import('../process/types').DesignSpecRule }
+  | { type: 'design_check.delete'; ruleId: string }
 
 export interface DispatchOptions {
   seed?: string

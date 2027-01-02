@@ -131,8 +131,16 @@ export function applyWave2Command(
     }
     const err = validateSpecRange(cmd.spec)
     if (err) return { ok: false, code: 'SPEC_RANGE_INVALID', reason: err, targetId: node.id }
+    const prev = node.specs?.[cmd.paramKey]
     const nextSpec: EngineeringSpec = {
       ...deepClone(cmd.spec),
+      designValue: cmd.spec.designValue !== undefined ? cmd.spec.designValue : prev?.designValue,
+      location: cmd.spec.location !== undefined ? cmd.spec.location : prev?.location,
+      sourceRef: cmd.spec.sourceRef !== undefined ? cmd.spec.sourceRef : prev?.sourceRef,
+      version: cmd.spec.version !== undefined ? cmd.spec.version : prev?.version,
+      sharedVarId: cmd.spec.sharedVarId !== undefined ? cmd.spec.sharedVarId : prev?.sharedVarId,
+      measurement: cmd.spec.measurement !== undefined ? deepClone(cmd.spec.measurement) : (prev?.measurement ? deepClone(prev.measurement) : undefined),
+      measurements: cmd.spec.measurements !== undefined ? deepClone(cmd.spec.measurements) : (prev?.measurements ? deepClone(prev.measurements) : undefined),
       provenance: cmd.spec.provenance ?? { source: provenance, updatedAt: new Date().toISOString() },
     }
     node.specs = { ...(node.specs ?? {}), [cmd.paramKey]: nextSpec }
@@ -172,7 +180,8 @@ export function applyWave2Command(
         max: cmd.max,
         unit: cmd.unit,
         sharedVarId: id,
-        measurement: existing?.measurement,
+        measurement: existing?.measurement ? deepClone(existing.measurement) : undefined,
+        measurements: existing?.measurements ? deepClone(existing.measurements) : undefined,
         provenance: { source: provenance, updatedAt: new Date().toISOString() },
       }
       node.specs = { ...(node.specs ?? {}), [t.paramKey]: nextSpec }
@@ -251,7 +260,8 @@ export function applyWave2Command(
       max: shared.max,
       unit: shared.unit,
       sharedVarId: shared.id,
-      measurement: existing?.measurement,
+      measurement: existing?.measurement ? deepClone(existing.measurement) : undefined,
+      measurements: existing?.measurements ? deepClone(existing.measurements) : undefined,
       provenance: { source: provenance, updatedAt: new Date().toISOString() },
     }
     node.specs = { ...(node.specs ?? {}), [cmd.paramKey]: nextSpec }

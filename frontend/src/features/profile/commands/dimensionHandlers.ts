@@ -199,9 +199,15 @@ export function applyDimensionCommand(
         if (!target || target.locked) continue
         const err = validateSpecRange(sub.spec)
         if (err) return { ok: false, code: 'SPEC_RANGE_INVALID', reason: err, targetId: sub.nodeId }
+        const prevSpec = target.specs?.[sub.paramKey]
         target.specs = {
           ...(target.specs ?? {}),
-          [sub.paramKey]: { ...deepClone(sub.spec), provenance: { source: provenance, updatedAt: new Date().toISOString() } },
+          [sub.paramKey]: {
+            ...deepClone(sub.spec),
+            measurement: prevSpec?.measurement ? deepClone(prevSpec.measurement) : undefined,
+            measurements: prevSpec?.measurements ? deepClone(prevSpec.measurements) : undefined,
+            provenance: { source: provenance, updatedAt: new Date().toISOString() },
+          },
         }
         affectedIds.push(target.id)
       } else if (sub.type === 'node.add') {

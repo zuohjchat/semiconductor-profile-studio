@@ -3,6 +3,8 @@ import { compileAi } from '../commands/ai'
 import type { SemanticCommand } from '../commands/types'
 import { SPROFILE_SCHEMA_VERSION, type ProvenanceSource } from '../document/types'
 import { validateDocument } from '../document/validator'
+import { resolveFlowWithBus } from '../process/replayAdapter'
+import { diffDesignChecks, evaluateAllDesignChecks } from '../process/specChecker'
 import { COMMAND_SCHEMAS } from './schema'
 
 declare const process: {
@@ -17,7 +19,7 @@ declare const process: {
 }
 
 interface CliRequest {
-  action: 'schema' | 'validate' | 'dispatch' | 'compile'
+  action: 'schema' | 'validate' | 'dispatch' | 'compile' | 'evaluate_checks'
   seed?: string
   artboardId?: string
   selection?: string[]
@@ -59,6 +61,19 @@ function handleRequest(req: CliRequest): unknown {
       document: res.document ?? null,
     }
   }
+  if (req.action === 'evaluate_checks') {
+    const valid = validateDocument(req.document)
+    if (!valid.ok || !valid.document) {
+      return { ok: false, error: { ok: false, code: 'INVALID_COMMAND', reason: valid.errors.join('；') || '無效的文件' } }
+    }
+    const timeline = resolveFlowWithBus(valid.document)
+    const designChecks = evaluateAllDesignChecks(valid.document, timeline)
+    return {
+      ok: true,
+      designChecks,
+      finalView: timeline?.finalView ?? null,
+    }
+  }
   if (req.action === 'dispatch' || req.action === 'compile') {
     const valid = validateDocument(req.document)
     if (!valid.ok || !valid.document) {
@@ -81,16 +96,27 @@ function handleRequest(req: CliRequest): unknown {
       }
     }
     const provenance: ProvenanceSource = req.provenance ?? 'ai_candidate'
+    const hasChecks = Boolean((valid.document.designChecks?.length ?? 0) > 0 || valid.document.processFlow)
+    const checksBefore = hasChecks
+      ? evaluateAllDesignChecks(valid.document, resolveFlowWithBus(valid.document))
+      : null
     const bus = new ProfileCommandBus(valid.document)
     const res = bus.dispatchBatch(req.commands, { provenance, seed: req.seed })
     if (!res.ok) {
       return { ok: false, error: res }
     }
     const nextDoc = bus.getDocument()
+    const hasChecksAfter = Boolean((nextDoc.designChecks?.length ?? 0) > 0 || nextDoc.processFlow)
+    const checksAfter = hasChecksAfter
+      ? evaluateAllDesignChecks(nextDoc, resolveFlowWithBus(nextDoc))
+      : null
+    const checkDelta = checksBefore && checksAfter ? diffDesignChecks(checksBefore, checksAfter) : null
     return {
       ok: true,
       result: res,
       document: nextDoc,
+      designChecks: checksAfter,
+      designCheckDelta: checkDelta,
       summary: {
         commandCount: req.commands.length,
         createdCount: res.createdIds?.length ?? 0,
@@ -99,6 +125,7 @@ function handleRequest(req: CliRequest): unknown {
         affectedIds: res.affectedIds ?? [],
         nodeCount: Object.keys(nextDoc.nodes).length,
         artboardCount: nextDoc.artboards.length,
+        ngCount: checksAfter?.ngCount ?? 0,
       },
     }
   }

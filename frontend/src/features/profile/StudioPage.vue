@@ -12,6 +12,7 @@ import ContextMenu from './panels/ContextMenu.vue'
 import GhostCandidateBar from './panels/GhostCandidateBar.vue'
 import InspectorPanel from './panels/InspectorPanel.vue'
 import LibraryDrawer from './panels/LibraryDrawer.vue'
+import ProcessTimelineDock from './panels/ProcessTimelineDock.vue'
 import PublishPreviewModal from './panels/PublishPreviewModal.vue'
 import RevisionModal from './panels/RevisionModal.vue'
 import SaveProjectModal from './panels/SaveProjectModal.vue'
@@ -22,10 +23,12 @@ import TopbarWorkbench from './panels/TopbarWorkbench.vue'
 import WorkspaceHubModal from './panels/WorkspaceHubModal.vue'
 import { createStudioStore, type StudioTool } from './state/studioStore'
 import { createCloudWorkspace } from './state/useCloudWorkspace'
+import { createProcessTimelineState } from './state/useProcessTimeline'
 
 defineProps<{ title: string }>()
 
 const store = createStudioStore()
+const timeline = createProcessTimelineState(store)
 const canvasRef = ref<InstanceType<typeof StudioCanvas>>()
 const ghostBarRef = ref<InstanceType<typeof GhostCandidateBar>>()
 const cloud = createCloudWorkspace(store, () => buildThumbnailSvg())
@@ -369,11 +372,14 @@ onUnmounted(() => {
         @focus-node="focusedGhostNodeId = $event"
       />
       <AutoDimPanel :store="store" />
-      <InspectorPanel :store="store" />
+      <InspectorPanel :store="store" :timeline="timeline" />
     </div>
+
+    <ProcessTimelineDock :store="store" :timeline="timeline" />
 
     <StatusBar
       :store="store"
+      :timeline="timeline"
       @zoom-in="canvasRef?.zoomBy(1.15)"
       @zoom-out="canvasRef?.zoomBy(0.87)"
       @zoom-fit="canvasRef?.zoomFit()"
@@ -409,9 +415,11 @@ onUnmounted(() => {
 <style scoped>
 .studio-shell {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 26px;
+  grid-template-rows: minmax(0, 1fr) auto 26px;
   height: 100%;
   width: 100%;
+  min-width: 0;
+  max-width: 100vw;
   overflow: hidden;
   user-select: none;
 }

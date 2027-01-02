@@ -29,6 +29,13 @@ function calibrate(r, points, length, unit, revision) {
     return { points, length, unit, revision, imageId: r.imageId, sourcePxPerUm, pxPerUm };
   }
 }
+function formatPreciseNumber(n) {
+  const abs = Math.abs(n);
+  if (abs === 0) return "0";
+  if (abs < 0.01) return String(Number(n.toPrecision(6)));
+  if (Number.isInteger(n)) return String(n);
+  return String(Number(n.toFixed(4)));
+}
 
 // node_modules/clipper2-ts/dist/Core.js
 var ClipType;
@@ -6979,6 +6986,13 @@ function validateDocument(raw) {
   if (Array.isArray(doc.bindings) && hasBindingCycle(doc.bindings)) {
     errors.push("\u4F9D\u9644\u95DC\u4FC2\u8868 (bindings) \u5B58\u5728\u5FAA\u74B0\u5F15\u7528");
   }
+  if (doc.processFlow && Array.isArray(doc.processFlow.steps)) {
+    const stepIds = /* @__PURE__ */ new Set();
+    for (const s of doc.processFlow.steps) {
+      if (!s?.id || stepIds.has(s.id)) errors.push(`\u88FD\u7A0B\u7AD9\u9EDE ID \u91CD\u8907\u6216\u7121\u6548: ${s?.id ?? ""}`);
+      stepIds.add(s?.id ?? "");
+    }
+  }
   if (errors.length) return { ok: false, errors, warnings };
   return { ok: true, errors, warnings, document: doc };
 }
@@ -7806,8 +7820,16 @@ function applyWave2Command(doc, cmd, provenance) {
     }
     const err = validateSpecRange(cmd.spec);
     if (err) return { ok: false, code: "SPEC_RANGE_INVALID", reason: err, targetId: node.id };
+    const prev = node.specs?.[cmd.paramKey];
     const nextSpec = {
       ...deepClone(cmd.spec),
+      designValue: cmd.spec.designValue !== void 0 ? cmd.spec.designValue : prev?.designValue,
+      location: cmd.spec.location !== void 0 ? cmd.spec.location : prev?.location,
+      sourceRef: cmd.spec.sourceRef !== void 0 ? cmd.spec.sourceRef : prev?.sourceRef,
+      version: cmd.spec.version !== void 0 ? cmd.spec.version : prev?.version,
+      sharedVarId: cmd.spec.sharedVarId !== void 0 ? cmd.spec.sharedVarId : prev?.sharedVarId,
+      measurement: cmd.spec.measurement !== void 0 ? deepClone(cmd.spec.measurement) : prev?.measurement ? deepClone(prev.measurement) : void 0,
+      measurements: cmd.spec.measurements !== void 0 ? deepClone(cmd.spec.measurements) : prev?.measurements ? deepClone(prev.measurements) : void 0,
       provenance: cmd.spec.provenance ?? { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }
     };
     node.specs = { ...node.specs ?? {}, [cmd.paramKey]: nextSpec };
@@ -7846,7 +7868,8 @@ function applyWave2Command(doc, cmd, provenance) {
         max: cmd.max,
         unit: cmd.unit,
         sharedVarId: id,
-        measurement: existing?.measurement,
+        measurement: existing?.measurement ? deepClone(existing.measurement) : void 0,
+        measurements: existing?.measurements ? deepClone(existing.measurements) : void 0,
         provenance: { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }
       };
       node.specs = { ...node.specs ?? {}, [t.paramKey]: nextSpec };
@@ -7920,7 +7943,8 @@ function applyWave2Command(doc, cmd, provenance) {
       max: shared.max,
       unit: shared.unit,
       sharedVarId: shared.id,
-      measurement: existing?.measurement,
+      measurement: existing?.measurement ? deepClone(existing.measurement) : void 0,
+      measurements: existing?.measurements ? deepClone(existing.measurements) : void 0,
       provenance: { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }
     };
     node.specs = { ...node.specs ?? {}, [cmd.paramKey]: nextSpec };
@@ -8067,16 +8091,64 @@ function applyWave2Command(doc, cmd, provenance) {
 
 // src/features/profile/annotations/autoDimension.ts
 var STRUCTURAL_TYPES = /* @__PURE__ */ new Set(["layer", "trench", "branch", "implant", "path"]);
-function getCalibratedDistance(ab, x1, y1, x2, y2) {
-  if (ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0)) return void 0;
-  if (ab.referenceImage?.distorted) return void 0;
-  const px = Math.hypot(x2 - x1, y2 - y1);
-  if (!(px > 0)) return void 0;
+var ANGLE_FEATURES = /* @__PURE__ */ new Set(["trench_taper_angle", "branch_angle"]);
+function isCalibrationReliable(ab) {
+  if (ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0)) return false;
+  if (ab.styleOverrides?.nonUniformHint) return false;
+  if (ab.referenceImage) {
+    if (ab.referenceImage.distorted) return false;
+    if (ab.referenceImage.pixelWidth && ab.referenceImage.pixelHeight && !transform(ab.referenceImage).reliable) {
+      return false;
+    }
+  }
+  return true;
+}
+function pxToCalibratedLength(ab, px) {
+  if (!isCalibrationReliable(ab) || !ab.calibration || !(px > 0) || !Number.isFinite(px)) return void 0;
   const um = px / ab.calibration.pxPerUm;
   if (ab.calibration.unit === "nm" || um < 0.2) {
     return { value: Number((um * 1e3).toFixed(1)), unit: "nm" };
   }
   return { value: Number(um.toFixed(3)), unit: "um" };
+}
+function getCalibratedFeatureValue(ab, node, featureKind, secondary) {
+  if (featureKind === "manual") return void 0;
+  if (!isCalibrationReliable(ab)) return void 0;
+  if (ANGLE_FEATURES.has(featureKind)) {
+    if (featureKind === "trench_taper_angle" && node.type === "trench") {
+      if (!(node.h > 0) || !(node.taper >= 0) || !Number.isFinite(node.h) || !Number.isFinite(node.taper)) return void 0;
+      const deg = Math.atan2(node.h, node.taper) * (180 / Math.PI);
+      return Number.isFinite(deg) ? { value: Number(deg.toFixed(2)), unit: "deg" } : void 0;
+    }
+    if (featureKind === "branch_angle" && node.type === "branch") {
+      return Number.isFinite(node.angleDeg) ? { value: Number(node.angleDeg.toFixed(2)), unit: "deg" } : void 0;
+    }
+    return void 0;
+  }
+  let rawPx;
+  if (featureKind === "layer_thickness" && node.type === "layer") {
+    if (node.thin) return void 0;
+    rawPx = node.h;
+  } else if (node.type === "trench") {
+    if (featureKind === "trench_depth") rawPx = node.h;
+    else if (featureKind === "trench_top_width") rawPx = node.w;
+    else if (featureKind === "trench_bottom_width") rawPx = node.w - 2 * node.taper;
+    else if (featureKind === "trench_radius") rawPx = node.radius;
+    else if (featureKind === "trench_sidewall_oxide" || featureKind === "trench_bottom_oxide") rawPx = node.oxideThick;
+  } else if (node.type === "implant") {
+    if (featureKind === "implant_depth") rawPx = node.h;
+    else if (featureKind === "implant_width") rawPx = node.w;
+  } else if (node.type === "branch" && featureKind === "branch_length") {
+    rawPx = node.length;
+  }
+  if ((featureKind === "pitch" || featureKind === "spacing") && secondary) {
+    const ba = getNodeBounds(node);
+    const bb = getNodeBounds(secondary);
+    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba];
+    rawPx = featureKind === "pitch" ? Math.abs(right.x + right.w / 2 - (left.x + left.w / 2)) : right.x - (left.x + left.w);
+  }
+  if (rawPx === void 0 || !(rawPx > 0)) return void 0;
+  return pxToCalibratedLength(ab, rawPx);
 }
 function findExistingDimension(doc, ab, autoKey, targetNodeId, featureKind, location, targetParam, secondaryTargetNodeId) {
   for (const nid of ab.nodeIds) {
@@ -8105,7 +8177,7 @@ function pushCandidate(out, doc, ab, node, featureKind, location, targetParam, d
   const autoKey = buildAutoDimKey(node.id, featureKind, location, secondary?.id);
   const existing = findExistingDimension(doc, ab, autoKey, node.id, featureKind, location, targetParam, secondary?.id);
   const resolved = resolveSpecForNodeParam(node, targetParam, featureKind);
-  const calVal = !resolved.spec && !resolved.fallbackText ? getCalibratedDistance(ab, ep.x1, ep.y1, ep.x2, ep.y2) : void 0;
+  const calVal = !resolved.spec && !resolved.fallbackText ? getCalibratedFeatureValue(ab, node, featureKind, secondary) : void 0;
   const effectiveSpec = resolved.spec ?? (calVal ? { nominal: calVal.value, unit: calVal.unit } : null);
   const hasValue = Boolean(effectiveSpec || resolved.fallbackText);
   if (!hasValue && !includeMissingSpec && !existing) return;
@@ -8149,7 +8221,7 @@ function pushCandidate(out, doc, ab, node, featureKind, location, targetParam, d
     state: existing ? "existing" : "new",
     status: hasValue ? "ok" : "missing_spec",
     existingDimId: existing?.id,
-    reason: existing ? `\u5DF2\u6709\u6A19\u7DDA ${existing.dimNumber ? `[${existing.dimNumber}] ` : ""}${existing.name}\uFF08\u4E0D\u6703\u91CD\u8907\u5EFA\u7ACB\uFF09` : hasValue ? calVal ? "\u4F86\u81EA\u5DF2\u6821\u6B63\u7B49\u6BD4\u4F8B\u756B\u677F\u91CF\u6E2C" : "\u4F86\u81EA\u7BC0\u9EDE\u5DE5\u7A0B\u898F\u683C" : "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C\uFF08\u53EF\u50C5\u986F\u793A\u540D\u7A31\u6216\u65BC\u6B64\u88DC\u503C\uFF0C\u4E0D\u4EE5\u793A\u610F\u50CF\u7D20\u5145\u6578\uFF09",
+    reason: existing ? `\u5DF2\u6709\u6A19\u7DDA ${existing.dimNumber ? `[${existing.dimNumber}] ` : ""}${existing.name}\uFF08\u4E0D\u6703\u91CD\u8907\u5EFA\u7ACB\uFF09` : hasValue ? calVal ? "\u4F86\u81EA\u5DF2\u6821\u6B63\u7B49\u6BD4\u4F8B\u5E7E\u4F55\u63A8\u7B97\uFF08\u975E\u8A2D\u8A08\u6A19\u7A31\uFF0C\u4E0D\u5BEB\u5165\u898F\u683C\uFF09" : "\u4F86\u81EA\u7BC0\u9EDE\u5DE5\u7A0B\u898F\u683C" : "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C\uFF08\u53EF\u50C5\u986F\u793A\u540D\u7A31\u6216\u65BC\u6B64\u88DC\u503C\uFF0C\u4E0D\u4EE5\u793A\u610F\u50CF\u7D20\u5145\u6578\uFF09",
     previewLabel
   });
 }
@@ -8502,9 +8574,15 @@ function applyDimensionCommand(doc, cmd, provenance) {
         if (!target || target.locked) continue;
         const err = validateSpecRange(sub.spec);
         if (err) return { ok: false, code: "SPEC_RANGE_INVALID", reason: err, targetId: sub.nodeId };
+        const prevSpec = target.specs?.[sub.paramKey];
         target.specs = {
           ...target.specs ?? {},
-          [sub.paramKey]: { ...deepClone(sub.spec), provenance: { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } }
+          [sub.paramKey]: {
+            ...deepClone(sub.spec),
+            measurement: prevSpec?.measurement ? deepClone(prevSpec.measurement) : void 0,
+            measurements: prevSpec?.measurements ? deepClone(prevSpec.measurements) : void 0,
+            provenance: { source: provenance, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }
+          }
         };
         affectedIds.push(target.id);
       } else if (sub.type === "node.add") {
@@ -8557,6 +8635,884 @@ function applyDimensionCommand(doc, cmd, provenance) {
       return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u5BE6\u6E2C\u7D00\u9304 ${cmd.measurementId}`, targetId: cmd.measurementId };
     }
     return { ok: true, affectedIds: [node.id] };
+  }
+  return null;
+}
+
+// src/features/profile/process/impact.ts
+function getSortedSteps(flow) {
+  return [...flow.steps].sort((a, b) => a.order - b.order);
+}
+function getActiveVariant(flow, variantId) {
+  const id = variantId ?? flow.activeVariantId;
+  return flow.variants.find((v) => v.id === id) ?? flow.variants[0];
+}
+function getEffectiveSectionState(step, sectionId, variant) {
+  const base = step.sections[sectionId] ?? { sectionId, mode: "pending", syncState: "pending" };
+  const ov = variant?.stepOverrides?.[step.id]?.[sectionId];
+  if (!ov) return base;
+  return { ...base, ...ov, sectionId };
+}
+function analyzeUpstreamImpact(doc, changedStepId, sectionId, variantId) {
+  const flow = doc.processFlow;
+  if (!flow) return null;
+  const secId = sectionId ?? flow.activeSectionId ?? flow.sections[0]?.id;
+  const variant = getActiveVariant(flow, variantId);
+  const sorted = getSortedSteps(flow);
+  const startIdx = sorted.findIndex((s) => s.id === changedStepId);
+  if (startIdx < 0) return null;
+  const recomputeIds = [];
+  const protectedManualIds = [];
+  const protectedCheckpointIds = [];
+  const skippedIndependentIds = [];
+  const pendingIds = [];
+  const downstreamOfManualIds = [];
+  const affectedSet = /* @__PURE__ */ new Set([changedStepId]);
+  const unverifiedAfterManual = /* @__PURE__ */ new Set();
+  for (let i = startIdx + 1; i < sorted.length; i++) {
+    const step = sorted[i];
+    const st = getEffectiveSectionState(step, secId, variant);
+    const prevStepId = sorted[i - 1].id;
+    const deps = st.upstreamStepIds && st.upstreamStepIds.length > 0 ? st.upstreamStepIds : [prevStepId];
+    const dependsOnAffected = deps.some((d) => affectedSet.has(d));
+    const dependsOnUnverified = deps.some((d) => unverifiedAfterManual.has(d));
+    if (st.independentBranch && !st.upstreamStepIds?.some((d) => affectedSet.has(d))) {
+      skippedIndependentIds.push(step.id);
+      continue;
+    }
+    if (!dependsOnAffected) continue;
+    if (st.mode === "checkpoint") {
+      protectedCheckpointIds.push(step.id);
+      continue;
+    }
+    if (st.mode === "manual_override") {
+      protectedManualIds.push(step.id);
+      affectedSet.add(step.id);
+      unverifiedAfterManual.add(step.id);
+      continue;
+    }
+    if (st.mode === "pending") {
+      pendingIds.push(step.id);
+      affectedSet.add(step.id);
+      unverifiedAfterManual.add(step.id);
+      continue;
+    }
+    if (dependsOnUnverified) {
+      downstreamOfManualIds.push(step.id);
+      affectedSet.add(step.id);
+      unverifiedAfterManual.add(step.id);
+      continue;
+    }
+    recomputeIds.push(step.id);
+    affectedSet.add(step.id);
+  }
+  const parts = [];
+  if (recomputeIds.length) parts.push(`\u81EA\u52D5\u91CD\u7B97 ${recomputeIds.length} \u7AD9`);
+  if (protectedManualIds.length) parts.push(`\u4FDD\u8B77\u4EBA\u5DE5\u7AD9 ${protectedManualIds.length} \u7AD9\uFF08\u6A19\u70BA\u5F85\u6838\u5C0D\uFF09`);
+  if (downstreamOfManualIds.length) parts.push(`\u4EBA\u5DE5\u7AD9\u4E0B\u6E38\u5F85\u6838\u5C0D ${downstreamOfManualIds.length} \u7AD9`);
+  if (protectedCheckpointIds.length) parts.push(`\u7368\u7ACB\u57FA\u6E96\u53D7\u4FDD\u8B77 ${protectedCheckpointIds.length} \u7AD9`);
+  if (skippedIndependentIds.length) parts.push(`\u7368\u7ACB\u652F\u7DDA\u7565\u904E ${skippedIndependentIds.length} \u7AD9`);
+  if (pendingIds.length) parts.push(`\u7DAD\u6301\u5F85\u88DC ${pendingIds.length} \u7AD9`);
+  return {
+    changedStepId,
+    sectionId: secId,
+    variantId: variant?.id ?? flow.activeVariantId,
+    recomputeIds,
+    protectedManualIds,
+    protectedCheckpointIds,
+    skippedIndependentIds,
+    pendingIds,
+    downstreamOfManualIds,
+    summaryText: parts.length ? parts.join(" \xB7 ") : "\u7121\u4E0B\u6E38\u7AD9\u9EDE\u53D7\u5F71\u97FF"
+  };
+}
+function previewReimportSteps(existingSteps, incomingRows) {
+  const matched = [];
+  const added = [];
+  const warnings = [];
+  const usedExisting = /* @__PURE__ */ new Set();
+  const bySourceKey = /* @__PURE__ */ new Map();
+  const byCodeName = /* @__PURE__ */ new Map();
+  for (const s of existingSteps) {
+    if (s.sourceKey) bySourceKey.set(s.sourceKey, s);
+    const ck = `${s.stepCode}::${s.name}`;
+    const arr = byCodeName.get(ck) ?? [];
+    arr.push(s);
+    byCodeName.set(ck, arr);
+  }
+  incomingRows.forEach((row, idx) => {
+    const newOrder = idx + 1;
+    let found;
+    if (row.sourceKey && bySourceKey.has(row.sourceKey) && !usedExisting.has(bySourceKey.get(row.sourceKey).id)) {
+      found = bySourceKey.get(row.sourceKey);
+    } else {
+      const ck = `${row.stepCode}::${row.name}`;
+      const candidates = (byCodeName.get(ck) ?? []).filter((c) => !usedExisting.has(c.id));
+      if (candidates.length === 1) {
+        found = candidates[0];
+      } else if (candidates.length > 1) {
+        found = candidates[0];
+        warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u300C${row.stepCode} ${row.name}\u300D\u6709\u591A\u7B46\u540C\u540D\u7AD9\u9EDE\uFF0C\u5DF2\u4F9D\u5E8F\u914D\u5C0D\uFF08\u539F\u7AD9\u865F\u4E0D\u8B8A\uFF09`);
+      }
+    }
+    if (found) {
+      usedExisting.add(found.id);
+      matched.push({
+        existingId: found.id,
+        incoming: row,
+        moved: found.order !== newOrder,
+        oldOrder: found.order,
+        newOrder
+      });
+    } else {
+      added.push({ incoming: row, newOrder });
+    }
+  });
+  const removed = existingSteps.filter((s) => !usedExisting.has(s.id)).map((existing) => ({ existing }));
+  return { matched, added, removed, warnings };
+}
+
+// src/features/profile/process/engine.ts
+var EMPTY_SNAPSHOT = { nodeIds: [], nodes: {}, bindings: [] };
+function cloneJson(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+function hasStepDependencyCycle(steps, sectionId, variant) {
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  const visiting = /* @__PURE__ */ new Set();
+  const visited = /* @__PURE__ */ new Set();
+  const path = [];
+  const dfs = (id) => {
+    if (visiting.has(id)) {
+      const idx = path.indexOf(id);
+      return idx >= 0 ? [...path.slice(idx), id] : [id];
+    }
+    if (visited.has(id)) return null;
+    visiting.add(id);
+    path.push(id);
+    const step = byId.get(id);
+    if (step) {
+      const st = getEffectiveSectionState(step, sectionId, variant);
+      for (const upId of st.upstreamStepIds ?? []) {
+        if (byId.has(upId)) {
+          const cyc = dfs(upId);
+          if (cyc) return cyc;
+        }
+      }
+    }
+    path.pop();
+    visiting.delete(id);
+    visited.add(id);
+    return null;
+  };
+  for (const s of steps) {
+    const cyc = dfs(s.id);
+    if (cyc) return cyc;
+  }
+  return null;
+}
+function diffSnapshots(before, after) {
+  if (before === after) return { addedIds: [], removedIds: [], modifiedIds: [] };
+  const beforeSet = new Set(before.nodeIds);
+  const afterSet = new Set(after.nodeIds);
+  const addedIds = [];
+  const removedIds = [];
+  const modifiedIds = [];
+  for (const id of after.nodeIds) {
+    if (!beforeSet.has(id)) {
+      addedIds.push(id);
+    } else if (JSON.stringify(before.nodes[id]) !== JSON.stringify(after.nodes[id])) {
+      modifiedIds.push(id);
+    }
+  }
+  for (const id of before.nodeIds) {
+    if (!afterSet.has(id)) removedIds.push(id);
+  }
+  return { addedIds, removedIds, modifiedIds };
+}
+function buildMiniDocFromSnapshot(doc, artboardId, snap) {
+  const refAb = doc.artboards.find((a) => a.id === artboardId) ?? doc.artboards[0];
+  return {
+    schemaVersion: doc.schemaVersion,
+    id: doc.id,
+    name: doc.name,
+    updatedAt: doc.updatedAt,
+    pubStyle: doc.pubStyle,
+    activeArtboardId: refAb.id,
+    artboards: [
+      {
+        id: refAb.id,
+        name: refAb.name,
+        width: refAb.width,
+        height: refAb.height,
+        scaleMode: refAb.scaleMode,
+        calibration: refAb.calibration ? cloneJson(refAb.calibration) : void 0,
+        styleOverrides: refAb.styleOverrides ? cloneJson(refAb.styleOverrides) : void 0,
+        nodeIds: [...snap.nodeIds]
+      }
+    ],
+    nodes: cloneJson(snap.nodes),
+    bindings: cloneJson(snap.bindings),
+    components: [],
+    sharedSpecs: doc.sharedSpecs ? cloneJson(doc.sharedSpecs) : void 0,
+    dimensionGroups: doc.dimensionGroups ? cloneJson(doc.dimensionGroups) : void 0,
+    provenance: doc.provenance
+  };
+}
+function extractSnapshotFromArtboard(doc, artboardId) {
+  const ab = doc.artboards.find((a) => a.id === artboardId) ?? doc.artboards[0];
+  if (!ab) return EMPTY_SNAPSHOT;
+  const idSet = new Set(ab.nodeIds);
+  const nodes = {};
+  for (const nid of ab.nodeIds) {
+    if (doc.nodes[nid]) nodes[nid] = cloneJson(doc.nodes[nid]);
+  }
+  const bindings = doc.bindings.filter((b) => idSet.has(b.sourceId) && idSet.has(b.targetId)).map((b) => cloneJson(b));
+  return { nodeIds: [...ab.nodeIds], nodes, bindings };
+}
+function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
+  const flow = doc.processFlow;
+  if (!flow) return null;
+  const secId = sectionId ?? flow.activeSectionId ?? flow.sections[0]?.id;
+  const variant = getActiveVariant(flow, variantId);
+  const varId = variant?.id ?? flow.activeVariantId;
+  const secDef = flow.sections.find((s) => s.id === secId);
+  const baseAbId = secDef?.baseArtboardId ?? doc.activeArtboardId ?? doc.artboards[0]?.id;
+  const sorted = getSortedSteps(flow);
+  const cycle = hasStepDependencyCycle(sorted, secId, variant);
+  const byStepId = {};
+  const resolvedList = [];
+  let prevSnap = EMPTY_SNAPSHOT;
+  let prevTrusted = true;
+  let prevSourceStepId = null;
+  let lastValidSnap = EMPTY_SNAPSHOT;
+  let lastValidStep = null;
+  let pendingCount = 0;
+  let needsReviewCount = 0;
+  let errorCount = 0;
+  for (const step of sorted) {
+    const st = getEffectiveSectionState(step, secId, variant);
+    let inputSnap = prevSnap;
+    let inputTrusted = prevTrusted;
+    let inputSourceId = prevSourceStepId;
+    if (st.upstreamStepIds && st.upstreamStepIds.length > 0) {
+      const primaryUp = byStepId[st.upstreamStepIds[0]];
+      if (primaryUp) {
+        inputSnap = primaryUp.after;
+        inputTrusted = primaryUp.trusted;
+        inputSourceId = primaryUp.sourceStepId;
+      } else {
+        inputSnap = EMPTY_SNAPSHOT;
+        inputTrusted = false;
+        inputSourceId = null;
+      }
+    }
+    if (cycle && cycle.includes(step.id)) {
+      errorCount++;
+      const r2 = {
+        stepId: step.id,
+        stepCode: step.stepCode,
+        stepName: step.name,
+        order: step.order,
+        mode: st.mode,
+        syncState: "error",
+        syncReason: `\u5075\u6E2C\u5230\u5FAA\u74B0\u4F9D\u8CF4\uFF1A${cycle.join(" \u2192 ")}`,
+        trusted: false,
+        isPending: false,
+        before: inputSnap,
+        after: inputSnap,
+        delta: { addedIds: [], removedIds: [], modifiedIds: [] },
+        sourceStepId: inputSourceId,
+        commandError: "CYCLE_DEPENDENCY"
+      };
+      byStepId[step.id] = r2;
+      resolvedList.push(r2);
+      continue;
+    }
+    if (st.mode === "pending") {
+      pendingCount++;
+      const r2 = {
+        stepId: step.id,
+        stepCode: step.stepCode,
+        stepName: step.name,
+        order: step.order,
+        mode: "pending",
+        syncState: "pending",
+        syncReason: st.syncReason ?? "\u5C1A\u7121\u7E6A\u5716\u8CC7\u6599\uFF08\u5F85\u88DC\uFF09",
+        trusted: false,
+        isPending: true,
+        before: inputSnap,
+        after: inputSnap,
+        // Shared reference, never copied; marked untrusted
+        delta: { addedIds: [], removedIds: [], modifiedIds: [] },
+        sourceStepId: inputSourceId
+      };
+      byStepId[step.id] = r2;
+      resolvedList.push(r2);
+      prevSnap = inputSnap;
+      prevTrusted = false;
+      prevSourceStepId = inputSourceId;
+      continue;
+    }
+    if (st.mode === "carry_forward") {
+      const syncState2 = inputTrusted ? "synced" : "needs_review";
+      if (!inputTrusted) needsReviewCount++;
+      const r2 = {
+        stepId: step.id,
+        stepCode: step.stepCode,
+        stepName: step.name,
+        order: step.order,
+        mode: "carry_forward",
+        syncState: syncState2,
+        syncReason: inputTrusted ? "\u660E\u78BA\u6CBF\u7528\u524D\u7AD9\u7D50\u679C" : "\u4E0A\u6E38\u542B\u5F85\u88DC\u6216\u5F85\u6838\u5C0D\u7AD9\u9EDE\uFF0C\u6CBF\u7528\u7D50\u679C\u5F85\u6838\u5C0D",
+        trusted: inputTrusted,
+        isPending: false,
+        before: inputSnap,
+        after: inputSnap,
+        // O(1) shared reference!
+        delta: { addedIds: [], removedIds: [], modifiedIds: [] },
+        sourceStepId: inputSourceId
+      };
+      byStepId[step.id] = r2;
+      resolvedList.push(r2);
+      if (inputTrusted) {
+        lastValidSnap = inputSnap;
+        lastValidStep = step;
+      }
+      prevSnap = inputSnap;
+      prevTrusted = inputTrusted;
+      prevSourceStepId = inputSourceId;
+      continue;
+    }
+    if (st.mode === "checkpoint" || st.mode === "manual_override") {
+      const snap = st.checkpoint ?? EMPTY_SNAPSHOT;
+      const isReview = st.syncState === "needs_review" || st.mode === "manual_override" && !st.manualConfirmed && !inputTrusted;
+      if (isReview) needsReviewCount++;
+      const trusted = st.mode === "checkpoint" ? true : !isReview;
+      const r2 = {
+        stepId: step.id,
+        stepCode: step.stepCode,
+        stepName: step.name,
+        order: step.order,
+        mode: st.mode,
+        syncState: isReview ? "needs_review" : "synced",
+        syncReason: isReview ? st.syncReason ?? "\u4E0A\u6E38\u5DF2\u8B8A\u66F4\uFF0C\u4EBA\u5DE5\u7AD9\u4FDD\u7559\u65E2\u6709\u6210\u679C\u4E26\u6A19\u793A\u5F85\u6838\u5C0D" : st.mode === "checkpoint" ? "\u7368\u7ACB\u6AA2\u67E5\u9EDE\u57FA\u6E96" : "\u4EBA\u5DE5\u7AD9\u5DF2\u78BA\u8A8D",
+        trusted,
+        isPending: false,
+        before: inputSnap,
+        after: snap,
+        delta: diffSnapshots(inputSnap, snap),
+        sourceStepId: step.id
+      };
+      byStepId[step.id] = r2;
+      resolvedList.push(r2);
+      lastValidSnap = snap;
+      lastValidStep = step;
+      prevSnap = snap;
+      prevTrusted = trusted;
+      prevSourceStepId = step.id;
+      continue;
+    }
+    const cmds = st.commands ?? [];
+    if (!cmds.length) {
+      const syncState2 = inputTrusted ? "synced" : "needs_review";
+      if (!inputTrusted) needsReviewCount++;
+      const r2 = {
+        stepId: step.id,
+        stepCode: step.stepCode,
+        stepName: step.name,
+        order: step.order,
+        mode: "delta_commands",
+        syncState: syncState2,
+        syncReason: "\u7121\u8B8A\u66F4\u547D\u4EE4",
+        trusted: inputTrusted,
+        isPending: false,
+        before: inputSnap,
+        after: inputSnap,
+        delta: { addedIds: [], removedIds: [], modifiedIds: [] },
+        sourceStepId: inputSourceId
+      };
+      byStepId[step.id] = r2;
+      resolvedList.push(r2);
+      prevSnap = inputSnap;
+      prevTrusted = inputTrusted;
+      prevSourceStepId = inputSourceId;
+      continue;
+    }
+    const mini = buildMiniDocFromSnapshot(doc, baseAbId, inputSnap);
+    const replayed = replayFn(mini, baseAbId, cmds);
+    if (!replayed.ok) {
+      errorCount++;
+      const r2 = {
+        stepId: step.id,
+        stepCode: step.stepCode,
+        stepName: step.name,
+        order: step.order,
+        mode: "delta_commands",
+        syncState: "error",
+        syncReason: replayed.reason,
+        trusted: false,
+        isPending: false,
+        before: inputSnap,
+        after: inputSnap,
+        delta: { addedIds: [], removedIds: [], modifiedIds: [] },
+        sourceStepId: inputSourceId,
+        commandError: replayed.reason
+      };
+      byStepId[step.id] = r2;
+      resolvedList.push(r2);
+      prevSnap = inputSnap;
+      prevTrusted = false;
+      prevSourceStepId = inputSourceId;
+      continue;
+    }
+    const afterSnap = extractSnapshotFromArtboard(replayed.doc, baseAbId);
+    const syncState = inputTrusted ? "synced" : "needs_review";
+    if (!inputTrusted) needsReviewCount++;
+    const r = {
+      stepId: step.id,
+      stepCode: step.stepCode,
+      stepName: step.name,
+      order: step.order,
+      mode: "delta_commands",
+      syncState,
+      syncReason: inputTrusted ? void 0 : "\u4E0A\u6E38\u5B58\u5728\u672A\u78BA\u8A8D\u7AD9\u9EDE\uFF0C\u6B64\u7AD9\u91CD\u7B97\u7D50\u679C\u5F85\u6838\u5C0D",
+      trusted: inputTrusted,
+      isPending: false,
+      before: inputSnap,
+      after: afterSnap,
+      delta: diffSnapshots(inputSnap, afterSnap),
+      sourceStepId: step.id
+    };
+    byStepId[step.id] = r;
+    resolvedList.push(r);
+    lastValidSnap = afterSnap;
+    lastValidStep = step;
+    prevSnap = afterSnap;
+    prevTrusted = inputTrusted;
+    prevSourceStepId = step.id;
+  }
+  const isComplete = resolvedList.length > 0 && pendingCount === 0 && needsReviewCount === 0 && errorCount === 0 && !cycle;
+  const gaps = [];
+  if (pendingCount > 0) gaps.push(`${pendingCount} \u7AD9\u5F85\u88DC`);
+  if (needsReviewCount > 0) gaps.push(`${needsReviewCount} \u7AD9\u5F85\u6838\u5C0D`);
+  if (errorCount > 0) gaps.push(`${errorCount} \u7AD9\u7570\u5E38`);
+  return {
+    sectionId: secId,
+    variantId: varId,
+    steps: resolvedList,
+    byStepId,
+    finalView: {
+      sectionId: secId,
+      variantId: varId,
+      snapshot: lastValidSnap,
+      lastValidStepId: lastValidStep?.id ?? null,
+      lastValidStepCode: lastValidStep?.stepCode,
+      lastValidStepName: lastValidStep?.name,
+      pendingCount,
+      needsReviewCount,
+      errorCount,
+      isComplete,
+      gapSummary: gaps.length ? `\u5C1A\u6709\u7F3A\u53E3\uFF08${gaps.join(" \xB7 ")}\uFF09\uFF0C\u76EE\u524D\u986F\u793A\u6700\u8FD1\u53EF\u4FE1\u7D50\u679C` : void 0
+    },
+    cycleStepIds: cycle
+  };
+}
+
+// src/features/profile/process/flowHandlers.ts
+function ensureFlow(doc) {
+  return doc.processFlow ?? null;
+}
+function writeSectionState(flow, step, sectionId, patch, variantId) {
+  const activeVar = getActiveVariant(flow, variantId);
+  const isBaseline = !activeVar || activeVar.id === flow.variants[0]?.id;
+  if (isBaseline) {
+    const cur = step.sections[sectionId] ?? { sectionId, mode: "pending" };
+    step.sections[sectionId] = { ...cur, ...patch, sectionId };
+  } else {
+    if (!activeVar.stepOverrides[step.id]) activeVar.stepOverrides[step.id] = {};
+    const cur = activeVar.stepOverrides[step.id][sectionId] ?? {};
+    activeVar.stepOverrides[step.id][sectionId] = { ...cur, ...patch, sectionId };
+  }
+}
+function markDownstreamNeedsReview(doc, changedStepId, sectionId, variantId) {
+  const flow = doc.processFlow;
+  if (!flow) return;
+  const impact = analyzeUpstreamImpact(doc, changedStepId, sectionId, variantId);
+  if (!impact) return;
+  for (const sid of impact.protectedManualIds) {
+    const s = flow.steps.find((st) => st.id === sid);
+    if (!s) continue;
+    writeSectionState(
+      flow,
+      s,
+      sectionId,
+      {
+        syncState: "needs_review",
+        manualConfirmed: false,
+        syncReason: `\u4E0A\u6E38\u7AD9\u9EDE\u5DF2\u8B8A\u66F4\uFF0C\u4FDD\u7559\u65E2\u6709\u4EBA\u5DE5\u6210\u679C\u4E26\u6A19\u793A\u5F85\u6838\u5C0D`
+      },
+      variantId
+    );
+  }
+  for (const sid of impact.downstreamOfManualIds) {
+    const s = flow.steps.find((st) => st.id === sid);
+    if (!s) continue;
+    writeSectionState(
+      flow,
+      s,
+      sectionId,
+      {
+        syncState: "needs_review",
+        syncReason: "\u4E0A\u6E38\u542B\u5F85\u6838\u5C0D\u4EBA\u5DE5\u7AD9\uFF0C\u6B64\u7AD9\u7D50\u679C\u5C1A\u672A\u78BA\u8A8D"
+      },
+      variantId
+    );
+  }
+}
+function applyFlowCommand(doc, cmd, provenance) {
+  if (cmd.type === "flow.init") {
+    const secId = cmd.sectionId?.trim() || nextUid("sec");
+    const baseAbId = cmd.baseArtboardId ?? doc.activeArtboardId ?? doc.artboards[0]?.id;
+    const varId = nextUid("var");
+    const flowId = nextUid("flow");
+    const steps = [];
+    if (cmd.seedFromCurrentArtboard && baseAbId) {
+      const snap = extractSnapshotFromArtboard(doc, baseAbId);
+      const stepId = nextUid("stp");
+      steps.push({
+        id: stepId,
+        stepCode: cmd.initialStepCode?.trim() || "S010",
+        name: cmd.initialStepName?.trim() || "Initial Profile",
+        order: 1,
+        category: "Baseline",
+        keyStep: true,
+        sections: {
+          [secId]: {
+            sectionId: secId,
+            mode: "checkpoint",
+            checkpoint: snap,
+            syncState: "synced",
+            syncReason: "\u7531\u65E2\u6709\u756B\u677F\u5EFA\u7ACB\u521D\u59CB\u57FA\u6E96\u7AD9"
+          }
+        }
+      });
+    }
+    doc.processFlow = {
+      id: flowId,
+      name: cmd.name.trim() || `${doc.name} Flow`,
+      product: cmd.product ? deepClone(cmd.product) : void 0,
+      sections: [{ id: secId, name: cmd.sectionName?.trim() || "A\u2013A'", baseArtboardId: baseAbId }],
+      activeSectionId: secId,
+      variants: [
+        {
+          id: varId,
+          name: "Baseline",
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          stepOverrides: {}
+        }
+      ],
+      activeVariantId: varId,
+      activeStepId: steps[0]?.id ?? "final",
+      viewPhase: "after",
+      steps
+    };
+    return { ok: true, createdIds: [flowId, ...steps.map((s) => s.id)] };
+  }
+  if (cmd.type === "flow.import_steps") {
+    let flow = ensureFlow(doc);
+    if (!flow) {
+      const initRes = applyFlowCommand(
+        doc,
+        { type: "flow.init", name: cmd.flowName || `${doc.name} Flow`, product: cmd.product },
+        provenance
+      );
+      if (!initRes?.ok) return initRes;
+      flow = doc.processFlow;
+    }
+    const secId = flow.activeSectionId;
+    const diff = previewReimportSteps(flow.steps, cmd.rows);
+    const createdIds = [];
+    const affectedIds = [];
+    const nextSteps = [];
+    const byId = new Map(flow.steps.map((s) => [s.id, s]));
+    for (const m of diff.matched) {
+      const prev = byId.get(m.existingId);
+      prev.stepCode = m.incoming.stepCode;
+      prev.name = m.incoming.name;
+      prev.order = m.newOrder;
+      prev.category = m.incoming.category ?? prev.category;
+      if (m.incoming.keyStep !== void 0) prev.keyStep = m.incoming.keyStep;
+      prev.sourceRow = m.incoming.sourceRow;
+      prev.sourceSheet = m.incoming.sourceSheet;
+      if (m.incoming.rawParams) prev.rawParams = deepClone(m.incoming.rawParams);
+      prev.rawUnit = m.incoming.rawUnit ?? prev.rawUnit;
+      prev.sourceNote = m.incoming.sourceNote ?? prev.sourceNote;
+      nextSteps.push(prev);
+      affectedIds.push(prev.id);
+    }
+    for (const a of diff.added) {
+      const id = nextUid("stp");
+      const mode = cmd.defaultMode ?? "pending";
+      const step = {
+        id,
+        sourceKey: a.incoming.sourceKey,
+        stepCode: a.incoming.stepCode,
+        name: a.incoming.name,
+        order: a.newOrder,
+        category: a.incoming.category,
+        keyStep: a.incoming.keyStep,
+        sourceRow: a.incoming.sourceRow,
+        sourceSheet: a.incoming.sourceSheet,
+        rawParams: a.incoming.rawParams ? deepClone(a.incoming.rawParams) : void 0,
+        rawUnit: a.incoming.rawUnit,
+        sourceNote: a.incoming.sourceNote,
+        sections: {
+          [secId]: {
+            sectionId: secId,
+            mode,
+            syncState: mode === "pending" ? "pending" : "synced"
+          }
+        }
+      };
+      nextSteps.push(step);
+      createdIds.push(id);
+    }
+    if (cmd.keepUnmatched) {
+      let tailOrder = nextSteps.length + 1;
+      for (const r of diff.removed) {
+        r.existing.order = tailOrder++;
+        nextSteps.push(r.existing);
+      }
+    }
+    nextSteps.sort((a, b) => a.order - b.order);
+    flow.steps = nextSteps;
+    if (cmd.sourceFile) {
+      flow.sourceFile = {
+        name: cmd.sourceFile.name,
+        sheet: cmd.sourceFile.sheet,
+        importedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        rowCount: cmd.rows.length
+      };
+    }
+    if (flow.activeStepId !== "final" && !flow.steps.some((s) => s.id === flow.activeStepId)) {
+      flow.activeStepId = flow.steps[0]?.id ?? "final";
+    }
+    return { ok: true, createdIds, affectedIds, warnings: diff.warnings.length ? diff.warnings : void 0 };
+  }
+  if (cmd.type === "flow.step_add") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const id = cmd.id?.trim() || nextUid("stp");
+    if (flow.steps.some((s) => s.id === id)) {
+      return { ok: false, code: "DUPLICATE_ID", reason: `\u7AD9\u9EDE\u8B58\u5225\u78BC ${id} \u5DF2\u5B58\u5728`, targetId: id };
+    }
+    const secId = cmd.sectionId ?? flow.activeSectionId;
+    const sorted = [...flow.steps].sort((a, b) => a.order - b.order);
+    let insertIdx = sorted.length;
+    if (cmd.insertAfterStepId) {
+      const idx = sorted.findIndex((s) => s.id === cmd.insertAfterStepId);
+      if (idx >= 0) insertIdx = idx + 1;
+    } else if (cmd.insertAtIndex !== void 0) {
+      insertIdx = Math.max(0, Math.min(sorted.length, cmd.insertAtIndex));
+    }
+    const mode = cmd.mode ?? "pending";
+    const step = {
+      id,
+      sourceKey: cmd.sourceKey,
+      stepCode: cmd.stepCode.trim() || `S${String((insertIdx + 1) * 10).padStart(3, "0")}`,
+      name: cmd.name.trim() || "New Step",
+      order: insertIdx + 1,
+      category: cmd.category,
+      keyStep: cmd.keyStep,
+      rawParams: cmd.rawParams ? deepClone(cmd.rawParams) : void 0,
+      rawUnit: cmd.rawUnit,
+      sections: {
+        [secId]: {
+          sectionId: secId,
+          mode,
+          commands: cmd.commands ? deepClone(cmd.commands) : void 0,
+          checkpoint: cmd.checkpoint ? deepClone(cmd.checkpoint) : void 0,
+          upstreamStepIds: cmd.upstreamStepIds ? [...cmd.upstreamStepIds] : void 0,
+          independentBranch: cmd.independentBranch,
+          syncState: mode === "pending" ? "pending" : "synced"
+        }
+      }
+    };
+    sorted.splice(insertIdx, 0, step);
+    sorted.forEach((s, idx) => {
+      s.order = idx + 1;
+    });
+    flow.steps = sorted;
+    const cycle = hasStepDependencyCycle(flow.steps, secId, getActiveVariant(flow));
+    if (cycle) return { ok: false, code: "INVALID_COMMAND", reason: `\u7AD9\u9EDE\u4F9D\u8CF4\u5B58\u5728\u5FAA\u74B0\uFF1A${cycle.join(" \u2192 ")}`, targetId: id };
+    markDownstreamNeedsReview(doc, id, secId);
+    return { ok: true, createdIds: [id] };
+  }
+  if (cmd.type === "flow.step_delete") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const idx = flow.steps.findIndex((s) => s.id === cmd.stepId);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7AD9\u9EDE ${cmd.stepId}`, targetId: cmd.stepId };
+    flow.steps.splice(idx, 1);
+    flow.steps.sort((a, b) => a.order - b.order).forEach((s, i) => {
+      s.order = i + 1;
+    });
+    for (const v of flow.variants) delete v.stepOverrides[cmd.stepId];
+    if (flow.activeStepId === cmd.stepId) flow.activeStepId = flow.steps[Math.max(0, idx - 1)]?.id ?? "final";
+    return { ok: true, affectedIds: [cmd.stepId] };
+  }
+  if (cmd.type === "flow.step_reorder") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const sorted = [...flow.steps].sort((a, b) => a.order - b.order);
+    const fromIdx = sorted.findIndex((s) => s.id === cmd.stepId);
+    if (fromIdx < 0) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7AD9\u9EDE ${cmd.stepId}`, targetId: cmd.stepId };
+    const [moved] = sorted.splice(fromIdx, 1);
+    const toIdx = Math.max(0, Math.min(sorted.length, cmd.targetIndex));
+    sorted.splice(toIdx, 0, moved);
+    sorted.forEach((s, i) => {
+      s.order = i + 1;
+    });
+    flow.steps = sorted;
+    markDownstreamNeedsReview(doc, moved.id, flow.activeSectionId);
+    return { ok: true, affectedIds: [moved.id] };
+  }
+  if (cmd.type === "flow.step_set_mode") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const secId = cmd.sectionId ?? flow.activeSectionId;
+    const affected = [];
+    for (const stepId of cmd.stepIds) {
+      const step = flow.steps.find((s) => s.id === stepId);
+      if (!step) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7AD9\u9EDE ${stepId}`, targetId: stepId };
+      const patch = {
+        mode: cmd.mode,
+        syncState: cmd.mode === "pending" ? "pending" : "synced",
+        syncReason: cmd.reason,
+        manualConfirmed: cmd.mode === "manual_override" ? true : void 0
+      };
+      if (cmd.checkpoint) patch.checkpoint = deepClone(cmd.checkpoint);
+      if (cmd.commands) patch.commands = deepClone(cmd.commands);
+      if (cmd.upstreamStepIds !== void 0) patch.upstreamStepIds = [...cmd.upstreamStepIds];
+      if (cmd.independentBranch !== void 0) patch.independentBranch = cmd.independentBranch;
+      writeSectionState(flow, step, secId, patch, cmd.variantId);
+      affected.push(stepId);
+    }
+    const cycle = hasStepDependencyCycle(flow.steps, secId, getActiveVariant(flow, cmd.variantId));
+    if (cycle) return { ok: false, code: "INVALID_COMMAND", reason: `\u7AD9\u9EDE\u4F9D\u8CF4\u5B58\u5728\u5FAA\u74B0\uFF1A${cycle.join(" \u2192 ")}` };
+    if (affected.length) markDownstreamNeedsReview(doc, affected[0], secId, cmd.variantId);
+    return { ok: true, affectedIds: affected };
+  }
+  if (cmd.type === "flow.step_set_commands") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const step = flow.steps.find((s) => s.id === cmd.stepId);
+    if (!step) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7AD9\u9EDE ${cmd.stepId}`, targetId: cmd.stepId };
+    const secId = cmd.sectionId ?? flow.activeSectionId;
+    writeSectionState(
+      flow,
+      step,
+      secId,
+      {
+        mode: "delta_commands",
+        commands: deepClone(cmd.commands),
+        syncState: "synced",
+        syncReason: void 0
+      },
+      cmd.variantId
+    );
+    markDownstreamNeedsReview(doc, step.id, secId, cmd.variantId);
+    return { ok: true, affectedIds: [step.id] };
+  }
+  if (cmd.type === "flow.section_add") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const id = cmd.id?.trim() || nextUid("sec");
+    if (flow.sections.some((s) => s.id === id)) {
+      return { ok: false, code: "DUPLICATE_ID", reason: `\u5207\u9762 ${id} \u5DF2\u5B58\u5728`, targetId: id };
+    }
+    flow.sections.push({
+      id,
+      name: cmd.name.trim() || `Section ${flow.sections.length + 1}`,
+      label: cmd.label,
+      baseArtboardId: cmd.baseArtboardId ?? doc.activeArtboardId
+    });
+    return { ok: true, createdIds: [id] };
+  }
+  if (cmd.type === "flow.variant_create") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const id = cmd.id?.trim() || nextUid("var");
+    if (flow.variants.some((v) => v.id === id)) {
+      return { ok: false, code: "DUPLICATE_ID", reason: `\u65B9\u6848 ${id} \u5DF2\u5B58\u5728`, targetId: id };
+    }
+    const base = getActiveVariant(flow, cmd.baseVariantId);
+    flow.variants.push({
+      id,
+      name: cmd.name.trim() || `Exp ${flow.variants.length}`,
+      baseVariantId: base?.id,
+      baseRevisionNote: cmd.baseRevisionNote,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      // Deep clone base overrides so modifying the new variant NEVER contaminates the source variant!
+      stepOverrides: base ? deepClone(base.stepOverrides) : {}
+    });
+    if (cmd.activate !== false) flow.activeVariantId = id;
+    return { ok: true, createdIds: [id] };
+  }
+  if (cmd.type === "flow.set_active") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    if (cmd.sectionId) {
+      if (!flow.sections.some((s) => s.id === cmd.sectionId)) {
+        return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u5207\u9762 ${cmd.sectionId}` };
+      }
+      flow.activeSectionId = cmd.sectionId;
+    }
+    if (cmd.variantId) {
+      if (!flow.variants.some((v) => v.id === cmd.variantId)) {
+        return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u5BE6\u9A57\u65B9\u6848 ${cmd.variantId}` };
+      }
+      flow.activeVariantId = cmd.variantId;
+    }
+    if (cmd.stepId) {
+      if (cmd.stepId !== "final" && !flow.steps.some((s) => s.id === cmd.stepId)) {
+        return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7AD9\u9EDE ${cmd.stepId}` };
+      }
+      flow.activeStepId = cmd.stepId;
+    }
+    if (cmd.viewPhase) flow.viewPhase = cmd.viewPhase;
+    return { ok: true, affectedIds: [flow.id] };
+  }
+  if (cmd.type === "design_check.upsert") {
+    if (provenance === "ai_candidate") {
+      return { ok: false, code: "PROVENANCE_PROTECTED", reason: "AI \u4E0D\u53EF\u81EA\u52D5\u65B0\u589E\u6216\u6539\u5BEB\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5\u754C\u9650\uFF08HD-24\uFF09" };
+    }
+    const r = cmd.rule;
+    if (!r.name.trim()) return { ok: false, code: "INVALID_COMMAND", reason: "\u898F\u683C\u6AA2\u67E5\u540D\u7A31\u4E0D\u53EF\u70BA\u7A7A\u767D" };
+    if (r.min !== void 0 && r.max !== void 0 && r.min > r.max) {
+      return { ok: false, code: "SPEC_RANGE_INVALID", reason: `\u4E0B\u9650 (${r.min}) \u4E0D\u53EF\u5927\u65BC\u4E0A\u9650 (${r.max})` };
+    }
+    if (!doc.designChecks) doc.designChecks = [];
+    const id = r.id?.trim() || nextUid("dchk");
+    const entry = { ...deepClone(r), id, enabled: r.enabled !== false };
+    const idx = doc.designChecks.findIndex((x) => x.id === id);
+    if (idx >= 0) {
+      doc.designChecks[idx] = entry;
+      return { ok: true, affectedIds: [id] };
+    }
+    doc.designChecks.push(entry);
+    return { ok: true, createdIds: [id] };
+  }
+  if (cmd.type === "design_check.delete") {
+    if (provenance === "ai_candidate") {
+      return { ok: false, code: "PROVENANCE_PROTECTED", reason: "AI \u4E0D\u53EF\u522A\u9664\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5\u898F\u5247\uFF08HD-24\uFF09" };
+    }
+    if (!doc.designChecks) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u898F\u683C\u898F\u5247 ${cmd.ruleId}` };
+    const idx = doc.designChecks.findIndex((x) => x.id === cmd.ruleId);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u898F\u683C\u898F\u5247 ${cmd.ruleId}`, targetId: cmd.ruleId };
+    doc.designChecks.splice(idx, 1);
+    return { ok: true, affectedIds: [cmd.ruleId] };
   }
   return null;
 }
@@ -8925,6 +9881,8 @@ function applySingleCommand(doc, cmd, provenance) {
   if (wave2Res) return wave2Res;
   const dimRes = applyDimensionCommand(doc, cmd, provenance);
   if (dimRes) return dimRes;
+  const flowRes = applyFlowCommand(doc, cmd, provenance);
+  if (flowRes) return flowRes;
   return { ok: false, code: "INVALID_COMMAND", reason: "\u672A\u652F\u63F4\u7684\u547D\u4EE4\u985E\u578B" };
 }
 var ProfileCommandBus = class {
@@ -9175,6 +10133,488 @@ function compileAi(doc, artboardId, selection, operations, module, onBlocked) {
     requireInput(onBlocked && group, result.reason);
     blocked.set(group.id, group.label + "\uFF1A" + result.reason);
   }
+}
+
+// src/features/profile/process/replayAdapter.ts
+var busCommandReplay = (baseDoc, _artboardId, commands) => {
+  const bus = new ProfileCommandBus(baseDoc);
+  const res = bus.dispatchBatch(commands, { skipHistory: true });
+  if (!res.ok) return { ok: false, reason: res.reason };
+  return { ok: true, doc: bus.getDocument() };
+};
+function resolveFlowWithBus(doc, sectionId, variantId) {
+  return resolveProcessTimeline(doc, busCommandReplay, sectionId, variantId);
+}
+
+// src/features/profile/process/specChecker.ts
+function cleanFloat(n) {
+  if (Math.abs(n) < 1e-12) return 0;
+  return Number(n.toPrecision(12));
+}
+function unitGlyph(u) {
+  return u === "um" ? "\u03BCm" : u === "A" ? "\xC5" : u === "deg" ? "\xB0" : u === "ratio" ? "" : u;
+}
+function resolveSnapshotForRule(doc, timeline, scope, stepId) {
+  if (scope === "single_doc" || !timeline) {
+    const ab2 = doc.artboards.find((a) => a.id === doc.activeArtboardId) ?? doc.artboards[0];
+    return { nodes: doc.nodes, trusted: true, artboard: ab2 };
+  }
+  const secDef = doc.processFlow?.sections.find((s) => s.id === timeline.sectionId);
+  const ab = doc.artboards.find((a) => a.id === secDef?.baseArtboardId) ?? doc.artboards[0];
+  if (scope === "final") {
+    const fv = timeline.finalView;
+    return {
+      nodes: fv.snapshot.nodes,
+      trusted: fv.isComplete || fv.lastValidStepId !== null && fv.errorCount === 0 && fv.needsReviewCount === 0,
+      untrustedReason: fv.gapSummary,
+      stepCode: "Final",
+      stepName: "Final Profile",
+      artboard: ab
+    };
+  }
+  if (!stepId) {
+    return { nodes: {}, trusted: false, untrustedReason: "\u898F\u5247\u672A\u6307\u5B9A\u76EE\u6A19\u7AD9\u9EDE", artboard: ab };
+  }
+  const st = timeline.byStepId[stepId];
+  if (!st) {
+    return { nodes: {}, trusted: false, untrustedReason: `\u627E\u4E0D\u5230\u6307\u5B9A\u7AD9\u9EDE ${stepId}`, artboard: ab };
+  }
+  const snap = scope === "step_before" ? st.before : st.after;
+  const trusted = scope === "step_before" ? !st.commandError : st.trusted && !st.isPending && !st.commandError;
+  return {
+    nodes: snap.nodes,
+    trusted,
+    untrustedReason: st.commandError ?? st.syncReason,
+    stepCode: st.stepCode,
+    stepName: st.stepName,
+    artboard: ab
+  };
+}
+function resolveSingleTerm(doc, timeline, rule, ref) {
+  if (ref.constantOffset) {
+    const c = ref.constantOffset;
+    if (!Number.isFinite(c.value)) {
+      return { ok: false, status: "insufficient_data", reason: "\u5E38\u6578\u8F38\u5165\u503C\u7121\u6548" };
+    }
+    if (!areUnitsCompatible(c.unit, rule.unit)) {
+      return { ok: false, status: "needs_review", reason: `\u5E38\u6578\u55AE\u4F4D ${c.unit} \u8207\u898F\u683C\u55AE\u4F4D ${rule.unit} \u91CF\u7DB1\u4E0D\u7B26` };
+    }
+    const val = cleanFloat(convertUnitValue(c.value, c.unit, rule.unit));
+    const label2 = c.label || c.source || "\u88FD\u7A0B\u8B8A\u66F4\u91CF";
+    return {
+      ok: true,
+      valueInTargetUnit: val,
+      sourceRef: {
+        stepId: ref.stepId,
+        label: label2,
+        valueText: `${formatPreciseNumber(c.value)} ${unitGlyph(c.unit)}`.trim()
+      },
+      exprPiece: `${label2} (${formatPreciseNumber(c.value)} ${unitGlyph(c.unit)})`
+    };
+  }
+  const termStepId = ref.stepId ?? rule.stepId;
+  const termScope = ref.stepId ? "step_after" : rule.scope;
+  const ctx = resolveSnapshotForRule(doc, timeline, termScope, termStepId);
+  const stepResolved = termStepId ? timeline?.byStepId[termStepId] : void 0;
+  const nodeCreatedAtThisStep = Boolean(ref.nodeId && stepResolved && !stepResolved.commandError && !stepResolved.isPending && stepResolved.delta.addedIds.includes(ref.nodeId));
+  if (!ctx.trusted && !nodeCreatedAtThisStep) {
+    return {
+      ok: false,
+      status: "needs_review",
+      reason: ctx.untrustedReason || "\u4F86\u6E90\u7AD9\u9EDE\u5C1A\u672A\u78BA\u8A8D\u6216\u5B58\u5728\u7570\u5E38\uFF0C\u4E0D\u53EF\u5BA3\u7A31\u5408\u683C",
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || "\u672A\u77E5\u4F86\u6E90" }
+    };
+  }
+  const node = ref.nodeId ? ctx.nodes[ref.nodeId] : void 0;
+  if (!node) {
+    return {
+      ok: false,
+      status: "insufficient_data",
+      reason: `\u627E\u4E0D\u5230\u76EE\u6A19\u7269\u4EF6\u300C${ref.label || ref.nodeId || "\u672A\u6307\u5B9A"}\u300D`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || "\u7F3A\u6F0F\u7269\u4EF6" }
+    };
+  }
+  const paramKey = ref.paramKey || "thickness";
+  const spec = node.specs?.[paramKey];
+  if (!spec) {
+    return {
+      ok: false,
+      status: "insufficient_data",
+      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u7F3A\u5C11 ${paramKey} \u5DE5\u7A0B\u8CC7\u6599`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
+    };
+  }
+  if (spec.designValue === void 0 || !Number.isFinite(spec.designValue)) {
+    return {
+      ok: false,
+      status: "insufficient_data",
+      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u50C5\u6709\u898F\u683C\u6A19\u7A31\u6216\u672A\u586B\u5BE6\u969B\u8A2D\u8A08\u503C\uFF08\u4E0D\u53EF\u62FF\u898F\u683C\u6A19\u7A31\u81EA\u8B49\u5408\u683C\uFF09`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
+    };
+  }
+  if (!areUnitsCompatible(spec.unit, rule.unit)) {
+    return {
+      ok: false,
+      status: "needs_review",
+      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u55AE\u4F4D ${spec.unit} \u8207\u898F\u683C\u55AE\u4F4D ${rule.unit} \u91CF\u7DB1\u4E0D\u7B26`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
+    };
+  }
+  const converted = cleanFloat(convertUnitValue(spec.designValue, spec.unit, rule.unit));
+  const label = ref.label || `${ctx.stepCode ? `${ctx.stepCode} ` : ""}${node.name}`;
+  return {
+    ok: true,
+    valueInTargetUnit: converted,
+    sourceRef: {
+      stepId: termStepId,
+      stepCode: ctx.stepCode,
+      nodeId: node.id,
+      paramKey,
+      label,
+      valueText: `${formatPreciseNumber(spec.designValue)} ${unitGlyph(spec.unit)}`.trim()
+    },
+    exprPiece: `${label} (${formatPreciseNumber(spec.designValue)} ${unitGlyph(spec.unit)})`
+  };
+}
+function validateCrossLayerConsistency(rule) {
+  if (rule.terms.length <= 1) return null;
+  const seenKeys = /* @__PURE__ */ new Set();
+  const sections = /* @__PURE__ */ new Set();
+  const locations = /* @__PURE__ */ new Set();
+  const directions = /* @__PURE__ */ new Set();
+  const datums = /* @__PURE__ */ new Set();
+  for (const t of rule.terms) {
+    if (t.ref.constantOffset) continue;
+    const dedupeKey = `${t.ref.stepId ?? rule.stepId ?? "cur"}::${t.ref.sectionId ?? rule.sectionId ?? ""}::${t.ref.nodeId ?? ""}::${t.ref.paramKey ?? ""}`;
+    if (seenKeys.has(dedupeKey)) {
+      return "\u5075\u6E2C\u5230\u91CD\u8907\u5F15\u7528\u540C\u4E00\u7279\u5FB5\uFF0C\u7981\u6B62\u91CD\u8907\u52A0\u7E3D";
+    }
+    seenKeys.add(dedupeKey);
+    if (t.ref.sectionId) sections.add(t.ref.sectionId);
+    if (t.ref.location) locations.add(t.ref.location);
+    if (t.ref.direction) directions.add(t.ref.direction);
+    if (t.ref.datum) datums.add(t.ref.datum);
+  }
+  if (sections.size > 1) return "\u8DE8\u4E0D\u540C\u5256\u9762\u5207\u9762\uFF0C\u4E0D\u53EF\u76F4\u63A5\u9032\u884C\u8DE8\u5C64\u904B\u7B97";
+  if (locations.size > 1) return "\u5F15\u7528\u7279\u5FB5\u4F4D\u65BC\u4E0D\u540C\u4F4D\u7F6E\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
+  if (directions.size > 1) return "\u5F15\u7528\u7279\u5FB5\u91CF\u6E2C\u65B9\u5411\u4E0D\u4E00\u81F4\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
+  if (datums.size > 1) return "\u5F15\u7528\u7279\u5FB5\u57FA\u6E96\u9762\u4E0D\u4E00\u81F4\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
+  return null;
+}
+function evaluateDistanceRule(doc, timeline, rule) {
+  if (rule.terms.length !== 2) {
+    return { ok: false, status: "needs_review", reason: "\u9593\u8DDD\u6AA2\u67E5\u9700\u660E\u78BA\u6307\u5B9A\u5169\u500B\u7279\u5FB5" };
+  }
+  const ctx = resolveSnapshotForRule(doc, timeline, rule.scope, rule.stepId);
+  if (!ctx.trusted) return { ok: false, status: "needs_review", reason: ctx.untrustedReason || "\u4F86\u6E90\u7AD9\u9EDE\u5C1A\u672A\u78BA\u8A8D" };
+  const ab = ctx.artboard;
+  if (!ab || ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0) || ab.styleOverrides?.nonUniformHint) {
+    return { ok: false, status: "insufficient_data", reason: "\u756B\u677F\u672A\u5B8C\u6210\u7B49\u6BD4\u4F8B\u6821\u6B63\uFF0C\u7121\u6CD5\u8A08\u7B97\u7269\u7406\u9593\u8DDD" };
+  }
+  const a = rule.terms[0].ref.nodeId ? ctx.nodes[rule.terms[0].ref.nodeId] : void 0;
+  const b = rule.terms[1].ref.nodeId ? ctx.nodes[rule.terms[1].ref.nodeId] : void 0;
+  if (!a || !b) return { ok: false, status: "insufficient_data", reason: "\u627E\u4E0D\u5230\u9593\u8DDD\u6AA2\u67E5\u6240\u9700\u7684\u5169\u500B\u76EE\u6A19\u7269\u4EF6" };
+  const ba = getNodeBounds(a);
+  const bb = getNodeBounds(b);
+  const dir = rule.terms[0].ref.direction ?? "horizontal";
+  let gapPx = 0;
+  if (dir === "vertical") {
+    const [top, bot] = ba.y <= bb.y ? [ba, bb] : [bb, ba];
+    gapPx = bot.y - (top.y + top.h);
+  } else {
+    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba];
+    gapPx = right.x - (left.x + left.w);
+  }
+  if (!Number.isFinite(gapPx)) return { ok: false, status: "insufficient_data", reason: "\u7121\u6CD5\u8A08\u7B97\u5E7E\u4F55\u9593\u8DDD" };
+  const um = gapPx / ab.calibration.pxPerUm;
+  const val = cleanFloat(convertUnitValue(um, "um", rule.unit));
+  return {
+    ok: true,
+    value: val,
+    expr: `\u9593\u8DDD(${a.name}, ${b.name}) = ${formatPreciseNumber(val)} ${unitGlyph(rule.unit)}`,
+    sources: [
+      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: a.id, label: a.name },
+      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: b.id, label: b.name }
+    ]
+  };
+}
+function evaluateDesignRule(doc, rule, timeline) {
+  const stepMeta = rule.stepId && timeline?.byStepId[rule.stepId] ? { stepCode: timeline.byStepId[rule.stepId].stepCode, stepName: timeline.byStepId[rule.stepId].stepName } : rule.scope === "final" ? { stepCode: "Final", stepName: "Final Profile" } : { stepCode: void 0, stepName: void 0 };
+  if (rule.enabled === false) {
+    return {
+      ruleId: rule.id,
+      ruleName: rule.name,
+      scope: rule.scope,
+      stepId: rule.stepId,
+      stepCode: stepMeta.stepCode,
+      stepName: stepMeta.stepName,
+      sectionId: rule.sectionId,
+      status: "not_applicable",
+      unit: rule.unit,
+      min: rule.min,
+      max: rule.max,
+      nominal: rule.nominal,
+      reason: "\u6B64\u898F\u5247\u5DF2\u505C\u7528",
+      expressionText: rule.name,
+      sourceRefs: []
+    };
+  }
+  if (rule.sectionId && timeline && rule.sectionId !== timeline.sectionId) {
+    return {
+      ruleId: rule.id,
+      ruleName: rule.name,
+      scope: rule.scope,
+      stepId: rule.stepId,
+      stepCode: stepMeta.stepCode,
+      stepName: stepMeta.stepName,
+      sectionId: rule.sectionId,
+      status: "not_applicable",
+      unit: rule.unit,
+      min: rule.min,
+      max: rule.max,
+      nominal: rule.nominal,
+      reason: `\u898F\u5247\u5C6C\u65BC\u5176\u4ED6\u5207\u9762 (${rule.sectionId})`,
+      expressionText: rule.name,
+      sourceRefs: []
+    };
+  }
+  if (timeline?.cycleStepIds && timeline.cycleStepIds.length > 0 && rule.scope !== "single_doc") {
+    return {
+      ruleId: rule.id,
+      ruleName: rule.name,
+      scope: rule.scope,
+      stepId: rule.stepId,
+      stepCode: stepMeta.stepCode,
+      stepName: stepMeta.stepName,
+      sectionId: rule.sectionId,
+      status: "needs_review",
+      unit: rule.unit,
+      min: rule.min,
+      max: rule.max,
+      nominal: rule.nominal,
+      reason: `\u88FD\u7A0B\u6D41\u7A0B\u5B58\u5728\u5FAA\u74B0\u4F9D\u8CF4\uFF08${timeline.cycleStepIds.join(" \u2192 ")}\uFF09\uFF0C\u7121\u6CD5\u5224\u5B9A\u5408\u683C`,
+      expressionText: rule.name,
+      sourceRefs: []
+    };
+  }
+  const consistencyErr = validateCrossLayerConsistency(rule);
+  if (consistencyErr) {
+    return {
+      ruleId: rule.id,
+      ruleName: rule.name,
+      scope: rule.scope,
+      stepId: rule.stepId,
+      stepCode: stepMeta.stepCode,
+      stepName: stepMeta.stepName,
+      sectionId: rule.sectionId,
+      status: "needs_review",
+      unit: rule.unit,
+      min: rule.min,
+      max: rule.max,
+      nominal: rule.nominal,
+      reason: consistencyErr,
+      expressionText: rule.name,
+      sourceRefs: []
+    };
+  }
+  let actualValue;
+  let exprText;
+  let sourceRefs;
+  if (rule.exprKind === "distance") {
+    const dist = evaluateDistanceRule(doc, timeline, rule);
+    if (!dist.ok) {
+      return {
+        ruleId: rule.id,
+        ruleName: rule.name,
+        scope: rule.scope,
+        stepId: rule.stepId,
+        stepCode: stepMeta.stepCode,
+        stepName: stepMeta.stepName,
+        sectionId: rule.sectionId,
+        status: dist.status,
+        unit: rule.unit,
+        min: rule.min,
+        max: rule.max,
+        nominal: rule.nominal,
+        reason: dist.reason,
+        expressionText: rule.name,
+        sourceRefs: []
+      };
+    }
+    actualValue = dist.value;
+    exprText = dist.expr;
+    sourceRefs = dist.sources;
+  } else {
+    if (!rule.terms.length) {
+      return {
+        ruleId: rule.id,
+        ruleName: rule.name,
+        scope: rule.scope,
+        stepId: rule.stepId,
+        stepCode: stepMeta.stepCode,
+        stepName: stepMeta.stepName,
+        sectionId: rule.sectionId,
+        status: "insufficient_data",
+        unit: rule.unit,
+        min: rule.min,
+        max: rule.max,
+        nominal: rule.nominal,
+        reason: "\u672A\u8A2D\u5B9A\u6AA2\u67E5\u76EE\u6A19\u7279\u5FB5",
+        expressionText: rule.name,
+        sourceRefs: []
+      };
+    }
+    let acc = 0;
+    const pieces = [];
+    sourceRefs = [];
+    for (let i = 0; i < rule.terms.length; i++) {
+      const term = rule.terms[i];
+      const res = resolveSingleTerm(doc, timeline, rule, term.ref);
+      if (!res.ok) {
+        if (res.sourceRef) sourceRefs.push(res.sourceRef);
+        return {
+          ruleId: rule.id,
+          ruleName: rule.name,
+          scope: rule.scope,
+          stepId: rule.stepId,
+          stepCode: stepMeta.stepCode,
+          stepName: stepMeta.stepName,
+          sectionId: rule.sectionId,
+          status: res.status,
+          unit: rule.unit,
+          min: rule.min,
+          max: rule.max,
+          nominal: rule.nominal,
+          reason: res.reason,
+          expressionText: pieces.join(" "),
+          sourceRefs
+        };
+      }
+      acc = cleanFloat(acc + term.sign * res.valueInTargetUnit);
+      sourceRefs.push(res.sourceRef);
+      if (i === 0) pieces.push(term.sign < 0 ? `\u2212 ${res.exprPiece}` : res.exprPiece);
+      else pieces.push(term.sign < 0 ? `\u2212 ${res.exprPiece}` : `+ ${res.exprPiece}`);
+    }
+    actualValue = acc;
+    exprText = `${pieces.join(" ")} = ${formatPreciseNumber(actualValue)} ${unitGlyph(rule.unit)}`.trim();
+  }
+  const hasLimits = rule.min !== void 0 || rule.max !== void 0;
+  const scale = Math.max(1, Math.abs(actualValue), Math.abs(rule.min ?? 0), Math.abs(rule.max ?? 0));
+  const eps = 1e-12 * scale;
+  const deltaToNominal = rule.nominal !== void 0 ? cleanFloat(actualValue - rule.nominal) : void 0;
+  let status;
+  let violationAmount;
+  let violationSide;
+  let reason;
+  if (!hasLimits) {
+    status = "reference_only";
+    reason = deltaToNominal !== void 0 ? `\u50C5\u4F9B\u5C0D\u7167\uFF08\u7121\u5141\u6536\u4E0A\u4E0B\u9650\uFF0C\u8207\u6A19\u7A31\u5DEE ${deltaToNominal > 0 ? "+" : ""}${formatPreciseNumber(deltaToNominal)} ${unitGlyph(rule.unit)}\uFF09` : "\u50C5\u4F9B\u5C0D\u7167\uFF08\u672A\u8A2D\u5B9A\u5141\u6536\u4E0A\u4E0B\u9650\uFF09";
+  } else if (rule.max !== void 0 && actualValue - rule.max > eps) {
+    status = "ng";
+    violationAmount = cleanFloat(actualValue - rule.max);
+    violationSide = "above";
+    reason = `\u8D85\u51FA\u4E0A\u9650 ${formatPreciseNumber(violationAmount)} ${unitGlyph(rule.unit)}\uFF08\u5BE6\u969B ${formatPreciseNumber(actualValue)} > \u4E0A\u9650 ${formatPreciseNumber(rule.max)} ${unitGlyph(rule.unit)}\uFF09`;
+  } else if (rule.min !== void 0 && rule.min - actualValue > eps) {
+    status = "ng";
+    violationAmount = cleanFloat(rule.min - actualValue);
+    violationSide = "below";
+    reason = `\u4F4E\u65BC\u4E0B\u9650 ${formatPreciseNumber(violationAmount)} ${unitGlyph(rule.unit)}\uFF08\u5BE6\u969B ${formatPreciseNumber(actualValue)} < \u4E0B\u9650 ${formatPreciseNumber(rule.min)} ${unitGlyph(rule.unit)}\uFF09`;
+  } else {
+    status = "pass";
+    reason = "\u7B26\u5408\u8A2D\u8A08\u898F\u683C\u754C\u9650";
+  }
+  return {
+    ruleId: rule.id,
+    ruleName: rule.name,
+    scope: rule.scope,
+    stepId: rule.stepId,
+    stepCode: stepMeta.stepCode,
+    stepName: stepMeta.stepName,
+    sectionId: rule.sectionId,
+    status,
+    actualValue,
+    unit: rule.unit,
+    min: rule.min,
+    max: rule.max,
+    nominal: rule.nominal,
+    deltaToNominal,
+    violationAmount,
+    violationSide,
+    reason,
+    expressionText: exprText,
+    sourceRefs
+  };
+}
+function evaluateAllDesignChecks(doc, timeline) {
+  const rules = doc.designChecks ?? [];
+  const results = rules.map((r) => evaluateDesignRule(doc, r, timeline));
+  const ngCount = results.filter((r) => r.status === "ng").length;
+  const needsReviewCount = results.filter((r) => r.status === "needs_review").length;
+  const insufficientCount = results.filter((r) => r.status === "insufficient_data").length;
+  const referenceOnlyCount = results.filter((r) => r.status === "reference_only").length;
+  const passCount = results.filter((r) => r.status === "pass").length;
+  const applicableCheckedCount = results.filter((r) => r.status !== "not_applicable").length;
+  const finalNgCount = results.filter((r) => r.status === "ng" && r.scope === "final").length;
+  const intermediateNgCount = results.filter((r) => r.status === "ng" && r.scope !== "final").length;
+  const allCheckedPassed = applicableCheckedCount > 0 && ngCount === 0 && needsReviewCount === 0 && insufficientCount === 0 && passCount > 0;
+  let statusBanner = "\u5C1A\u672A\u8A2D\u5B9A\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5";
+  if (ngCount > 0) {
+    const parts = [`NG ${ngCount}`];
+    if (intermediateNgCount > 0) parts.push(`\u4E2D\u9593\u7AD9 ${intermediateNgCount}`);
+    if (finalNgCount > 0) parts.push(`Final ${finalNgCount}`);
+    if (needsReviewCount > 0) parts.push(`\u5F85\u6838\u5C0D ${needsReviewCount}`);
+    statusBanner = parts.join(" \xB7 ");
+  } else if (needsReviewCount > 0 || insufficientCount > 0) {
+    statusBanner = `\u5F85\u6838\u5C0D ${needsReviewCount + insufficientCount} \xB7 \u5DF2\u901A\u904E ${passCount}`;
+  } else if (allCheckedPassed) {
+    statusBanner = `\u5DF2\u6AA2\u9805\u76EE\u7B26\u5408 (${passCount}/${applicableCheckedCount})`;
+  } else if (referenceOnlyCount > 0) {
+    statusBanner = `\u50C5\u4F9B\u5C0D\u7167 ${referenceOnlyCount} \u9805\uFF08\u7121\u5141\u6536\u754C\u9650\uFF09`;
+  }
+  return {
+    results,
+    ngCount,
+    needsReviewCount,
+    insufficientCount,
+    referenceOnlyCount,
+    passCount,
+    applicableCheckedCount,
+    finalNgCount,
+    intermediateNgCount,
+    allCheckedPassed,
+    statusBanner
+  };
+}
+function diffDesignChecks(before, after) {
+  const prevMap = new Map(before.results.map((r) => [r.ruleId, r]));
+  const newNg = [];
+  const persistentNg = [];
+  const resolvedNg = [];
+  const needsReview = [];
+  for (const cur of after.results) {
+    const prev = prevMap.get(cur.ruleId);
+    if (cur.status === "ng") {
+      if (prev?.status === "ng") persistentNg.push(cur);
+      else newNg.push(cur);
+    } else if (cur.status === "needs_review" || cur.status === "insufficient_data") {
+      needsReview.push(cur);
+    }
+    if (prev?.status === "ng" && cur.status !== "ng") {
+      resolvedNg.push(cur);
+    }
+  }
+  const parts = [];
+  if (newNg.length) parts.push(`\u65B0\u589E NG ${newNg.length}`);
+  if (persistentNg.length) parts.push(`\u6301\u7E8C NG ${persistentNg.length}`);
+  if (resolvedNg.length) parts.push(`\u5DF2\u89E3\u9664 ${resolvedNg.length}`);
+  if (needsReview.length) parts.push(`\u5F85\u6838\u5C0D ${needsReview.length}`);
+  return {
+    newNg,
+    persistentNg,
+    resolvedNg,
+    needsReview,
+    summaryText: parts.length ? parts.join(" \xB7 ") : "\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5\u72C0\u614B\u7121\u8B8A\u5316"
+  };
 }
 
 // src/features/profile/headless/schema.ts
@@ -9528,6 +10968,56 @@ var COMMAND_SCHEMAS = [
       paramKey: { type: "string", description: "\u898F\u683C\u53C3\u6578\u9375" },
       measurementId: { type: "string", description: "\u5BE6\u6E2C\u7D00\u9304 ID" }
     }
+  },
+  {
+    type: "flow.init",
+    description: "\u70BA\u6587\u4EF6\u5EFA\u7ACB\u88FD\u7A0B\u7AD9\u5E8F\u6642\u9593\u8EF8\uFF08\u53EF\u9078\u5F9E\u76EE\u524D\u756B\u677F\u5EFA\u7ACB\u521D\u59CB\u57FA\u6E96\u7AD9\uFF09",
+    aiAllowed: false,
+    required: ["name"],
+    properties: {
+      name: { type: "string", description: "\u6D41\u7A0B\u540D\u7A31" },
+      seedFromCurrentArtboard: { type: "boolean", description: "\u662F\u5426\u4EE5\u76EE\u524D\u756B\u677F\u5EFA\u7ACB\u9996\u7AD9\u6AA2\u67E5\u9EDE" }
+    }
+  },
+  {
+    type: "flow.import_steps",
+    description: "\u532F\u5165\u6709\u5E8F\u88FD\u7A0B\u7AD9\u8868\uFF08\u4EE5\u7A69\u5B9A\u8B58\u5225\u8207 sourceKey \u914D\u5C0D\uFF0C\u4FDD\u7559\u524D\u5C0E\u96F6\u8207\u91CD\u8907\u7AD9\u540D\uFF09",
+    aiAllowed: false,
+    required: ["rows"],
+    properties: {
+      rows: { type: "array", description: "\u6709\u5E8F\u7AD9\u9EDE\u6E05\u55AE" },
+      defaultMode: { type: "string", description: "\u65B0\u7AD9\u9810\u8A2D\u72C0\u614B\uFF08\u9810\u8A2D pending\uFF0C\u4E0D\u53EF\u507D\u88DD\u5B8C\u6210\uFF09" }
+    }
+  },
+  {
+    type: "flow.step_set_commands",
+    description: "\u70BA\u6307\u5B9A\u7AD9\u9EDE\u8207\u5207\u9762\u8A2D\u5B9A\u53EF\u91CD\u64AD\u5E7E\u4F55\u547D\u4EE4\uFF08AI \u5019\u9078\u9694\u96E2\u9A57\u8B49\uFF0C\u4E0D\u8986\u5BEB\u4EBA\u5DE5\u7AD9\u6216\u56FA\u5B9A\u57FA\u6E96\uFF09",
+    aiAllowed: true,
+    required: ["stepId", "commands"],
+    properties: {
+      stepId: { type: "string", description: "\u7A69\u5B9A\u7AD9\u9EDE\u8B58\u5225\u78BC" },
+      sectionId: { type: "string", description: "\u5207\u9762\u8B58\u5225\u78BC\uFF08\u7701\u7565\u70BA\u76EE\u524D\u5207\u9762\uFF09" },
+      commands: { type: "array", description: "SemanticCommand[]" }
+    }
+  },
+  {
+    type: "flow.variant_create",
+    description: "\u5F9E\u56FA\u5B9A\u57FA\u6E96\u5EFA\u7ACB\u7368\u7ACB\u5BE6\u9A57\u65B9\u6848\uFF08\u4FEE\u6539\u5BE6\u9A57\u4E0D\u6C61\u67D3\u539F\u59CB\u7248\u672C\uFF09",
+    aiAllowed: false,
+    required: ["name"],
+    properties: {
+      name: { type: "string", description: "\u5BE6\u9A57\u65B9\u6848\u540D\u7A31\uFF08\u5982 Exp A\uFF09" },
+      baseVariantId: { type: "string", description: "\u4F86\u6E90\u57FA\u6E96\u65B9\u6848 ID" }
+    }
+  },
+  {
+    type: "design_check.upsert",
+    description: "\u5EFA\u7ACB\u6216\u66F4\u65B0\u8DE8 Layer / \u8DE8\u7AD9 / Final \u8A2D\u8A08\u898F\u683C\u6AA2\u67E5\u898F\u5247\uFF08AI \u7981\u6B62\u81EA\u52D5\u4FEE\u6539\u754C\u9650\uFF09",
+    aiAllowed: false,
+    required: ["rule"],
+    properties: {
+      rule: { type: "object", description: "DesignSpecRule \u5B9A\u7FA9" }
+    }
   }
 ];
 
@@ -9563,6 +11053,19 @@ function handleRequest(req) {
       document: res.document ?? null
     };
   }
+  if (req.action === "evaluate_checks") {
+    const valid = validateDocument(req.document);
+    if (!valid.ok || !valid.document) {
+      return { ok: false, error: { ok: false, code: "INVALID_COMMAND", reason: valid.errors.join("\uFF1B") || "\u7121\u6548\u7684\u6587\u4EF6" } };
+    }
+    const timeline = resolveFlowWithBus(valid.document);
+    const designChecks = evaluateAllDesignChecks(valid.document, timeline);
+    return {
+      ok: true,
+      designChecks,
+      finalView: timeline?.finalView ?? null
+    };
+  }
   if (req.action === "dispatch" || req.action === "compile") {
     const valid = validateDocument(req.document);
     if (!valid.ok || !valid.document) {
@@ -9585,16 +11088,23 @@ function handleRequest(req) {
       };
     }
     const provenance = req.provenance ?? "ai_candidate";
+    const hasChecks = Boolean((valid.document.designChecks?.length ?? 0) > 0 || valid.document.processFlow);
+    const checksBefore = hasChecks ? evaluateAllDesignChecks(valid.document, resolveFlowWithBus(valid.document)) : null;
     const bus = new ProfileCommandBus(valid.document);
     const res = bus.dispatchBatch(req.commands, { provenance, seed: req.seed });
     if (!res.ok) {
       return { ok: false, error: res };
     }
     const nextDoc = bus.getDocument();
+    const hasChecksAfter = Boolean((nextDoc.designChecks?.length ?? 0) > 0 || nextDoc.processFlow);
+    const checksAfter = hasChecksAfter ? evaluateAllDesignChecks(nextDoc, resolveFlowWithBus(nextDoc)) : null;
+    const checkDelta = checksBefore && checksAfter ? diffDesignChecks(checksBefore, checksAfter) : null;
     return {
       ok: true,
       result: res,
       document: nextDoc,
+      designChecks: checksAfter,
+      designCheckDelta: checkDelta,
       summary: {
         commandCount: req.commands.length,
         createdCount: res.createdIds?.length ?? 0,
@@ -9602,7 +11112,8 @@ function handleRequest(req) {
         createdIds: res.createdIds ?? [],
         affectedIds: res.affectedIds ?? [],
         nodeCount: Object.keys(nextDoc.nodes).length,
-        artboardCount: nextDoc.artboards.length
+        artboardCount: nextDoc.artboards.length,
+        ngCount: checksAfter?.ngCount ?? 0
       }
     };
   }

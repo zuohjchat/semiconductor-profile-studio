@@ -392,3 +392,26 @@ export async function exportPptxBlob(
   scope.signal.throwIfAborted()
   return { blob, meta }
 }
+
+export interface ParsedFlowTableResponse {
+  sheet: string
+  availableSheets: string[]
+  headers: string[]
+  columnMap: Record<string, number>
+  rows: import('./process/engine').ReimportStepInput[]
+  issues: Array<{ row: number; sheet: string; severity: string; reason: string }>
+  summary: { totalParsed: number; issueCount: number; duplicateNameCount: number }
+}
+
+export async function parseFlowTable(payload: {
+  filename: string
+  contentBase64: string
+  sheet?: string
+  columnMap?: Record<string, number>
+}): Promise<ParsedFlowTableResponse> {
+  return callJson<ParsedFlowTableResponse>('/api/profile/flow-table/parse', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    write: false,
+  })
+}

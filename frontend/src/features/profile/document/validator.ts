@@ -111,6 +111,13 @@ export function validateDocument(raw: unknown): ValidationResult {
   if (Array.isArray(doc.bindings) && hasBindingCycle(doc.bindings)) {
     errors.push('依附關係表 (bindings) 存在循環引用')
   }
+  if (doc.processFlow && Array.isArray(doc.processFlow.steps)) {
+    const stepIds = new Set<string>()
+    for (const s of doc.processFlow.steps) {
+      if (!s?.id || stepIds.has(s.id)) errors.push(`製程站點 ID 重複或無效: ${s?.id ?? ''}`)
+      stepIds.add(s?.id ?? '')
+    }
+  }
 
   if (errors.length) return { ok: false, errors, warnings }
   return { ok: true, errors, warnings, document: doc }

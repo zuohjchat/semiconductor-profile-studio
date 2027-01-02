@@ -39,6 +39,12 @@ export interface EngineeringSpec {
   min?: number
   max?: number
   unit: SpecUnit
+  /** Independent actual design value separated from requirement bounds (HD-24 / 4.1) */
+  designValue?: number
+  /** Optional location/direction/datum metadata for cross-layer design checks */
+  location?: string
+  sourceRef?: string
+  version?: string
   sharedVarId?: string | null
   provenance?: ProvenanceRecord
   /** Legacy single measurement record (kept for backward compatibility) */
@@ -376,5 +382,9 @@ export interface ProfileDocument {
   components: SavedComponent[]
   sharedSpecs?: Record<string, SharedSpecVariable>
   dimensionGroups?: DimensionGroup[]
+  /** Optional Phase 4 Wave 1 multi-step process timeline model */
+  processFlow?: import('../process/types').ProcessFlowModel
+  /** Optional Phase 4 Wave 1 design specification check rules (single-doc, per-step, cross-layer, final) */
+  designChecks?: import('../process/types').DesignSpecRule[]
   provenance: ProvenanceRecord
 }

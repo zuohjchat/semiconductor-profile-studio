@@ -192,6 +192,11 @@ def sanitize_for_public_publish(
     raw_comps = doc.get("components") if isinstance(doc.get("components"), list) else []
     if raw_comps:
         removed_items.append(f"個人未用元件庫（共 {len(raw_comps)} 個）")
+    if isinstance(doc.get("processFlow"), dict):
+        step_cnt = len(doc["processFlow"].get("steps") or [])
+        removed_items.append(f"私有製程站表與快照（共 {step_cnt} 站，已於公版完全剝離）")
+    if isinstance(doc.get("designChecks"), list) and doc["designChecks"]:
+        removed_items.append(f"私有設計規格檢查規則（共 {len(doc['designChecks'])} 條，已於公版完全剝離）")
     raw_bindings = doc.get("bindings") if isinstance(doc.get("bindings"), list) else []
     clean_bindings = [
         _scalars(b, ("id", "sourceId", "targetId", "edgeSegmentId", "offset", "constraint", "detached")) for b in raw_bindings

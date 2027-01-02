@@ -47,15 +47,33 @@ export function calibrate(r: ReferenceImage, points: Pair, length: number, unit:
   }
 }
 
+function cleanFloat(n: number): number {
+  if (Math.abs(n) < 1e-12) return 0
+  return Number(n.toPrecision(12))
+}
+
+export function formatPreciseNumber(n: number): string {
+  const abs = Math.abs(n)
+  if (abs === 0) return '0'
+  if (abs < 0.01) return String(Number(n.toPrecision(6)))
+  if (Number.isInteger(n)) return String(n)
+  return String(Number(n.toFixed(4)))
+}
+
 export function deviation(nm: number | undefined, spec: EngineeringSpec, matched: boolean) {
   if (!matched || !positive(nm) || !['nm', 'um', 'A'].includes(spec.unit)) return
   const k = spec.unit === 'um' ? 1000 : spec.unit === 'A' ? 0.1 : 1
   const { nominal, min, max } = spec
   if ([nominal, min, max].some(v => v !== undefined && !Number.isFinite(v)) ||
       (min !== undefined && max !== undefined && min > max)) return
-  const delta = nominal === undefined ? undefined : Number((nm - nominal * k).toFixed(4))
-  const above = max === undefined ? undefined : Number(Math.max(0, nm - max * k).toFixed(4))
-  const below = min === undefined ? undefined : Number(Math.max(0, min * k - nm).toFixed(4))
+  const scale = Math.max(1, Math.abs(nm), Math.abs((nominal ?? 0) * k), Math.abs((min ?? 0) * k), Math.abs((max ?? 0) * k))
+  const eps = 1e-12 * scale
+  const rawDelta = nominal === undefined ? undefined : nm - nominal * k
+  const rawAbove = max === undefined ? undefined : nm - max * k
+  const rawBelow = min === undefined ? undefined : min * k - nm
+  const delta = rawDelta === undefined ? undefined : (Math.abs(rawDelta) <= eps ? 0 : cleanFloat(rawDelta))
+  const above = rawAbove === undefined ? undefined : (rawAbove > eps ? cleanFloat(rawAbove) : 0)
+  const below = rawBelow === undefined ? undefined : (rawBelow > eps ? cleanFloat(rawBelow) : 0)
   return { delta, above, below }
 }
 
@@ -70,7 +88,7 @@ export interface SpecMeasurementItem {
   unit: EngineeringSpec['unit']
   rawText: string
   matched: boolean
-  status: 'pass' | 'above' | 'below' | 'uncalibrated'
+  status: 'pass' | 'above' | 'below' | 'reference_only' | 'unit_mismatch' | 'uncalibrated'
   diff?: ReturnType<typeof deviation>
 }
 
@@ -78,23 +96,48 @@ function formatUnitDisplay(unit: EngineeringSpec['unit']): string {
   return unit === 'um' ? 'μm' : unit === 'A' ? 'Å' : unit === 'deg' ? '°' : unit === 'ratio' ? '' : unit
 }
 
+const LENGTH_UNIT_SET = new Set<EngineeringSpec['unit']>(['nm', 'um', 'A'])
+
 function buildMeasurementItem(
   id: string,
   obs: NonNullable<EngineeringSpec['measurement']>,
   source: 'legacy' | 'external',
   spec: EngineeringSpec,
 ): SpecMeasurementItem {
+  const obsIsLen = LENGTH_UNIT_SET.has(obs.unit)
+  const specIsLen = LENGTH_UNIT_SET.has(spec.unit)
+  const unitCompatible = (obsIsLen && specIsLen) || obs.unit === spec.unit
   const k = obs.unit === 'um' ? 1000 : obs.unit === 'nm' ? 1 : obs.unit === 'A' ? 0.1 : 0
   const calibrated = obs.calibrated !== false
-  const nm = calibrated && k && positive(obs.value) ? Number((obs.value * k).toFixed(4)) : undefined
-  const diff = deviation(nm, spec, calibrated)
-  const status: SpecMeasurementItem['status'] = !calibrated || !diff
-    ? 'uncalibrated'
-    : (diff.above ?? 0) > 0
-      ? 'above'
-      : (diff.below ?? 0) > 0
-        ? 'below'
-        : 'pass'
+  // Keep full floating-point precision before comparing against bounds; never round before judgment!
+  const nm = calibrated && k && positive(obs.value) ? cleanFloat(obs.value * k) : undefined
+  const diff = unitCompatible && specIsLen ? deviation(nm, spec, calibrated) : undefined
+  const hasLimits = spec.min !== undefined || spec.max !== undefined
+
+  let status: SpecMeasurementItem['status']
+  if (!calibrated) {
+    status = 'uncalibrated'
+  } else if (!unitCompatible) {
+    status = 'unit_mismatch'
+  } else if (!diff) {
+    // Non-length same-unit comparison (e.g. deg vs deg)
+    if (obs.unit === spec.unit && Number.isFinite(obs.value)) {
+      const eps = 1e-12 * Math.max(1, Math.abs(obs.value), Math.abs(spec.min ?? 0), Math.abs(spec.max ?? 0))
+      if (spec.max !== undefined && obs.value - spec.max > eps) status = 'above'
+      else if (spec.min !== undefined && spec.min - obs.value > eps) status = 'below'
+      else status = hasLimits ? 'pass' : 'reference_only'
+    } else {
+      status = 'uncalibrated'
+    }
+  } else if ((diff.above ?? 0) > 0) {
+    status = 'above'
+  } else if ((diff.below ?? 0) > 0) {
+    status = 'below'
+  } else if (!hasLimits) {
+    status = 'reference_only'
+  } else {
+    status = 'pass'
+  }
   const unitDisp = formatUnitDisplay(obs.unit)
   const location = obs.location?.trim() || ''
   const sourceName = obs.source?.trim() || '外部實測'
@@ -108,7 +151,7 @@ function buildMeasurementItem(
     rawValue: obs.value,
     unit: obs.unit,
     rawText: `${obs.value} ${unitDisp}`.trim(),
-    matched: calibrated,
+    matched: calibrated && unitCompatible,
     status,
     diff,
   }
