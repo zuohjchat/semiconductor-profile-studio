@@ -204,6 +204,7 @@ export function createStudioStore() {
   const initialTemplate: TemplateKey = 'dtmos'
   const bus = new ProfileCommandBus(createTemplateDocument(initialTemplate))
   const version = ref(0)
+  const docEpoch = ref(0)
 
   const ui = reactive({
     templateKey: initialTemplate as TemplateKey,
@@ -272,8 +273,9 @@ export function createStudioStore() {
       return res
     }
     version.value++
-    if (res.createdIds?.length && cmd.type !== 'doc.create_artboard' && cmd.type !== 'component.save') {
-      ui.selectedIds = [...res.createdIds]
+    const createdNodeIds = (res.createdIds ?? []).filter((id) => Boolean(bus.getDocument().nodes[id]))
+    if (createdNodeIds.length && cmd.type !== 'doc.create_artboard' && cmd.type !== 'component.save') {
+      ui.selectedIds = createdNodeIds
     }
     if (cmd.type === 'node.delete') {
       ui.selectedIds = ui.selectedIds.filter((id) => Boolean(bus.getDocument().nodes[id]))
@@ -309,6 +311,7 @@ export function createStudioStore() {
     const next = createTemplateDocument(key)
     bus.replaceDocument(next, false)
     version.value++
+    docEpoch.value++
     ui.selectedIds = key === 'dtmos' ? ['gate_tr'] : key === 'splitgate' ? ['sg_t2'] : []
     ui.editingGroupId = null
     showToast(`已載入：${next.name}`)
@@ -324,6 +327,7 @@ export function createStudioStore() {
       }
       bus.replaceDocument(res.document, false)
       version.value++
+      docEpoch.value++
       ui.selectedIds = []
       showToast(res.warnings[0] ?? `已載入專案檔：${res.document.name}`)
       return true
@@ -346,6 +350,7 @@ export function createStudioStore() {
   function loadDocument(nextDoc: ProfileDocument, dirty = false) {
     bus.replaceDocument(nextDoc, dirty)
     version.value++
+    docEpoch.value++
     ui.selectedIds = []
     ui.editingGroupId = null
   }
@@ -395,15 +400,17 @@ export function createStudioStore() {
     ui.autoDimSelectedKeys = []
   }
 
-  function syncActiveArtboardView(artboardId: string, nodeIds: string[], nodes: Record<string, ProfileNode>) {
-    const d = bus.getDocument()
-    const ab = d.artboards.find((a) => a.id === artboardId) ?? d.artboards[0]
-    if (!ab) return
-    for (const [nid, n] of Object.entries(nodes)) {
-      d.nodes[nid] = deepClone(n)
-    }
-    ab.nodeIds = [...nodeIds]
+  function setFlowView(patch: {
+    sectionId?: string
+    variantId?: string
+    stepId?: string
+    viewPhase?: 'after' | 'before' | 'delta'
+  }): boolean {
+    if (!bus.setFlowView(patch)) return false
     version.value++
+    ui.selectedIds = ui.selectedIds.filter((id) => Boolean(bus.getDocument().nodes[id]))
+    closeAutoDimPreview()
+    return true
   }
 
   function switchArtboard(id: string) {
@@ -422,6 +429,7 @@ export function createStudioStore() {
   return {
     ui,
     doc,
+    docEpoch,
     activeArtboard,
     activeNodes,
     canUndo,
@@ -443,7 +451,7 @@ export function createStudioStore() {
     openAutoDimPreview,
     closeAutoDimPreview,
     switchArtboard,
-    syncActiveArtboardView,
+    setFlowView,
     showToast,
     resetAll,
   }

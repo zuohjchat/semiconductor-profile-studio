@@ -1,11 +1,20 @@
 import { applyReference } from './reference'
 import type { BranchNode, GroupNode, ProfileDocument, ProfileNode, ProvenanceSource, TrenchNode } from '../document/types'
-import { cloneSubgraph, expandWithGroupDescendants, extractInternalBindings } from './cloneHelper'
+import { applyComponentCommand } from './componentHandlers'
+import { cloneSubgraph, expandWithGroupDescendants } from './cloneHelper'
 import { checkAiCommandGuard } from './provenanceGuard'
 import { aiRestriction, validateAiResult } from './aiSafety'
 import { applyWave2Command } from './wave2Handlers'
 import { applyDimensionCommand, assignUniqueNumbersToClonedDimensions, refreshDimensionNodeLabel } from './dimensionHandlers'
 import { applyFlowCommand } from '../process/flowHandlers'
+import {
+  checkFlowEditGuard,
+  isCanvasStepEditCommand,
+  isMultiIdGeneratorCommand,
+  persistCanvasEditsToActiveStep,
+  projectFlowActiveStepOnDoc,
+  recordExecutedStepCommand,
+} from '../process/stepBridge'
 import { detachDimensionsForRemovedTargets, detachParametricDimensionsOnConvert, syncDimensionsForNodes } from '../annotations/specDimensions'
 import { applyAlignment, applyAutoTidy, applyBooleanOp, applyZOrder, convertNodeToPath, deepClone, getActiveArtboard, getNodeBounds, isDescendantOf, mirrorNodeX, nextUid, shiftNode, validateNodeGeometry, withReplayIds } from './operations'
 import type { CommandResult, DispatchOptions, SemanticCommand } from './types'
@@ -218,7 +227,8 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   if (cmd.type === 'node.group') {
     const validIds = cmd.ids.filter((id) => Boolean(doc.nodes[id]))
     if (validIds.length < 2) return { ok: false, code: 'INVALID_COMMAND', reason: '建立群組至少需要選取 2 個物件' }
-    const gid = nextUid('grp')
+    const gid = cmd.id?.trim() || nextUid('grp')
+    if (doc.nodes[gid]) return { ok: false, code: 'DUPLICATE_ID', reason: `群組 ID「${gid}」已存在`, targetId: gid }
     doc.nodes[gid] = {
       id: gid, type: 'group', name: cmd.name ?? `元件群組 (${validIds.length})`,
       childIds: validIds, visible: true, locked: false, provenance: { source: provenance },
@@ -228,7 +238,8 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     return { ok: true, createdIds: [gid] }
   }
   if (cmd.type === 'node.create_group') {
-    const gid = nextUid('grp')
+    const gid = cmd.id?.trim() || nextUid('grp')
+    if (doc.nodes[gid]) return { ok: false, code: 'DUPLICATE_ID', reason: `群組 ID「${gid}」已存在`, targetId: gid }
     doc.nodes[gid] = {
       id: gid, type: 'group', name: cmd.name ?? '空白群組資料夾',
       childIds: [], collapsed: false, visible: true, locked: false, provenance: { source: provenance },
@@ -303,59 +314,8 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
     if (res.ok && res.affectedIds?.length) syncDimensionsForNodes(doc, res.affectedIds)
     return res
   }
-  if (cmd.type === 'component.save') {
-    const valid = expandWithGroupDescendants(doc, cmd.ids)
-    if (!valid.length) return { ok: false, code: 'INVALID_COMMAND', reason: '請先選取至少一個物件再存為個人元件' }
-    const boxes = valid.filter((n) => n.type !== 'group').map(getNodeBounds)
-    const minX = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0
-    const minY = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0
-    const compId = nextUid('comp')
-    const validIdSet = new Set(valid.map((n) => n.id))
-    const internalBindings = extractInternalBindings(doc.bindings, validIdSet)
-    const shifted = valid.map((n) => {
-      const c = shiftNode(n, -minX, -minY)
-      if (c.parentId && !validIdSet.has(c.parentId)) c.parentId = null
-      if (c.type === 'group') c.childIds = c.childIds.filter((cid) => validIdSet.has(cid))
-      if (c.type === 'branch' && c.attachTrenchId && !validIdSet.has(c.attachTrenchId)) c.attachTrenchId = null
-      if (c.type === 'callout' && c.targetNodeId && !validIdSet.has(c.targetNodeId)) c.targetNodeId = undefined
-      return c
-    })
-    doc.components.push({
-      id: compId,
-      name: cmd.name.trim() || `我的元件 ${doc.components.length + 1}`,
-      nodes: shifted,
-      bindings: internalBindings,
-    })
-    return { ok: true, createdIds: [compId] }
-  }
-  if (cmd.type === 'component.insert') {
-    const comp = doc.components.find((c) => c.id === cmd.componentId)
-    if (!comp) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定的個人元件' }
-    const targetAb = getActiveArtboard(doc, cmd.artboardId)
-    const ox = cmd.x ?? Math.round(targetAb.width * 0.35)
-    const oy = cmd.y ?? Math.round(targetAb.height * 0.3)
-    const cloned = cloneSubgraph(
-      comp.nodes,
-      comp.bindings ?? [],
-      (orig) => shiftNode(orig, ox, oy),
-      { source: provenance, note: `由個人元件「${comp.name}」插入` },
-    )
-    const created: string[] = []
-    for (const copy of cloned.nodes) {
-      doc.nodes[copy.id] = copy
-      targetAb.nodeIds.push(copy.id)
-      created.push(copy.id)
-    }
-    doc.bindings.push(...cloned.bindings)
-    assignUniqueNumbersToClonedDimensions(doc, ab.id, created)
-    return { ok: true, createdIds: created }
-  }
-  if (cmd.type === 'component.delete') {
-    const idx = doc.components.findIndex((c) => c.id === cmd.componentId)
-    if (idx < 0) return { ok: false, code: 'NOT_FOUND', reason: '找不到指定的個人元件' }
-    doc.components.splice(idx, 1)
-    return { ok: true, affectedIds: [cmd.componentId] }
-  }
+  const compRes = applyComponentCommand(doc, cmd, provenance)
+  if (compRes) return compRes
   const wave2Res = applyWave2Command(doc, cmd, provenance)
   if (wave2Res) return wave2Res
   const dimRes = applyDimensionCommand(doc, cmd, provenance)
@@ -363,6 +323,16 @@ function applySingleCommand(doc: ProfileDocument, cmd: SemanticCommand, provenan
   const flowRes = applyFlowCommand(doc, cmd, provenance)
   if (flowRes) return flowRes
   return { ok: false, code: 'INVALID_COMMAND', reason: '未支援的命令類型' }
+}
+
+function replayMiniDocWithBus(
+  mini: ProfileDocument,
+  _abId: string,
+  cmds: SemanticCommand[],
+): { ok: true; doc: ProfileDocument } | { ok: false; reason: string } {
+  const b = new ProfileCommandBus(mini)
+  const r = b.dispatchBatch(cmds, { skipHistory: true })
+  return r.ok ? { ok: true, doc: b.getDocument() } : { ok: false, reason: r.reason }
 }
 
 export class ProfileCommandBus {
@@ -380,6 +350,7 @@ export class ProfileCommandBus {
 
   replaceDocument(nextDoc: ProfileDocument, dirty = false): void {
     this.doc = deepClone(nextDoc)
+    if (this.doc.processFlow) projectFlowActiveStepOnDoc(this.doc, replayMiniDocWithBus)
     this.undoStack = []
     this.redoStack = []
     this.dirtyFlag = dirty
@@ -388,6 +359,7 @@ export class ProfileCommandBus {
   applySavedDocument(nextDoc: ProfileDocument): void {
     const snapshot = deepClone(this.doc)
     this.doc = deepClone(nextDoc)
+    if (this.doc.processFlow) projectFlowActiveStepOnDoc(this.doc, replayMiniDocWithBus)
     this.recordUndo(snapshot)
     this.dirtyFlag = false
   }
@@ -402,6 +374,26 @@ export class ProfileCommandBus {
     if (!this.doc.artboards.some((a) => a.id === id)) return false
     if (this.doc.activeArtboardId === id) return true
     this.doc = { ...this.doc, activeArtboardId: id }
+    return true
+  }
+
+  setFlowView(patch: {
+    sectionId?: string
+    variantId?: string
+    stepId?: string
+    viewPhase?: 'after' | 'before' | 'delta'
+  }): boolean {
+    const flow = this.doc.processFlow
+    if (!flow) return false
+    if (patch.sectionId && !flow.sections.some((s) => s.id === patch.sectionId)) return false
+    if (patch.variantId && !flow.variants.some((v) => v.id === patch.variantId)) return false
+    if (patch.stepId && patch.stepId !== 'final' && !flow.steps.some((s) => s.id === patch.stepId)) return false
+    if (patch.sectionId) flow.activeSectionId = patch.sectionId
+    if (patch.variantId) flow.activeVariantId = patch.variantId
+    if (patch.stepId) flow.activeStepId = patch.stepId
+    if (patch.viewPhase) flow.viewPhase = patch.viewPhase
+    projectFlowActiveStepOnDoc(this.doc, replayMiniDocWithBus)
+    this.doc = { ...this.doc }
     return true
   }
 
@@ -423,15 +415,40 @@ export class ProfileCommandBus {
     const provenance = opts.provenance ?? 'user_specified'
     const createdIds: string[] = []
     const affectedIds: string[] = []
+    const warnings: string[] = []
 
+    const hasFlowCmd = cmds.some((c) => c.type.startsWith('flow.'))
+    const guard = checkFlowEditGuard(working, cmds)
+    if (guard.error) return guard.error
+    const hasCanvasEditsOnFlowAb = guard.trackCanvasEdits
+    const baseAbIdBefore = guard.baseAbId
+
+    const recordedStepCmds: SemanticCommand[] = []
     for (let i = 0; i < cmds.length; i++) {
-      const res = applySingleCommand(working, cmds[i], provenance)
+      const cmd = cmds[i]
+      const trackForStep = hasCanvasEditsOnFlowAb && isCanvasStepEditCommand(cmd)
+      const preNodeIds = trackForStep && isMultiIdGeneratorCommand(cmd)
+        ? new Set(getActiveArtboard(working, baseAbIdBefore).nodeIds)
+        : null
+
+      const res = applySingleCommand(working, cmd, provenance)
       if (!res.ok) return { ...res, commandIndex: i }
       if (res.createdIds?.some(id => Object.hasOwn(snapshot.nodes, id) || createdIds.includes(id))) {
         return { ok: false, code: 'DUPLICATE_ID', reason: '重播識別碼重複，請重新產生候選', commandIndex: i }
       }
       if (res.createdIds) createdIds.push(...res.createdIds)
       if (res.affectedIds) affectedIds.push(...res.affectedIds)
+      if (res.warnings) warnings.push(...res.warnings)
+
+      if (trackForStep) {
+        recordExecutedStepCommand(cmd, res.createdIds, preNodeIds, working, baseAbIdBefore, recordedStepCmds)
+      }
+    }
+
+    if (hasCanvasEditsOnFlowAb && working.processFlow && recordedStepCmds.length > 0) {
+      persistCanvasEditsToActiveStep(working, baseAbIdBefore, recordedStepCmds)
+    } else if (hasFlowCmd && working.processFlow) {
+      projectFlowActiveStepOnDoc(working, replayMiniDocWithBus)
     }
 
     if (provenance === 'ai_candidate') {
@@ -442,7 +459,7 @@ export class ProfileCommandBus {
     this.doc = working
     this.doc.updatedAt = new Date().toISOString()
     this.dirtyFlag = true
-    return { ok: true, createdIds, affectedIds }
+    return { ok: true, createdIds, affectedIds, warnings: warnings.length ? warnings : undefined }
   }
 
   undo(): boolean {

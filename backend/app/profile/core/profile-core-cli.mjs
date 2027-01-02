@@ -6791,453 +6791,6 @@ function extractInternalBindings(bindings, nodeIds) {
   return bindings.filter((b) => nodeIds.has(b.sourceId) && nodeIds.has(b.targetId)).map((b) => deepClone(b));
 }
 
-// src/features/profile/commands/provenanceGuard.ts
-var PROTECTED_SOURCES = /* @__PURE__ */ new Set([
-  "user_specified",
-  "manual_trace",
-  "enterprise_spec",
-  "approved"
-]);
-function isNodeProtected(node) {
-  if (!node) return false;
-  if (node.provenance?.lockedByUser) return true;
-  const src = node.provenance?.source;
-  return Boolean(src && PROTECTED_SOURCES.has(src));
-}
-function protectErr(targetId, reason) {
-  return { ok: false, code: "PROVENANCE_PROTECTED", targetId, reason };
-}
-function checkIdsProtected(doc, ids, action) {
-  for (const id of ids) {
-    const node = doc.nodes[id];
-    if (!node) continue;
-    if (isNodeProtected(node)) {
-      return protectErr(id, `AI \u4E0D\u53EF${action}\u53D7\u4FDD\u8B77\u7684\u7BC0\u9EDE\u300C${node.name}\u300D(${node.provenance?.source ?? "locked"})`);
-    }
-    if (node.type === "group") {
-      const childErr = checkIdsProtected(doc, node.childIds, action);
-      if (childErr) return childErr;
-    }
-  }
-  return null;
-}
-function checkAiCommandGuard(doc, cmd, provenance) {
-  if (provenance !== "ai_candidate") return null;
-  if (cmd.type === "node.add") {
-    const claimed = cmd.node.provenance?.source;
-    if (claimed && claimed !== "ai_candidate") {
-      return protectErr(cmd.node.id, `AI \u4E0D\u53EF\u507D\u9020\u4F86\u6E90\u6A19\u8A18 (${claimed})\uFF0C\u50C5\u80FD\u5EFA\u7ACB ai_candidate`);
-    }
-    return null;
-  }
-  if (cmd.type === "node.update") {
-    const claimed = cmd.patch.provenance?.source;
-    if (claimed && claimed !== "ai_candidate") {
-      return protectErr(cmd.id, `AI \u4E0D\u53EF\u5C07\u7BC0\u9EDE\u4F86\u6E90\u4FEE\u6539\u70BA ${claimed}`);
-    }
-    return checkIdsProtected(doc, [cmd.id], "\u4FEE\u6539");
-  }
-  if (cmd.type === "node.delete") {
-    return checkIdsProtected(doc, cmd.ids, "\u522A\u9664");
-  }
-  if (cmd.type === "doc.delete_artboard") {
-    const ab = doc.artboards.find((a) => a.id === cmd.artboardId);
-    if (ab) return checkIdsProtected(doc, ab.nodeIds, "\u900F\u904E\u522A\u9664\u756B\u677F\u9593\u63A5\u79FB\u9664");
-    return null;
-  }
-  if (cmd.type === "node.boolean") {
-    return checkIdsProtected(doc, cmd.ids, "\u900F\u904E\u5E03\u6797\u904B\u7B97\u66FF\u63DB");
-  }
-  if (cmd.type === "node.convert_to_path") {
-    return checkIdsProtected(doc, [cmd.id], "\u8F49\u70BA\u81EA\u7531\u8DEF\u5F91\u4E26\u8986\u5BEB");
-  }
-  if (cmd.type === "trench.remove_film_region") {
-    return checkIdsProtected(doc, [cmd.id], "\u4FEE\u6539\u819C\u5C64\u5340\u57DF");
-  }
-  if (cmd.type === "node.align") {
-    return checkIdsProtected(doc, cmd.ids, "\u79FB\u52D5\u5C0D\u9F4A");
-  }
-  if (cmd.type === "node.set_parent" || cmd.type === "node.reorder") {
-    return checkIdsProtected(doc, [cmd.id], "\u8B8A\u66F4\u5C64\u7D1A\u6216\u9806\u5E8F");
-  }
-  if (cmd.type === "node.z_order") {
-    return checkIdsProtected(doc, cmd.ids, "\u8B8A\u66F4\u5716\u5C64\u9806\u5E8F");
-  }
-  if (cmd.type === "node.ungroup") {
-    return checkIdsProtected(doc, [cmd.groupId], "\u89E3\u6563\u7FA4\u7D44");
-  }
-  if (cmd.type === "spec.set" || cmd.type === "spec.bind_shared" || cmd.type === "spec.unbind_shared" || cmd.type === "spec.add_measurement" || cmd.type === "spec.remove_measurement") {
-    return checkIdsProtected(doc, [cmd.nodeId], "\u4FEE\u6539\u5DE5\u7A0B\u898F\u683C\u6216\u5BE6\u6E2C\u7D00\u9304");
-  }
-  if (cmd.type === "dim.assign_group") {
-    return checkIdsProtected(doc, cmd.ids, "\u8B8A\u66F4\u6A19\u7DDA\u7FA4\u7D44");
-  }
-  if (cmd.type === "spec.create_shared" && cmd.bindTargets?.length) {
-    return checkIdsProtected(doc, cmd.bindTargets.map((t) => t.nodeId), "\u7D81\u5B9A\u5171\u7528\u898F\u683C");
-  }
-  if (cmd.type === "spec.update_shared") {
-    const boundIds = Object.values(doc.nodes).filter((n) => n.specs && Object.values(n.specs).some((s) => s.sharedVarId === cmd.varId)).map((n) => n.id);
-    return checkIdsProtected(doc, boundIds, "\u900F\u904E\u5171\u7528\u8B8A\u6578\u4FEE\u6539\u5DE5\u7A0B\u898F\u683C");
-  }
-  if (cmd.type === "module.set_override" || cmd.type === "module.clear_override" || cmd.type === "module.upgrade_instance") {
-    const instIds = Object.values(doc.nodes).filter((n) => n.moduleRef?.instanceId === cmd.instanceId).map((n) => n.id);
-    return checkIdsProtected(doc, instIds, "\u4FEE\u6539\u6A21\u7D44\u5BE6\u4F8B");
-  }
-  if (cmd.type === "doc.auto_tidy") {
-    const ab = doc.artboards.find((a) => a.id === (cmd.artboardId ?? doc.activeArtboardId));
-    if (ab) {
-      const calloutIds = ab.nodeIds.filter((id) => {
-        const t = doc.nodes[id]?.type;
-        return t === "callout" || t === "dimension";
-      });
-      return checkIdsProtected(doc, calloutIds, "\u81EA\u52D5\u6574\u7406\u79FB\u52D5");
-    }
-  }
-  return null;
-}
-
-// src/features/profile/document/types.ts
-var SPROFILE_SCHEMA_VERSION = "1.0.0";
-
-// src/features/profile/document/validator.ts
-function isObject(v) {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-function hasOnlyFiniteNumbers(obj, seen = /* @__PURE__ */ new Set()) {
-  if (typeof obj === "number") return Number.isFinite(obj);
-  if (typeof obj !== "object" || obj === null) return true;
-  if (seen.has(obj)) return false;
-  seen.add(obj);
-  const values = Array.isArray(obj) ? obj : Object.values(obj);
-  return values.every((v) => hasOnlyFiniteNumbers(v, seen));
-}
-function hasDangerousString(obj) {
-  if (typeof obj === "string") {
-    const lower = obj.trim().toLowerCase();
-    return lower.startsWith("javascript:") || lower.includes("<script") || lower.startsWith("data:text/html");
-  }
-  if (typeof obj !== "object" || obj === null) return false;
-  const values = Array.isArray(obj) ? obj : Object.values(obj);
-  return values.some(hasDangerousString);
-}
-function hasBindingCycle(bindings) {
-  const adj = /* @__PURE__ */ new Map();
-  for (const b of bindings) {
-    if (b.detached) continue;
-    const list = adj.get(b.sourceId) ?? [];
-    list.push(b.targetId);
-    adj.set(b.sourceId, list);
-  }
-  const visited = /* @__PURE__ */ new Set();
-  const stack = /* @__PURE__ */ new Set();
-  const dfs = (id) => {
-    if (stack.has(id)) return true;
-    if (visited.has(id)) return false;
-    visited.add(id);
-    stack.add(id);
-    for (const next of adj.get(id) ?? []) {
-      if (dfs(next)) return true;
-    }
-    stack.delete(id);
-    return false;
-  };
-  for (const key of adj.keys()) {
-    if (dfs(key)) return true;
-  }
-  return false;
-}
-function parseMajorVersion(ver) {
-  const m = /^(\d+)\.\d+\.\d+$/.exec(ver);
-  return m ? Number(m[1]) : -1;
-}
-function validateDocument(raw) {
-  const errors = [];
-  const warnings = [];
-  if (!isObject(raw)) return { ok: false, errors: ["\u6A94\u6848\u6839\u7BC0\u9EDE\u5FC5\u9808\u70BA JSON \u7269\u4EF6"], warnings };
-  if (hasDangerousString(raw)) return { ok: false, errors: ["\u5075\u6E2C\u5230\u4E0D\u5B89\u5168\u7684\u8173\u672C\u6216\u5371\u96AA URL\uFF0C\u5DF2\u62D2\u7D55\u532F\u5165"], warnings };
-  if (!hasOnlyFiniteNumbers(raw)) return { ok: false, errors: ["\u6A94\u6848\u5305\u542B NaN \u6216 Infinity \u975E\u6CD5\u6578\u503C"], warnings };
-  if (raw.format === "profile-studio-demo-v1" || Array.isArray(raw.nodes) && isObject(raw.artboard)) {
-    return convertLegacyDemoV1(raw);
-  }
-  const ver = typeof raw.schemaVersion === "string" ? raw.schemaVersion : "";
-  const major = parseMajorVersion(ver);
-  if (major < 1 || major > 1) {
-    return { ok: false, errors: [`\u4E0D\u652F\u63F4\u7684 schemaVersion: "${ver || "\u672A\u6307\u5B9A"}"\uFF08\u76EE\u524D\u50C5\u652F\u63F4 1.x\uFF09`], warnings };
-  }
-  if (!Array.isArray(raw.artboards) || raw.artboards.length === 0) {
-    errors.push("\u6587\u4EF6\u5FC5\u9808\u5305\u542B\u81F3\u5C11\u4E00\u500B\u756B\u677F (artboards)");
-  }
-  if (!isObject(raw.nodes)) {
-    errors.push("\u6587\u4EF6\u7F3A\u5C11 nodes \u5B57\u5178");
-  }
-  if (errors.length) return { ok: false, errors, warnings };
-  const doc = raw;
-  const idSet = /* @__PURE__ */ new Set();
-  for (const [key, node] of Object.entries(doc.nodes)) {
-    if (!node || node.id !== key) errors.push(`\u7BC0\u9EDE\u9375\u540D\u8207 id \u4E0D\u4E00\u81F4: ${key}`);
-    if (idSet.has(key)) errors.push(`\u91CD\u8907\u7684\u7BC0\u9EDE ID: ${key}`);
-    idSet.add(key);
-  }
-  for (const ab of doc.artboards) {
-    for (const nid of ab.nodeIds) {
-      if (!doc.nodes[nid]) warnings.push(`\u756B\u677F ${ab.name} \u53C3\u7167\u4E86\u4E0D\u5B58\u5728\u7684\u7BC0\u9EDE ${nid}`);
-    }
-  }
-  if (Array.isArray(doc.bindings) && hasBindingCycle(doc.bindings)) {
-    errors.push("\u4F9D\u9644\u95DC\u4FC2\u8868 (bindings) \u5B58\u5728\u5FAA\u74B0\u5F15\u7528");
-  }
-  if (doc.processFlow && Array.isArray(doc.processFlow.steps)) {
-    const stepIds = /* @__PURE__ */ new Set();
-    for (const s of doc.processFlow.steps) {
-      if (!s?.id || stepIds.has(s.id)) errors.push(`\u88FD\u7A0B\u7AD9\u9EDE ID \u91CD\u8907\u6216\u7121\u6548: ${s?.id ?? ""}`);
-      stepIds.add(s?.id ?? "");
-    }
-  }
-  if (errors.length) return { ok: false, errors, warnings };
-  return { ok: true, errors, warnings, document: doc };
-}
-function convertLegacyDemoV1(raw) {
-  const legacyNodes = Array.isArray(raw.nodes) ? raw.nodes : [];
-  const art = isObject(raw.artboard) ? raw.artboard : { w: 840, h: 520 };
-  const nodes = {};
-  const nodeIds = [];
-  for (let i = 0; i < legacyNodes.length; i++) {
-    const item = legacyNodes[i];
-    if (!isObject(item) || typeof item.type !== "string") continue;
-    const id = typeof item.id === "string" && !nodes[item.id] ? item.id : `legacy_${i + 1}`;
-    const node = {
-      ...item,
-      id,
-      name: typeof item.name === "string" ? item.name : `Legacy ${item.type}`,
-      visible: item.visible !== false,
-      locked: Boolean(item.locked),
-      provenance: { source: "manual_trace", note: "\u5F9E\u820A\u7248 profile-studio-demo-v1 \u532F\u5165\u8F49\u63DB" }
-    };
-    nodes[id] = node;
-    nodeIds.push(id);
-  }
-  const doc = {
-    schemaVersion: SPROFILE_SCHEMA_VERSION,
-    id: `doc_legacy_${Date.now().toString(36)}`,
-    name: typeof raw.name === "string" ? raw.name : "Imported_Legacy_Profile",
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    pubStyle: "corporate",
-    activeArtboardId: "ab_1",
-    artboards: [
-      {
-        id: "ab_1",
-        name: "Baseline (Imported)",
-        subtitle: typeof raw.subtitle === "string" ? raw.subtitle : "\u5F9E\u820A\u7248\u539F\u578B\u6A94\u6848\u532F\u5165",
-        width: typeof art.w === "number" && art.w > 100 ? art.w : 840,
-        height: typeof art.h === "number" && art.h > 100 ? art.h : 520,
-        scaleMode: "schematic",
-        nodeIds
-      }
-    ],
-    nodes,
-    bindings: [],
-    components: [],
-    provenance: { source: "manual_trace", note: "Legacy profile-studio-demo-v1 \u8F49\u63DB" }
-  };
-  return {
-    ok: true,
-    errors: [],
-    warnings: ["\u5DF2\u5C07\u820A\u7248 profile-studio-demo-v1 \u8F49\u63DB\u70BA *.sprofile v1.0.0\uFF08\u539F\u6A94\u7121\u4F9D\u9644\u95DC\u4FC2\u6B04\u4F4D\uFF0C\u5DF2\u7559\u7A7A\uFF09"],
-    document: doc
-  };
-}
-
-// src/features/profile/materials/catalog.ts
-var MATERIALS = {
-  n_sub: { id: "n_sub", name: "N\u207A Substrate", short: "N\u207A Sub", category: "semiconductor", corp: "#E2A44D", ieee: "#D99B38", cad: "#E8C589", mono: "#D1D5DB", hatch: "none", stroke: "#7A541C" },
-  n_drift: { id: "n_drift", name: "N-Drift / Epi", short: "N-Drift", category: "semiconductor", corp: "#F6E7B4", ieee: "#F9F0C8", cad: "#FAF4DC", mono: "#F9FAFB", hatch: "none", stroke: "#9B8746" },
-  csl: { id: "csl", name: "CSL (N-Type)", short: "CSL", category: "semiconductor", corp: "#F2C97D", ieee: "#F2CA74", cad: "#F5DCB0", mono: "#F3F4F6", hatch: "dots", stroke: "#996D24" },
-  p_base: { id: "p_base", name: "P-Base / P-Body", short: "P-Base", category: "semiconductor", corp: "#7FB3D5", ieee: "#6EA8D6", cad: "#B5D4EA", mono: "#E5E7EB", hatch: "diagL", stroke: "#2C5E85" },
-  p_shield: { id: "p_shield", name: "P\u207A Shielding", short: "P\u207A Shield", category: "semiconductor", corp: "#3A6FA5", ieee: "#2B5C94", cad: "#7FA3CA", mono: "#9CA3AF", hatch: "diagR", stroke: "#1B3B61", darkText: true },
-  n_source: { id: "n_source", name: "N\u207A Source", short: "N\u207A Source", category: "semiconductor", corp: "#E68A5C", ieee: "#E07A48", cad: "#F0B697", mono: "#D1D5DB", hatch: "none", stroke: "#8C3F19" },
-  oxide: { id: "oxide", name: "Gate / Field SiO\u2082", short: "SiO\u2082", category: "dielectric", corp: "#93C5BD", ieee: "#75B5AA", cad: "#C4E2DD", mono: "#F3F4F6", hatch: "fine", stroke: "#2E6A60" },
-  poly_n: { id: "poly_n", name: "N\u207A Poly-Si", short: "N\u207A Poly", category: "metal", corp: "#D46A6A", ieee: "#CC5656", cad: "#E5A3A3", mono: "#D1D5DB", hatch: "cross", stroke: "#782626", darkText: true },
-  poly_p: { id: "poly_p", name: "P\u207A Poly / FP", short: "P\u207A Poly", category: "metal", corp: "#8E9CC9", ieee: "#7A8BC2", cad: "#BDC6E3", mono: "#E5E7EB", hatch: "cross", stroke: "#3C4A7A", darkText: true },
-  metal: { id: "metal", name: "Source Metal", short: "Metal", category: "metal", corp: "#B4BCC8", ieee: "#A7B0BE", cad: "#D4D9E1", mono: "#E5E7EB", hatch: "metal", stroke: "#4B5563" },
-  gan_buf: { id: "gan_buf", name: "AlGaN/AlN Buffer", short: "Buffer", category: "compound", corp: "#6BB5E0", ieee: "#55A4D4", cad: "#A8D4EE", mono: "#E5E7EB", hatch: "horiz", stroke: "#256085" },
-  gan_i: { id: "gan_i", name: "i-GaN Channel", short: "i-GaN", category: "compound", corp: "#B7DCF2", ieee: "#A8D3EE", cad: "#D9EDF9", mono: "#F9FAFB", hatch: "none", stroke: "#487C9C" },
-  algan: { id: "algan", name: "Al\u2080.\u2082\u2083Ga\u2080.\u2087\u2087N", short: "AlGaN", category: "compound", corp: "#2F80B8", ieee: "#1F6DA3", cad: "#6CA9D4", mono: "#6B7280", hatch: "none", stroke: "#164566", darkText: true },
-  p_gan: { id: "p_gan", name: "P-GaN Gate", short: "P-GaN", category: "compound", corp: "#225A8C", ieee: "#1A4973", cad: "#5987B0", mono: "#9CA3AF", hatch: "diagL", stroke: "#102F4C", darkText: true },
-  sinx: { id: "sinx", name: "SiN\u2093 Passivation", short: "SiN\u2093", category: "dielectric", corp: "#46B3A5", ieee: "#349E90", cad: "#8FD6CD", mono: "#E5E7EB", hatch: "fine", stroke: "#1C635A" },
-  si_sub: { id: "si_sub", name: "Si Substrate", short: "Si Sub", category: "semiconductor", corp: "#949AA3", ieee: "#848A94", cad: "#BEC2C9", mono: "#D1D5DB", hatch: "none", stroke: "#464B54" },
-  etch_zone: { id: "etch_zone", name: "Ohmic Etch Zone", short: "Etch Zone", category: "compound", corp: "#E89258", ieee: "#DF7F3E", cad: "#F2BC97", mono: "#E5E7EB", hatch: "diagR", stroke: "#8F4514" }
-};
-var MATERIAL_LIST = Object.values(MATERIALS);
-
-// src/features/profile/commands/aiSafety.ts
-var lengths = /* @__PURE__ */ new Set(["x", "y", "w", "h", "tx", "ty", "x1", "y1", "x2", "y2", "labelX", "labelY", "radius", "oxideThick", "taper", "length", "originX", "originY", "entryW", "tipW"]);
-var materials = /* @__PURE__ */ new Set(["mat", "oxideMat", "fillMat", "lowerFillMat"]);
-var textFields = /* @__PURE__ */ new Set(["text", "label", "displayName", "dimNumber"]);
-var flags = /* @__PURE__ */ new Set(["bottomEtch", "splitPoly", "showName", "manualLabelPos"]);
-var specAliases = {
-  h: ["depth", "height", "thickness"],
-  w: ["width"],
-  oxideThick: ["oxideThickness", "thickness", "tox"]
-};
-function validValue(k, v) {
-  if (materials.has(k)) return typeof v === "string" && Object.hasOwn(MATERIALS, v);
-  if (textFields.has(k)) return typeof v === "string" && v.length <= 512;
-  if (flags.has(k)) return typeof v === "boolean";
-  if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > 1e6) return false;
-  if (k === "fillHeightRatio") return v >= 0 && v <= 1;
-  if (k === "angleDeg") return Math.abs(v) <= 360;
-  if (["h", "w", "length", "entryW", "tipW"].includes(k)) return v > 0;
-  if (["radius", "oxideThick"].includes(k)) return v >= 0;
-  return lengths.has(k);
-}
-function validPoint(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
-  const rec = v;
-  return Object.keys(rec).every((k) => k === "x" || k === "y") && typeof rec.x === "number" && Number.isFinite(rec.x) && Math.abs(rec.x) <= 1e6 && typeof rec.y === "number" && Number.isFinite(rec.y) && Math.abs(rec.y) <= 1e6;
-}
-function validAnchor(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
-  const rec = v;
-  const allowed = /* @__PURE__ */ new Set(["x", "y", "inHandle", "outHandle", "smooth"]);
-  if (!Object.keys(rec).every((k) => allowed.has(k))) return false;
-  if (typeof rec.x !== "number" || !Number.isFinite(rec.x) || Math.abs(rec.x) > 1e6) return false;
-  if (typeof rec.y !== "number" || !Number.isFinite(rec.y) || Math.abs(rec.y) > 1e6) return false;
-  if (rec.smooth !== void 0 && typeof rec.smooth !== "boolean") return false;
-  if (rec.inHandle !== void 0 && !validPoint(rec.inHandle)) return false;
-  if (rec.outHandle !== void 0 && !validPoint(rec.outHandle)) return false;
-  return true;
-}
-function checkAiPathAdd(n) {
-  if (n.type !== "path") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
-  const allowed = /* @__PURE__ */ new Set(["id", "type", "name", "visible", "locked", "provenance", "anchors", "closed", "mat", "strokeOnly", "label", "roleTag"]);
-  if (Object.keys(n).some((k) => !allowed.has(k))) return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
-  if (!Array.isArray(n.anchors) || n.anchors.length < 2 || n.anchors.length > 256 || !n.anchors.every(validAnchor)) return "\u81EA\u7531\u8DEF\u5F91\u9700\u5305\u542B 2\u2013256 \u500B\u6709\u6548\u9328\u9EDE";
-  if (typeof n.closed !== "boolean" || !validValue("mat", n.mat)) return "\u81EA\u7531\u8DEF\u5F91\u7F3A\u5C11\u9589\u5408\u8A2D\u5B9A\u6216\u6709\u6548\u6750\u6599";
-  if (n.strokeOnly !== void 0 && typeof n.strokeOnly !== "boolean") return "\u7121\u6548\u7684\u7DDA\u689D\u6A21\u5F0F\u8A2D\u5B9A";
-  if (n.label !== void 0 && (typeof n.label !== "string" || n.label.length > 512)) return "\u7121\u6548\u7684\u8DEF\u5F91\u6A19\u8A3B\u6587\u5B57";
-  if (n.roleTag !== void 0 && (typeof n.roleTag !== "string" || n.roleTag.length > 80)) return "\u7121\u6548\u7684\u89D2\u8272\u6A19\u7C64";
-}
-function checkAiBoolean(doc, ab, cmd) {
-  if (!["union", "subtract", "intersect", "exclude"].includes(cmd.op)) return "\u4E0D\u652F\u63F4\u7684\u5E03\u6797\u904B\u7B97\u985E\u578B";
-  if (!Array.isArray(cmd.ids) || cmd.ids.length < 2 || cmd.ids.length > 32 || new Set(cmd.ids).size !== cmd.ids.length) return "\u5E03\u6797\u904B\u7B97\u9700\u6307\u5B9A 2\u201332 \u500B\u4E0D\u91CD\u8907\u7BC0\u9EDE";
-  for (const id of cmd.ids) {
-    const n = doc.nodes[id];
-    if (!n || !ab.nodeIds.includes(id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(id))) return "\u5E03\u6797\u76EE\u6A19\u4E0D\u5728\u76EE\u524D\u756B\u677F\u6216\u8DE8\u756B\u677F\u5171\u7528";
-    if (n.locked || n.moduleRef || n.provenance?.lockedByUser || n.provenance?.source !== "ai_candidate") return "AI \u5E03\u6797\u904B\u7B97\u50C5\u9650\u64CD\u4F5C\u76EE\u524D\u756B\u677F\u4E2D\u672A\u9396\u5B9A\u7684 ai_candidate \u7269\u4EF6";
-    if (doc.bindings.some((b) => !b.detached && (b.sourceId === id || b.targetId === id))) return "\u8ACB\u5148\u78BA\u8A8D\u7D50\u69CB\u4F9D\u9644\u518D\u9032\u884C\u5E03\u6797\u904B\u7B97";
-  }
-}
-var required = {
-  layer: "x y w h mat label",
-  trench: "x y w h radius taper oxideThick bottomEtch splitPoly oxideMat fillMat lowerFillMat fillHeightRatio",
-  implant: "x y w h radius mat label",
-  callout: "x y tx ty text",
-  dimension: "x1 x2 y1 y2 label"
-};
-function aiRestriction(doc, cmd) {
-  const ab = doc.artboards.find((a) => a.id === doc.activeArtboardId);
-  if (!ab) return "\u8ACB\u78BA\u8A8D\u76EE\u524D\u756B\u677F";
-  if (cmd.type === "node.update") {
-    const n = doc.nodes[cmd.id];
-    if (!n || !ab.nodeIds.includes(n.id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id))) return "\u76EE\u6A19\u4E0D\u5728\u76EE\u524D\u756B\u677F\u6216\u8DE8\u756B\u677F\u5171\u7528";
-    if (n.locked || !cmd.patch || !Object.keys(cmd.patch).length) return "\u76EE\u6A19\u5DF2\u9396\u5B9A\u6216\u672A\u6307\u5B9A\u8B8A\u66F4";
-    const ancestors = /* @__PURE__ */ new Set();
-    let parent = n.parentId;
-    while (parent) {
-      const p = doc.nodes[parent];
-      if (ancestors.has(parent) || !p || p.locked || p.provenance?.lockedByUser || !["ai_candidate", "synthetic_template"].includes(p.provenance?.source ?? "synthetic_template")) return "\u6240\u5C6C\u7FA4\u7D44\u5DF2\u9396\u5B9A\u6216\u7121\u6548";
-      ancestors.add(parent);
-      parent = p.parentId;
-    }
-    for (const [k, v] of Object.entries(cmd.patch)) {
-      if (!Object.hasOwn(n, k) || typeof Reflect.get(n, k) !== typeof v || !validValue(k, v)) return "\u4E0D\u652F\u63F4\u6B64\u6B04\u4F4D\u3001\u578B\u5225\u6216\u6578\u503C";
-      for (const key of [k, ...specAliases[k] ?? []]) {
-        const spec = n.specs?.[key];
-        if (spec?.sharedVarId) {
-          const shared = Object.values(doc.nodes).filter((node) => Object.values(node.specs ?? {}).some((s) => s.sharedVarId === spec.sharedVarId));
-          return "\u5171\u7528\u898F\u683C\u5F71\u97FF " + shared.map((node) => node.name + "(" + node.id + ")").join("\u3001") + "\uFF0C\u8ACB\u5148\u624B\u52D5\u89E3\u9664\u5F15\u7528";
-        }
-        if (spec) return "\u5DF2\u6709\u5DE5\u7A0B\u898F\u683C " + key + "\uFF0C\u8ACB\u5728\u898F\u683C\u9762\u677F\u78BA\u8A8D\u5F8C\u4FEE\u6539";
-      }
-      if (n.type === "layer" && k === "h" && n.physicalSpec) return "\u5DF2\u6709\u5DE5\u7A0B\u5C64\u539A\uFF0C\u8ACB\u5148\u78BA\u8A8D\u898F\u683C";
-      if (n.type === "branch" && n.lockMode !== "free" && ["angleDeg", "length", "originX", "originY"].includes(k)) return "\u8ACB\u5148\u78BA\u8A8D\u5206\u652F\u9396\u5B9A\u6A21\u5F0F";
-      if (k === "radius" && n.type === "trench" && n.stepped) return "\u968E\u68AF\u6E9D\u69FD\u66AB\u4E0D\u652F\u63F4\u6B64\u5713\u89D2";
-      if (k === "radius" && n.type === "trench" && typeof v === "number" && v > Math.min((n.w - 2 * n.taper) * 0.48, n.h * 0.45)) {
-        return "\u5E95\u89D2\u534A\u5F91\u8D85\u904E\u76EE\u524D\u6E9D\u69FD\u5E7E\u4F55\u4E0A\u9650\uFF0C\u8ACB\u7E2E\u5C0F\u534A\u5F91";
-      }
-      if (n.type === "dimension" && k === "label" && n.autoSync !== false && n.targetParam) return "\u5C3A\u5BF8\u6587\u5B57\u6703\u8DDF\u96A8\u5DE5\u7A0B\u503C\uFF0C\u8ACB\u5148\u89E3\u9664\u540C\u6B65";
-      if (lengths.has(k) && (doc.bindings.some((b) => !b.detached && [b.sourceId, b.targetId].includes(n.id)) || n.type === "branch" && n.attachTrenchId || Object.values(doc.nodes).some((child) => child.type === "branch" && child.attachTrenchId === n.id))) {
-        return "\u8ACB\u5148\u78BA\u8A8D\u7D50\u69CB\u4F9D\u9644\uFF0C\u907F\u514D\u55AE\u7368\u79FB\u52D5\u9020\u6210\u932F\u4F4D";
-      }
-    }
-    return;
-  }
-  if (cmd.type === "node.add") {
-    const n = cmd.node;
-    if (!n || typeof n.id !== "string" || !n.id || n.id in Object.prototype || typeof n.name !== "string" || n.locked !== false || typeof n.visible !== "boolean" || cmd.artboardId !== void 0 && cmd.artboardId !== ab.id) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
-    if (n.type === "path") return checkAiPathAdd(n);
-    if (!Object.hasOwn(required, n.type)) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
-    const fields = required[n.type].split(" ");
-    const extraDimKeys = n.type === "dimension" ? ["targetNodeId", "secondaryTargetNodeId", "targetParam", "featureKind", "location", "autoSync", "dimNumber", "dimGroupId", "labelX", "labelY", "displayName", "showName", "precision", "status", "statusReason", "autoKey"] : [];
-    if (fields.some((k) => !validValue(k, Reflect.get(n, k))) || Object.keys(n).some((k) => !fields.includes(k) && !extraDimKeys.includes(k) && !["id", "type", "name", "visible", "locked", "thin", "provenance", "roleTag"].includes(k)) || n.type === "layer" && typeof n.thin !== "boolean") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
-    return;
-  }
-  if (cmd.type === "node.boolean") return checkAiBoolean(doc, ab, cmd);
-  if (cmd.type === "trench.remove_film_region") {
-    const n = doc.nodes[cmd.id];
-    if (!n || n.type !== "trench" || !ab.nodeIds.includes(n.id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id))) return "\u76EE\u6A19\u6E9D\u69FD\u4E0D\u5728\u76EE\u524D\u756B\u677F";
-    if (n.locked || n.provenance?.lockedByUser || n.provenance?.source !== "ai_candidate") return "AI \u50C5\u53EF\u8ABF\u6574 ai_candidate \u6E9D\u69FD\u5E95\u819C";
-    if (!["bottom", "restore_bottom"].includes(cmd.region)) return "\u4E0D\u652F\u63F4\u7684\u53BB\u819C\u5340\u57DF";
-    return;
-  }
-  if (cmd.type === "doc.create_artboard") {
-    if (typeof cmd.name !== "string" || !cmd.name.trim() || cmd.name.length > 120 || doc.artboards.length >= 20) return "\u7121\u6548\u7684\u756B\u677F\u540D\u7A31\u6216\u8D85\u904E 20 \u5F35\u4E0A\u9650";
-    if (cmd.copyFromId !== void 0 && !doc.artboards.some((a) => a.id === cmd.copyFromId)) return "\u627E\u4E0D\u5230\u8981\u8907\u88FD\u7684\u4F86\u6E90\u756B\u677F";
-    if (cmd.scaleMode !== void 0 && !["schematic", "calibrated", "engineering_schematic"].includes(cmd.scaleMode)) return "\u7121\u6548\u7684\u6BD4\u4F8B\u6A21\u5F0F";
-    return;
-  }
-  if (cmd.type === "spec.set") {
-    const n = doc.nodes[cmd.nodeId];
-    const s = cmd.spec;
-    if (!n || !ab.nodeIds.includes(n.id) || n.locked || n.parentId || n.specs?.[cmd.paramKey] || n.type === "layer" && n.physicalSpec && cmd.paramKey === "thickness" || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id)) || !["depth", "width", "height", "thickness", "oxideThick", "length", "radius"].includes(cmd.paramKey) || !s || !["nm", "um", "A"].includes(s.unit) || Object.keys(s).some((k) => !["unit", "nominal", "min", "max"].includes(k)) || Object.values(doc.nodes).some((d) => d.type === "dimension" && d.targetNodeId === n.id && d.targetParam === cmd.paramKey)) return "\u53EA\u5141\u8A31\u65B0\u589E\u672A\u7D81\u5B9A\u7684\u9577\u5EA6\u898F\u683C";
-    return;
-  }
-  if (cmd.type === "module.insert") {
-    if (cmd.artboardId !== void 0 && cmd.artboardId !== ab.id || cmd.mode !== "pinned" || !Array.isArray(cmd.nodes) || !cmd.nodes.length || new Set(cmd.nodes.map((n) => n.id)).size !== cmd.nodes.length || !Number.isSafeInteger(cmd.versionNum) || cmd.versionNum <= 0) return "\u8ACB\u9078\u53D6\u76EE\u524D\u756B\u677F\u53EF\u7528\u7684\u56FA\u5B9A\u7248\u6A21\u7D44";
-    return;
-  }
-  if (cmd.type === "artboard.sync_style") {
-    const values = Object.entries(cmd.styleOverrides ?? {});
-    if (cmd.sourceArtboardId !== ab.id || cmd.targetArtboardIds.length !== 1 || cmd.targetArtboardIds[0] !== ab.id || cmd.syncAnnotations || cmd.pubStyle || !values.length || !values.every(([k, v]) => k === "showLegend" ? typeof v === "boolean" : typeof v === "number" && (k === "fontSize" && v >= 6 && v <= 72 || k === "strokeWidth" && v >= 0.1 && v <= 10))) return "\u53EA\u5141\u8A31\u4FEE\u6539\u76EE\u524D\u756B\u677F\u5B57\u7D1A\u3001\u7DDA\u5BEC\u548C\u5716\u4F8B";
-    return;
-  }
-  if (cmd.type === "dim_group.create") {
-    if (typeof cmd.name !== "string" || !cmd.name.trim() || cmd.name.length > 60) return "\u6A19\u7DDA\u7FA4\u7D44\u540D\u7A31\u7121\u6548";
-    return;
-  }
-  if (cmd.type === "dim.auto_generate") {
-    if (cmd.artboardId !== void 0 && cmd.artboardId !== ab.id) return "AI \u50C5\u53EF\u70BA\u76EE\u524D\u756B\u677F\u63D0\u51FA\u81EA\u52D5\u6A19\u7DDA\u5019\u9078";
-    if (cmd.overrideSpecs && Object.keys(cmd.overrideSpecs).length > 0) return "AI \u81EA\u52D5\u6A19\u7DDA\u4E0D\u53EF\u76F4\u63A5\u8986\u5BEB\u5DE5\u7A0B\u898F\u683C\u503C";
-    return;
-  }
-  return "\u5019\u9078\u4E0D\u5141\u8A31\u6B64\u547D\u4EE4\uFF0C\u8ACB\u5728\u7DE8\u8F2F\u5668\u4E2D\u624B\u52D5\u64CD\u4F5C";
-}
-function validateAiResult(doc) {
-  const result = validateDocument(doc);
-  if (!result.ok || result.warnings.length) return { ok: false, code: "INVALID_COMMAND", reason: [...result.errors, ...result.warnings].join("\uFF1B") };
-  const exists = (id) => Object.hasOwn(doc.nodes, id);
-  for (const n of Object.values(doc.nodes)) {
-    const geometry = validateNodeGeometry(n);
-    if (!geometry.ok) return geometry;
-    if (n.parentId && !exists(n.parentId) || n.type === "group" && !n.childIds.every(exists) || n.type === "branch" && n.attachTrenchId && !exists(n.attachTrenchId) || (n.type === "callout" || n.type === "dimension") && n.targetNodeId && !exists(n.targetNodeId) || Object.values(n.specs ?? {}).some((s) => s.sharedVarId && !doc.sharedSpecs?.[s.sharedVarId])) {
-      return { ok: false, code: "INVALID_COMMAND", reason: "\u7269\u4EF6\u4F9D\u9644\u6216\u5171\u7528\u898F\u683C\u5DF2\u5931\u6548", targetId: n.id };
-    }
-  }
-  if (doc.bindings.some((b) => !b.detached && (!exists(b.sourceId) || !exists(b.targetId)))) {
-    return { ok: false, code: "INVALID_COMMAND", reason: "\u7D50\u69CB\u4F9D\u9644\u5DF2\u5931\u6548" };
-  }
-}
-
 // src/features/profile/annotations/dimensionGeometry.ts
 function computeFeatureEndpoints(node, featureKind, location, secondary) {
   if (featureKind === "layer_thickness" && node.type === "layer") {
@@ -7713,6 +7266,436 @@ function resolveInitialLabelCollisions(dims, ab) {
   }
 }
 
+// src/features/profile/annotations/autoDimension.ts
+var STRUCTURAL_TYPES = /* @__PURE__ */ new Set(["layer", "trench", "branch", "implant", "path"]);
+var ANGLE_FEATURES = /* @__PURE__ */ new Set(["trench_taper_angle", "branch_angle"]);
+function isCalibrationReliable(ab) {
+  if (ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0)) return false;
+  if (ab.styleOverrides?.nonUniformHint) return false;
+  if (ab.referenceImage) {
+    if (ab.referenceImage.distorted) return false;
+    if (ab.referenceImage.pixelWidth && ab.referenceImage.pixelHeight && !transform(ab.referenceImage).reliable) {
+      return false;
+    }
+  }
+  return true;
+}
+function pxToCalibratedLength(ab, px) {
+  if (!isCalibrationReliable(ab) || !ab.calibration || !(px > 0) || !Number.isFinite(px)) return void 0;
+  const um = px / ab.calibration.pxPerUm;
+  if (ab.calibration.unit === "nm" || um < 0.2) {
+    return { value: Number((um * 1e3).toFixed(1)), unit: "nm" };
+  }
+  return { value: Number(um.toFixed(3)), unit: "um" };
+}
+function getCalibratedFeatureValue(ab, node, featureKind, secondary) {
+  if (featureKind === "manual") return void 0;
+  if (!isCalibrationReliable(ab)) return void 0;
+  if (ANGLE_FEATURES.has(featureKind)) {
+    if (featureKind === "trench_taper_angle" && node.type === "trench") {
+      if (!(node.h > 0) || !(node.taper >= 0) || !Number.isFinite(node.h) || !Number.isFinite(node.taper)) return void 0;
+      const deg = Math.atan2(node.h, node.taper) * (180 / Math.PI);
+      return Number.isFinite(deg) ? { value: Number(deg.toFixed(2)), unit: "deg" } : void 0;
+    }
+    if (featureKind === "branch_angle" && node.type === "branch") {
+      return Number.isFinite(node.angleDeg) ? { value: Number(node.angleDeg.toFixed(2)), unit: "deg" } : void 0;
+    }
+    return void 0;
+  }
+  let rawPx;
+  if (featureKind === "layer_thickness" && node.type === "layer") {
+    if (node.thin) return void 0;
+    rawPx = node.h;
+  } else if (node.type === "trench") {
+    if (featureKind === "trench_depth") rawPx = node.h;
+    else if (featureKind === "trench_top_width") rawPx = node.w;
+    else if (featureKind === "trench_bottom_width") rawPx = node.w - 2 * node.taper;
+    else if (featureKind === "trench_radius") rawPx = node.radius;
+    else if (featureKind === "trench_sidewall_oxide" || featureKind === "trench_bottom_oxide") rawPx = node.oxideThick;
+  } else if (node.type === "implant") {
+    if (featureKind === "implant_depth") rawPx = node.h;
+    else if (featureKind === "implant_width") rawPx = node.w;
+  } else if (node.type === "branch" && featureKind === "branch_length") {
+    rawPx = node.length;
+  }
+  if ((featureKind === "pitch" || featureKind === "spacing") && secondary) {
+    const ba = getNodeBounds(node);
+    const bb = getNodeBounds(secondary);
+    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba];
+    rawPx = featureKind === "pitch" ? Math.abs(right.x + right.w / 2 - (left.x + left.w / 2)) : right.x - (left.x + left.w);
+  }
+  if (rawPx === void 0 || !(rawPx > 0)) return void 0;
+  return pxToCalibratedLength(ab, rawPx);
+}
+function findExistingDimension(doc, ab, autoKey, targetNodeId, featureKind, location, targetParam, secondaryTargetNodeId) {
+  for (const nid of ab.nodeIds) {
+    const n = doc.nodes[nid];
+    if (!n || n.type !== "dimension") continue;
+    if (n.autoKey && n.autoKey === autoKey) return n;
+    if (n.targetNodeId === targetNodeId && (n.secondaryTargetNodeId ?? void 0) === secondaryTargetNodeId && n.featureKind === featureKind && (n.location ?? "center") === location) {
+      return n;
+    }
+    if (!n.featureKind && !secondaryTargetNodeId && n.targetNodeId === targetNodeId && n.targetParam === targetParam) {
+      return n;
+    }
+  }
+  return void 0;
+}
+function resolveGroupMeta(doc, featureKind) {
+  const presetId = defaultGroupKeyForFeature(featureKind);
+  const existing = (doc.dimensionGroups ?? []).find((g) => g.id === presetId);
+  if (existing) return { id: existing.id, name: existing.name };
+  const preset = DEFAULT_DIMENSION_GROUP_PRESETS.find((p) => p.id === presetId) ?? DEFAULT_DIMENSION_GROUP_PRESETS[0];
+  return { id: preset.id, name: preset.name };
+}
+function pushCandidate(out, doc, ab, node, featureKind, location, targetParam, displayName, secondary, includeMissingSpec = true) {
+  const ep = computeFeatureEndpoints(node, featureKind, location, secondary);
+  if (!ep) return;
+  const autoKey = buildAutoDimKey(node.id, featureKind, location, secondary?.id);
+  const existing = findExistingDimension(doc, ab, autoKey, node.id, featureKind, location, targetParam, secondary?.id);
+  const resolved = resolveSpecForNodeParam(node, targetParam, featureKind);
+  const calVal = !resolved.spec && !resolved.fallbackText ? getCalibratedFeatureValue(ab, node, featureKind, secondary) : void 0;
+  const effectiveSpec = resolved.spec ?? (calVal ? { nominal: calVal.value, unit: calVal.unit } : null);
+  const hasValue = Boolean(effectiveSpec || resolved.fallbackText);
+  if (!hasValue && !includeMissingSpec && !existing) return;
+  const grp = resolveGroupMeta(doc, featureKind);
+  const tempDim = {
+    id: "preview",
+    type: "dimension",
+    name: displayName,
+    visible: true,
+    locked: false,
+    x1: ep.x1,
+    y1: ep.y1,
+    x2: ep.x2,
+    y2: ep.y2,
+    label: "",
+    displayName,
+    showName: true,
+    status: hasValue ? "ok" : "missing_spec"
+  };
+  const previewLabel = formatDimensionLabel(tempDim, effectiveSpec, resolved.fallbackText);
+  out.push({
+    autoKey,
+    targetNodeId: node.id,
+    secondaryTargetNodeId: secondary?.id,
+    targetName: secondary ? `${node.name} \u2194 ${secondary.name}` : node.name,
+    featureKind,
+    location,
+    targetParam,
+    displayName,
+    groupId: grp.id,
+    groupName: grp.name,
+    x1: Number(ep.x1.toFixed(2)),
+    y1: Number(ep.y1.toFixed(2)),
+    x2: Number(ep.x2.toFixed(2)),
+    y2: Number(ep.y2.toFixed(2)),
+    labelX: Number(ep.defaultLabelX.toFixed(2)),
+    labelY: Number(ep.defaultLabelY.toFixed(2)),
+    spec: resolved.spec,
+    fallbackText: resolved.fallbackText,
+    calibratedValue: calVal,
+    state: existing ? "existing" : "new",
+    status: hasValue ? "ok" : "missing_spec",
+    existingDimId: existing?.id,
+    reason: existing ? `\u5DF2\u6709\u6A19\u7DDA ${existing.dimNumber ? `[${existing.dimNumber}] ` : ""}${existing.name}\uFF08\u4E0D\u6703\u91CD\u8907\u5EFA\u7ACB\uFF09` : hasValue ? calVal ? "\u4F86\u81EA\u5DF2\u6821\u6B63\u7B49\u6BD4\u4F8B\u5E7E\u4F55\u63A8\u7B97\uFF08\u975E\u8A2D\u8A08\u6A19\u7A31\uFF0C\u4E0D\u5BEB\u5165\u898F\u683C\uFF09" : "\u4F86\u81EA\u7BC0\u9EDE\u5DE5\u7A0B\u898F\u683C" : "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C\uFF08\u53EF\u50C5\u986F\u793A\u540D\u7A31\u6216\u65BC\u6B64\u88DC\u503C\uFF0C\u4E0D\u4EE5\u793A\u610F\u50CF\u7D20\u5145\u6578\uFF09",
+    previewLabel
+  });
+}
+function generateAutoDimensionCandidates(doc, opts = {}) {
+  const ab = getActiveArtboard(doc, opts.artboardId);
+  const includeMissing = opts.includeMissingSpec !== false;
+  const rawSel = (opts.selectedIds ?? []).filter((id) => ab.nodeIds.includes(id) && Boolean(doc.nodes[id]));
+  const expandedSel = rawSel.length ? expandWithGroupDescendants(doc, rawSel).filter((n) => n.visible && STRUCTURAL_TYPES.has(n.type)) : [];
+  const scope = expandedSel.length > 0 ? "selection" : "artboard";
+  const targets = scope === "selection" ? expandedSel : ab.nodeIds.map((id) => doc.nodes[id]).filter((n) => Boolean(n && n.visible && STRUCTURAL_TYPES.has(n.type)));
+  const scopeLabel = scope === "selection" ? `\u5DF2\u9078\u53D6 ${targets.length} \u500B\u7D50\u69CB\uFF08${targets.slice(0, 3).map((n) => n.name).join("\u3001")}${targets.length > 3 ? "\u2026" : ""}\uFF09` : `\u76EE\u524D\u756B\u677F\u300C${ab.name}\u300D\u5168\u90E8\u53EF\u898B\u7D50\u69CB\uFF08${targets.length} \u500B\uFF09`;
+  const candidates = [];
+  for (const node of targets) {
+    if (node.type === "layer") {
+      pushCandidate(candidates, doc, ab, node, "layer_thickness", "right", "thickness", `${node.name} \u539A\u5EA6`, void 0, includeMissing);
+    } else if (node.type === "trench") {
+      pushCandidate(candidates, doc, ab, node, "trench_depth", "right", "depth", `${node.name} \u6DF1\u5EA6`, void 0, includeMissing);
+      pushCandidate(candidates, doc, ab, node, "trench_top_width", "top", "width", `${node.name} \u4E0A\u5BEC`, void 0, includeMissing);
+      if (node.taper > 0 || node.specs?.bottomWidth) {
+        pushCandidate(candidates, doc, ab, node, "trench_bottom_width", "bottom", "bottomWidth", `${node.name} \u5E95\u5BEC`, void 0, includeMissing);
+      }
+      if (node.radius > 0 && (node.specs?.radius || includeMissing)) {
+        pushCandidate(candidates, doc, ab, node, "trench_radius", "bottom", "radius", `${node.name} \u5E95\u5713\u89D2`, void 0, includeMissing);
+      }
+      if (node.taper > 0 && (node.specs?.taperAngle || ab.scaleMode === "calibrated")) {
+        pushCandidate(candidates, doc, ab, node, "trench_taper_angle", "right", "taperAngle", `${node.name} \u5074\u58C1\u89D2`, void 0, includeMissing);
+      }
+      if (node.oxideThick > 0) {
+        pushCandidate(candidates, doc, ab, node, "trench_sidewall_oxide", "left_sidewall", node.specs?.sidewallOxide ? "sidewallOxide" : "oxideThick", `${node.name} \u5074\u58C1\u6C27\u5316\u539A`, void 0, includeMissing);
+        if (!node.bottomEtch) {
+          pushCandidate(candidates, doc, ab, node, "trench_bottom_oxide", "bottom", node.specs?.bottomOxideThick ? "bottomOxideThick" : "oxideThick", `${node.name} \u5E95\u90E8\u6C27\u5316\u539A`, void 0, includeMissing);
+        }
+      }
+      if (node.stepped) {
+        const b = getNodeBounds(node);
+        const grp = resolveGroupMeta(doc, "trench_top_width");
+        candidates.push({
+          autoKey: buildAutoDimKey(node.id, "manual", "custom"),
+          targetNodeId: node.id,
+          targetName: node.name,
+          featureKind: "manual",
+          location: "custom",
+          targetParam: "steppedWidth",
+          displayName: `${node.name} \u968E\u68AF\u6BB5\u5BEC\u5EA6`,
+          groupId: grp.id,
+          groupName: grp.name,
+          x1: b.x,
+          y1: b.y + b.h * node.stepped.depthRatio,
+          x2: b.x + b.w,
+          y2: b.y + b.h * node.stepped.depthRatio,
+          labelX: b.x + b.w / 2,
+          y2Label: 0,
+          labelY: b.y + b.h * node.stepped.depthRatio - 14,
+          spec: node.specs?.steppedWidth ?? null,
+          state: "ambiguous",
+          status: "needs_anchor",
+          reason: "\u968E\u68AF\u6E9D\u69FD\u542B\u591A\u6BB5\u5BEC\u5EA6\uFF0C\u5EFA\u8B70\u624B\u52D5\u6307\u5B9A\u91CF\u6E2C\u7AEF\u9EDE\u6216\u9078\u64C7\u5C0D\u61C9\u6BB5",
+          previewLabel: `${node.name} \u968E\u68AF\u5BEC\u5EA6 (\u5F85\u6307\u5B9A\u7AEF\u9EDE)`
+        });
+      }
+    } else if (node.type === "implant") {
+      pushCandidate(candidates, doc, ab, node, "implant_depth", "right", node.specs?.depth ? "depth" : "height", `${node.name} \u6DF1\u5EA6`, void 0, includeMissing);
+      pushCandidate(candidates, doc, ab, node, "implant_width", "bottom", "width", `${node.name} \u5BEC\u5EA6`, void 0, includeMissing);
+    } else if (node.type === "branch") {
+      pushCandidate(candidates, doc, ab, node, "branch_length", "center", "length", `${node.name} \u9577\u5EA6`, void 0, includeMissing);
+      pushCandidate(candidates, doc, ab, node, "branch_angle", "center", "angleDeg", `${node.name} \u89D2\u5EA6`, void 0, includeMissing);
+    } else if (node.type === "path") {
+      const b = getNodeBounds(node);
+      const grp = resolveGroupMeta(doc, "manual");
+      candidates.push({
+        autoKey: buildAutoDimKey(node.id, "manual", "custom"),
+        targetNodeId: node.id,
+        targetName: node.name,
+        featureKind: "manual",
+        location: "custom",
+        targetParam: "custom",
+        displayName: `${node.name} \u81EA\u8A02\u91CF\u6E2C`,
+        groupId: grp.id,
+        groupName: grp.name,
+        x1: b.x,
+        y1: b.y - 12,
+        x2: b.x + b.w,
+        y2: b.y - 12,
+        labelX: b.x + b.w / 2,
+        labelY: b.y - 26,
+        spec: null,
+        state: "ambiguous",
+        status: "needs_anchor",
+        reason: "\u81EA\u7531\u8DEF\u5F91\u7121\u6CD5\u552F\u4E00\u5224\u65B7\u91CF\u6E2C\u7279\u5FB5\uFF0C\u8ACB\u63A1\u7528\u5F8C\u624B\u52D5\u62D6\u66F3\u7AEF\u9EDE\u4E26\u8F38\u5165\u5DE5\u7A0B\u898F\u683C",
+        previewLabel: `${node.name} (\u624B\u52D5\u7AEF\u9EDE)`
+      });
+    }
+  }
+  const trenches = targets.filter((n) => n.type === "trench").sort((a, b) => a.x - b.x);
+  for (let i = 0; i < trenches.length - 1; i++) {
+    const a = trenches[i];
+    const b = trenches[i + 1];
+    if (b.x > a.x + a.w + 4) {
+      pushCandidate(candidates, doc, ab, a, "pitch", "between", "pitch", "Cell Pitch", b, includeMissing);
+      pushCandidate(candidates, doc, ab, a, "spacing", "between", "spacing", "Trench \u9593\u8DDD", b, includeMissing);
+    }
+  }
+  return {
+    artboardId: ab.id,
+    artboardName: ab.name,
+    scope,
+    scopeLabel,
+    candidates,
+    newCount: candidates.filter((c) => c.state === "new").length,
+    existingCount: candidates.filter((c) => c.state === "existing").length,
+    ambiguousCount: candidates.filter((c) => c.state === "ambiguous").length
+  };
+}
+function buildAutoDimensionCommands(doc, selectedCandidates, opts = {}) {
+  const ab = getActiveArtboard(doc, opts.artboardId);
+  const cmds = [];
+  const existingGroupIds = new Set((doc.dimensionGroups ?? []).map((g) => g.id));
+  const createdGroupIds = /* @__PURE__ */ new Set();
+  const usedNumbers = /* @__PURE__ */ new Set();
+  const existingDims = ab.nodeIds.map((id) => doc.nodes[id]).filter((n) => Boolean(n && n.type === "dimension"));
+  const newDims = [];
+  for (const c of selectedCandidates) {
+    if (c.state === "existing") continue;
+    const groupId = opts.overrideGroupId ?? c.groupId;
+    if (groupId && !existingGroupIds.has(groupId) && !createdGroupIds.has(groupId)) {
+      const preset = DEFAULT_DIMENSION_GROUP_PRESETS.find((p) => p.id === groupId);
+      cmds.push({
+        type: "dim_group.create",
+        id: groupId,
+        name: preset?.name ?? c.groupName,
+        color: preset?.color ?? "#2563eb",
+        visible: true
+      });
+      createdGroupIds.add(groupId);
+    }
+    const overrideSpec = opts.overrideSpecs?.[c.autoKey];
+    if (overrideSpec && c.targetParam && c.targetParam !== "custom") {
+      cmds.push({
+        type: "spec.set",
+        nodeId: c.targetNodeId,
+        paramKey: c.targetParam,
+        spec: overrideSpec
+      });
+    }
+    const effectiveSpec = overrideSpec ?? c.spec ?? (c.calibratedValue ? { nominal: c.calibratedValue.value, unit: c.calibratedValue.unit } : null);
+    const dimNumber = allocateNextDimNumber(doc, ab.id, usedNumbers);
+    const status = c.state === "ambiguous" && !overrideSpec ? "needs_anchor" : effectiveSpec || c.fallbackText ? "ok" : "missing_spec";
+    const dimNode = {
+      id: nextUid("dm"),
+      type: "dimension",
+      name: `${dimNumber} ${c.displayName}`,
+      visible: true,
+      locked: false,
+      x1: c.x1,
+      y1: c.y1,
+      x2: c.x2,
+      y2: c.y2,
+      label: "",
+      targetNodeId: c.targetNodeId,
+      secondaryTargetNodeId: c.secondaryTargetNodeId,
+      targetParam: c.targetParam,
+      featureKind: c.featureKind,
+      location: c.location,
+      autoSync: true,
+      dimNumber,
+      manualNumber: false,
+      dimGroupId: groupId ?? null,
+      labelX: c.labelX,
+      labelY: c.labelY,
+      manualLabelPos: false,
+      manualLabelText: false,
+      displayName: c.displayName,
+      showName: true,
+      status,
+      statusReason: status === "missing_spec" ? "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C" : status === "needs_anchor" ? "\u8ACB\u78BA\u8A8D\u91CF\u6E2C\u7AEF\u9EDE" : void 0,
+      autoKey: c.autoKey,
+      roleTag: c.groupName
+    };
+    dimNode.label = formatDimensionLabel(dimNode, effectiveSpec, c.fallbackText);
+    newDims.push(dimNode);
+  }
+  const combined = [
+    ...existingDims.map((d) => ({ ...d, manualLabelPos: true })),
+    ...newDims
+  ];
+  resolveInitialLabelCollisions(combined, ab);
+  for (const dimNode of newDims) {
+    cmds.push({ type: "node.add", node: dimNode, artboardId: ab.id });
+  }
+  return cmds;
+}
+
+// src/features/profile/commands/provenanceGuard.ts
+var PROTECTED_SOURCES = /* @__PURE__ */ new Set([
+  "user_specified",
+  "manual_trace",
+  "enterprise_spec",
+  "approved"
+]);
+function isNodeProtected(node) {
+  if (!node) return false;
+  if (node.provenance?.lockedByUser) return true;
+  const src = node.provenance?.source;
+  return Boolean(src && PROTECTED_SOURCES.has(src));
+}
+function protectErr(targetId, reason) {
+  return { ok: false, code: "PROVENANCE_PROTECTED", targetId, reason };
+}
+function checkIdsProtected(doc, ids, action) {
+  for (const id of ids) {
+    const node = doc.nodes[id];
+    if (!node) continue;
+    if (isNodeProtected(node)) {
+      return protectErr(id, `AI \u4E0D\u53EF${action}\u53D7\u4FDD\u8B77\u7684\u7BC0\u9EDE\u300C${node.name}\u300D(${node.provenance?.source ?? "locked"})`);
+    }
+    if (node.type === "group") {
+      const childErr = checkIdsProtected(doc, node.childIds, action);
+      if (childErr) return childErr;
+    }
+  }
+  return null;
+}
+function checkAiCommandGuard(doc, cmd, provenance) {
+  if (provenance !== "ai_candidate") return null;
+  if (cmd.type === "node.add") {
+    const claimed = cmd.node.provenance?.source;
+    if (claimed && claimed !== "ai_candidate") {
+      return protectErr(cmd.node.id, `AI \u4E0D\u53EF\u507D\u9020\u4F86\u6E90\u6A19\u8A18 (${claimed})\uFF0C\u50C5\u80FD\u5EFA\u7ACB ai_candidate`);
+    }
+    return null;
+  }
+  if (cmd.type === "node.update") {
+    const claimed = cmd.patch.provenance?.source;
+    if (claimed && claimed !== "ai_candidate") {
+      return protectErr(cmd.id, `AI \u4E0D\u53EF\u5C07\u7BC0\u9EDE\u4F86\u6E90\u4FEE\u6539\u70BA ${claimed}`);
+    }
+    return checkIdsProtected(doc, [cmd.id], "\u4FEE\u6539");
+  }
+  if (cmd.type === "node.delete") {
+    return checkIdsProtected(doc, cmd.ids, "\u522A\u9664");
+  }
+  if (cmd.type === "doc.delete_artboard") {
+    const ab = doc.artboards.find((a) => a.id === cmd.artboardId);
+    if (ab) return checkIdsProtected(doc, ab.nodeIds, "\u900F\u904E\u522A\u9664\u756B\u677F\u9593\u63A5\u79FB\u9664");
+    return null;
+  }
+  if (cmd.type === "node.boolean") {
+    return checkIdsProtected(doc, cmd.ids, "\u900F\u904E\u5E03\u6797\u904B\u7B97\u66FF\u63DB");
+  }
+  if (cmd.type === "node.convert_to_path") {
+    return checkIdsProtected(doc, [cmd.id], "\u8F49\u70BA\u81EA\u7531\u8DEF\u5F91\u4E26\u8986\u5BEB");
+  }
+  if (cmd.type === "trench.remove_film_region") {
+    return checkIdsProtected(doc, [cmd.id], "\u4FEE\u6539\u819C\u5C64\u5340\u57DF");
+  }
+  if (cmd.type === "node.align") {
+    return checkIdsProtected(doc, cmd.ids, "\u79FB\u52D5\u5C0D\u9F4A");
+  }
+  if (cmd.type === "node.set_parent" || cmd.type === "node.reorder") {
+    return checkIdsProtected(doc, [cmd.id], "\u8B8A\u66F4\u5C64\u7D1A\u6216\u9806\u5E8F");
+  }
+  if (cmd.type === "node.z_order") {
+    return checkIdsProtected(doc, cmd.ids, "\u8B8A\u66F4\u5716\u5C64\u9806\u5E8F");
+  }
+  if (cmd.type === "node.ungroup") {
+    return checkIdsProtected(doc, [cmd.groupId], "\u89E3\u6563\u7FA4\u7D44");
+  }
+  if (cmd.type === "spec.set" || cmd.type === "spec.bind_shared" || cmd.type === "spec.unbind_shared" || cmd.type === "spec.add_measurement" || cmd.type === "spec.remove_measurement") {
+    return checkIdsProtected(doc, [cmd.nodeId], "\u4FEE\u6539\u5DE5\u7A0B\u898F\u683C\u6216\u5BE6\u6E2C\u7D00\u9304");
+  }
+  if (cmd.type === "dim.assign_group") {
+    return checkIdsProtected(doc, cmd.ids, "\u8B8A\u66F4\u6A19\u7DDA\u7FA4\u7D44");
+  }
+  if (cmd.type === "spec.create_shared" && cmd.bindTargets?.length) {
+    return checkIdsProtected(doc, cmd.bindTargets.map((t) => t.nodeId), "\u7D81\u5B9A\u5171\u7528\u898F\u683C");
+  }
+  if (cmd.type === "spec.update_shared") {
+    const boundIds = Object.values(doc.nodes).filter((n) => n.specs && Object.values(n.specs).some((s) => s.sharedVarId === cmd.varId)).map((n) => n.id);
+    return checkIdsProtected(doc, boundIds, "\u900F\u904E\u5171\u7528\u8B8A\u6578\u4FEE\u6539\u5DE5\u7A0B\u898F\u683C");
+  }
+  if (cmd.type === "module.set_override" || cmd.type === "module.clear_override" || cmd.type === "module.upgrade_instance") {
+    const instIds = Object.values(doc.nodes).filter((n) => n.moduleRef?.instanceId === cmd.instanceId).map((n) => n.id);
+    return checkIdsProtected(doc, instIds, "\u4FEE\u6539\u6A21\u7D44\u5BE6\u4F8B");
+  }
+  if (cmd.type === "doc.auto_tidy") {
+    const ab = doc.artboards.find((a) => a.id === (cmd.artboardId ?? doc.activeArtboardId));
+    if (ab) {
+      const calloutIds = ab.nodeIds.filter((id) => {
+        const t = doc.nodes[id]?.type;
+        return t === "callout" || t === "dimension";
+      });
+      return checkIdsProtected(doc, calloutIds, "\u81EA\u52D5\u6574\u7406\u79FB\u52D5");
+    }
+  }
+  return null;
+}
+
 // src/features/profile/commands/wave2Handlers.ts
 var LENGTH_UNITS = ["nm", "um", "A"];
 function areUnitsCompatible(a, b) {
@@ -7744,14 +7727,14 @@ function formatSpecLabel(spec) {
   return "";
 }
 function validateSpecRange(spec) {
-  const { nominal, min, max } = spec;
-  for (const v of [nominal, min, max]) {
+  const { nominal, min, max, designValue } = spec;
+  for (const v of [nominal, min, max, designValue]) {
     if (v !== void 0 && (!Number.isFinite(v) || spec.unit !== "deg" && v < 0)) {
       return "\u898F\u683C\u6578\u503C\u5FC5\u9808\u70BA\u6709\u9650\u975E\u8CA0\u6578";
     }
   }
-  if (nominal === void 0 && min === void 0 && max === void 0) {
-    return "\u8ACB\u81F3\u5C11\u586B\u5BEB\u6A19\u7A31\u503C\u6216\u4E0A\u4E0B\u9650\u4E4B\u4E00";
+  if (nominal === void 0 && min === void 0 && max === void 0 && designValue === void 0) {
+    return "\u8ACB\u81F3\u5C11\u586B\u5BEB\u5BE6\u969B\u8A2D\u8A08\u503C\u3001\u6A19\u7A31\u503C\u6216\u4E0A\u4E0B\u9650\u4E4B\u4E00";
   }
   if (min !== void 0 && max !== void 0 && min > max) {
     return `\u4E0B\u9650 (${min}) \u4E0D\u53EF\u5927\u65BC\u4E0A\u9650 (${max})`;
@@ -8089,331 +8072,6 @@ function applyWave2Command(doc, cmd, provenance) {
   return null;
 }
 
-// src/features/profile/annotations/autoDimension.ts
-var STRUCTURAL_TYPES = /* @__PURE__ */ new Set(["layer", "trench", "branch", "implant", "path"]);
-var ANGLE_FEATURES = /* @__PURE__ */ new Set(["trench_taper_angle", "branch_angle"]);
-function isCalibrationReliable(ab) {
-  if (ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0)) return false;
-  if (ab.styleOverrides?.nonUniformHint) return false;
-  if (ab.referenceImage) {
-    if (ab.referenceImage.distorted) return false;
-    if (ab.referenceImage.pixelWidth && ab.referenceImage.pixelHeight && !transform(ab.referenceImage).reliable) {
-      return false;
-    }
-  }
-  return true;
-}
-function pxToCalibratedLength(ab, px) {
-  if (!isCalibrationReliable(ab) || !ab.calibration || !(px > 0) || !Number.isFinite(px)) return void 0;
-  const um = px / ab.calibration.pxPerUm;
-  if (ab.calibration.unit === "nm" || um < 0.2) {
-    return { value: Number((um * 1e3).toFixed(1)), unit: "nm" };
-  }
-  return { value: Number(um.toFixed(3)), unit: "um" };
-}
-function getCalibratedFeatureValue(ab, node, featureKind, secondary) {
-  if (featureKind === "manual") return void 0;
-  if (!isCalibrationReliable(ab)) return void 0;
-  if (ANGLE_FEATURES.has(featureKind)) {
-    if (featureKind === "trench_taper_angle" && node.type === "trench") {
-      if (!(node.h > 0) || !(node.taper >= 0) || !Number.isFinite(node.h) || !Number.isFinite(node.taper)) return void 0;
-      const deg = Math.atan2(node.h, node.taper) * (180 / Math.PI);
-      return Number.isFinite(deg) ? { value: Number(deg.toFixed(2)), unit: "deg" } : void 0;
-    }
-    if (featureKind === "branch_angle" && node.type === "branch") {
-      return Number.isFinite(node.angleDeg) ? { value: Number(node.angleDeg.toFixed(2)), unit: "deg" } : void 0;
-    }
-    return void 0;
-  }
-  let rawPx;
-  if (featureKind === "layer_thickness" && node.type === "layer") {
-    if (node.thin) return void 0;
-    rawPx = node.h;
-  } else if (node.type === "trench") {
-    if (featureKind === "trench_depth") rawPx = node.h;
-    else if (featureKind === "trench_top_width") rawPx = node.w;
-    else if (featureKind === "trench_bottom_width") rawPx = node.w - 2 * node.taper;
-    else if (featureKind === "trench_radius") rawPx = node.radius;
-    else if (featureKind === "trench_sidewall_oxide" || featureKind === "trench_bottom_oxide") rawPx = node.oxideThick;
-  } else if (node.type === "implant") {
-    if (featureKind === "implant_depth") rawPx = node.h;
-    else if (featureKind === "implant_width") rawPx = node.w;
-  } else if (node.type === "branch" && featureKind === "branch_length") {
-    rawPx = node.length;
-  }
-  if ((featureKind === "pitch" || featureKind === "spacing") && secondary) {
-    const ba = getNodeBounds(node);
-    const bb = getNodeBounds(secondary);
-    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba];
-    rawPx = featureKind === "pitch" ? Math.abs(right.x + right.w / 2 - (left.x + left.w / 2)) : right.x - (left.x + left.w);
-  }
-  if (rawPx === void 0 || !(rawPx > 0)) return void 0;
-  return pxToCalibratedLength(ab, rawPx);
-}
-function findExistingDimension(doc, ab, autoKey, targetNodeId, featureKind, location, targetParam, secondaryTargetNodeId) {
-  for (const nid of ab.nodeIds) {
-    const n = doc.nodes[nid];
-    if (!n || n.type !== "dimension") continue;
-    if (n.autoKey && n.autoKey === autoKey) return n;
-    if (n.targetNodeId === targetNodeId && (n.secondaryTargetNodeId ?? void 0) === secondaryTargetNodeId && n.featureKind === featureKind && (n.location ?? "center") === location) {
-      return n;
-    }
-    if (!n.featureKind && !secondaryTargetNodeId && n.targetNodeId === targetNodeId && n.targetParam === targetParam) {
-      return n;
-    }
-  }
-  return void 0;
-}
-function resolveGroupMeta(doc, featureKind) {
-  const presetId = defaultGroupKeyForFeature(featureKind);
-  const existing = (doc.dimensionGroups ?? []).find((g) => g.id === presetId);
-  if (existing) return { id: existing.id, name: existing.name };
-  const preset = DEFAULT_DIMENSION_GROUP_PRESETS.find((p) => p.id === presetId) ?? DEFAULT_DIMENSION_GROUP_PRESETS[0];
-  return { id: preset.id, name: preset.name };
-}
-function pushCandidate(out, doc, ab, node, featureKind, location, targetParam, displayName, secondary, includeMissingSpec = true) {
-  const ep = computeFeatureEndpoints(node, featureKind, location, secondary);
-  if (!ep) return;
-  const autoKey = buildAutoDimKey(node.id, featureKind, location, secondary?.id);
-  const existing = findExistingDimension(doc, ab, autoKey, node.id, featureKind, location, targetParam, secondary?.id);
-  const resolved = resolveSpecForNodeParam(node, targetParam, featureKind);
-  const calVal = !resolved.spec && !resolved.fallbackText ? getCalibratedFeatureValue(ab, node, featureKind, secondary) : void 0;
-  const effectiveSpec = resolved.spec ?? (calVal ? { nominal: calVal.value, unit: calVal.unit } : null);
-  const hasValue = Boolean(effectiveSpec || resolved.fallbackText);
-  if (!hasValue && !includeMissingSpec && !existing) return;
-  const grp = resolveGroupMeta(doc, featureKind);
-  const tempDim = {
-    id: "preview",
-    type: "dimension",
-    name: displayName,
-    visible: true,
-    locked: false,
-    x1: ep.x1,
-    y1: ep.y1,
-    x2: ep.x2,
-    y2: ep.y2,
-    label: "",
-    displayName,
-    showName: true,
-    status: hasValue ? "ok" : "missing_spec"
-  };
-  const previewLabel = formatDimensionLabel(tempDim, effectiveSpec, resolved.fallbackText);
-  out.push({
-    autoKey,
-    targetNodeId: node.id,
-    secondaryTargetNodeId: secondary?.id,
-    targetName: secondary ? `${node.name} \u2194 ${secondary.name}` : node.name,
-    featureKind,
-    location,
-    targetParam,
-    displayName,
-    groupId: grp.id,
-    groupName: grp.name,
-    x1: Number(ep.x1.toFixed(2)),
-    y1: Number(ep.y1.toFixed(2)),
-    x2: Number(ep.x2.toFixed(2)),
-    y2: Number(ep.y2.toFixed(2)),
-    labelX: Number(ep.defaultLabelX.toFixed(2)),
-    labelY: Number(ep.defaultLabelY.toFixed(2)),
-    spec: resolved.spec,
-    fallbackText: resolved.fallbackText,
-    calibratedValue: calVal,
-    state: existing ? "existing" : "new",
-    status: hasValue ? "ok" : "missing_spec",
-    existingDimId: existing?.id,
-    reason: existing ? `\u5DF2\u6709\u6A19\u7DDA ${existing.dimNumber ? `[${existing.dimNumber}] ` : ""}${existing.name}\uFF08\u4E0D\u6703\u91CD\u8907\u5EFA\u7ACB\uFF09` : hasValue ? calVal ? "\u4F86\u81EA\u5DF2\u6821\u6B63\u7B49\u6BD4\u4F8B\u5E7E\u4F55\u63A8\u7B97\uFF08\u975E\u8A2D\u8A08\u6A19\u7A31\uFF0C\u4E0D\u5BEB\u5165\u898F\u683C\uFF09" : "\u4F86\u81EA\u7BC0\u9EDE\u5DE5\u7A0B\u898F\u683C" : "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C\uFF08\u53EF\u50C5\u986F\u793A\u540D\u7A31\u6216\u65BC\u6B64\u88DC\u503C\uFF0C\u4E0D\u4EE5\u793A\u610F\u50CF\u7D20\u5145\u6578\uFF09",
-    previewLabel
-  });
-}
-function generateAutoDimensionCandidates(doc, opts = {}) {
-  const ab = getActiveArtboard(doc, opts.artboardId);
-  const includeMissing = opts.includeMissingSpec !== false;
-  const rawSel = (opts.selectedIds ?? []).filter((id) => ab.nodeIds.includes(id) && Boolean(doc.nodes[id]));
-  const expandedSel = rawSel.length ? expandWithGroupDescendants(doc, rawSel).filter((n) => n.visible && STRUCTURAL_TYPES.has(n.type)) : [];
-  const scope = expandedSel.length > 0 ? "selection" : "artboard";
-  const targets = scope === "selection" ? expandedSel : ab.nodeIds.map((id) => doc.nodes[id]).filter((n) => Boolean(n && n.visible && STRUCTURAL_TYPES.has(n.type)));
-  const scopeLabel = scope === "selection" ? `\u5DF2\u9078\u53D6 ${targets.length} \u500B\u7D50\u69CB\uFF08${targets.slice(0, 3).map((n) => n.name).join("\u3001")}${targets.length > 3 ? "\u2026" : ""}\uFF09` : `\u76EE\u524D\u756B\u677F\u300C${ab.name}\u300D\u5168\u90E8\u53EF\u898B\u7D50\u69CB\uFF08${targets.length} \u500B\uFF09`;
-  const candidates = [];
-  for (const node of targets) {
-    if (node.type === "layer") {
-      pushCandidate(candidates, doc, ab, node, "layer_thickness", "right", "thickness", `${node.name} \u539A\u5EA6`, void 0, includeMissing);
-    } else if (node.type === "trench") {
-      pushCandidate(candidates, doc, ab, node, "trench_depth", "right", "depth", `${node.name} \u6DF1\u5EA6`, void 0, includeMissing);
-      pushCandidate(candidates, doc, ab, node, "trench_top_width", "top", "width", `${node.name} \u4E0A\u5BEC`, void 0, includeMissing);
-      if (node.taper > 0 || node.specs?.bottomWidth) {
-        pushCandidate(candidates, doc, ab, node, "trench_bottom_width", "bottom", "bottomWidth", `${node.name} \u5E95\u5BEC`, void 0, includeMissing);
-      }
-      if (node.radius > 0 && (node.specs?.radius || includeMissing)) {
-        pushCandidate(candidates, doc, ab, node, "trench_radius", "bottom", "radius", `${node.name} \u5E95\u5713\u89D2`, void 0, includeMissing);
-      }
-      if (node.taper > 0 && (node.specs?.taperAngle || ab.scaleMode === "calibrated")) {
-        pushCandidate(candidates, doc, ab, node, "trench_taper_angle", "right", "taperAngle", `${node.name} \u5074\u58C1\u89D2`, void 0, includeMissing);
-      }
-      if (node.oxideThick > 0) {
-        pushCandidate(candidates, doc, ab, node, "trench_sidewall_oxide", "left_sidewall", node.specs?.sidewallOxide ? "sidewallOxide" : "oxideThick", `${node.name} \u5074\u58C1\u6C27\u5316\u539A`, void 0, includeMissing);
-        if (!node.bottomEtch) {
-          pushCandidate(candidates, doc, ab, node, "trench_bottom_oxide", "bottom", node.specs?.bottomOxideThick ? "bottomOxideThick" : "oxideThick", `${node.name} \u5E95\u90E8\u6C27\u5316\u539A`, void 0, includeMissing);
-        }
-      }
-      if (node.stepped) {
-        const b = getNodeBounds(node);
-        const grp = resolveGroupMeta(doc, "trench_top_width");
-        candidates.push({
-          autoKey: buildAutoDimKey(node.id, "manual", "custom"),
-          targetNodeId: node.id,
-          targetName: node.name,
-          featureKind: "manual",
-          location: "custom",
-          targetParam: "steppedWidth",
-          displayName: `${node.name} \u968E\u68AF\u6BB5\u5BEC\u5EA6`,
-          groupId: grp.id,
-          groupName: grp.name,
-          x1: b.x,
-          y1: b.y + b.h * node.stepped.depthRatio,
-          x2: b.x + b.w,
-          y2: b.y + b.h * node.stepped.depthRatio,
-          labelX: b.x + b.w / 2,
-          y2Label: 0,
-          labelY: b.y + b.h * node.stepped.depthRatio - 14,
-          spec: node.specs?.steppedWidth ?? null,
-          state: "ambiguous",
-          status: "needs_anchor",
-          reason: "\u968E\u68AF\u6E9D\u69FD\u542B\u591A\u6BB5\u5BEC\u5EA6\uFF0C\u5EFA\u8B70\u624B\u52D5\u6307\u5B9A\u91CF\u6E2C\u7AEF\u9EDE\u6216\u9078\u64C7\u5C0D\u61C9\u6BB5",
-          previewLabel: `${node.name} \u968E\u68AF\u5BEC\u5EA6 (\u5F85\u6307\u5B9A\u7AEF\u9EDE)`
-        });
-      }
-    } else if (node.type === "implant") {
-      pushCandidate(candidates, doc, ab, node, "implant_depth", "right", node.specs?.depth ? "depth" : "height", `${node.name} \u6DF1\u5EA6`, void 0, includeMissing);
-      pushCandidate(candidates, doc, ab, node, "implant_width", "bottom", "width", `${node.name} \u5BEC\u5EA6`, void 0, includeMissing);
-    } else if (node.type === "branch") {
-      pushCandidate(candidates, doc, ab, node, "branch_length", "center", "length", `${node.name} \u9577\u5EA6`, void 0, includeMissing);
-      pushCandidate(candidates, doc, ab, node, "branch_angle", "center", "angleDeg", `${node.name} \u89D2\u5EA6`, void 0, includeMissing);
-    } else if (node.type === "path") {
-      const b = getNodeBounds(node);
-      const grp = resolveGroupMeta(doc, "manual");
-      candidates.push({
-        autoKey: buildAutoDimKey(node.id, "manual", "custom"),
-        targetNodeId: node.id,
-        targetName: node.name,
-        featureKind: "manual",
-        location: "custom",
-        targetParam: "custom",
-        displayName: `${node.name} \u81EA\u8A02\u91CF\u6E2C`,
-        groupId: grp.id,
-        groupName: grp.name,
-        x1: b.x,
-        y1: b.y - 12,
-        x2: b.x + b.w,
-        y2: b.y - 12,
-        labelX: b.x + b.w / 2,
-        labelY: b.y - 26,
-        spec: null,
-        state: "ambiguous",
-        status: "needs_anchor",
-        reason: "\u81EA\u7531\u8DEF\u5F91\u7121\u6CD5\u552F\u4E00\u5224\u65B7\u91CF\u6E2C\u7279\u5FB5\uFF0C\u8ACB\u63A1\u7528\u5F8C\u624B\u52D5\u62D6\u66F3\u7AEF\u9EDE\u4E26\u8F38\u5165\u5DE5\u7A0B\u898F\u683C",
-        previewLabel: `${node.name} (\u624B\u52D5\u7AEF\u9EDE)`
-      });
-    }
-  }
-  const trenches = targets.filter((n) => n.type === "trench").sort((a, b) => a.x - b.x);
-  for (let i = 0; i < trenches.length - 1; i++) {
-    const a = trenches[i];
-    const b = trenches[i + 1];
-    if (b.x > a.x + a.w + 4) {
-      pushCandidate(candidates, doc, ab, a, "pitch", "between", "pitch", "Cell Pitch", b, includeMissing);
-      pushCandidate(candidates, doc, ab, a, "spacing", "between", "spacing", "Trench \u9593\u8DDD", b, includeMissing);
-    }
-  }
-  return {
-    artboardId: ab.id,
-    artboardName: ab.name,
-    scope,
-    scopeLabel,
-    candidates,
-    newCount: candidates.filter((c) => c.state === "new").length,
-    existingCount: candidates.filter((c) => c.state === "existing").length,
-    ambiguousCount: candidates.filter((c) => c.state === "ambiguous").length
-  };
-}
-function buildAutoDimensionCommands(doc, selectedCandidates, opts = {}) {
-  const ab = getActiveArtboard(doc, opts.artboardId);
-  const cmds = [];
-  const existingGroupIds = new Set((doc.dimensionGroups ?? []).map((g) => g.id));
-  const createdGroupIds = /* @__PURE__ */ new Set();
-  const usedNumbers = /* @__PURE__ */ new Set();
-  const existingDims = ab.nodeIds.map((id) => doc.nodes[id]).filter((n) => Boolean(n && n.type === "dimension"));
-  const newDims = [];
-  for (const c of selectedCandidates) {
-    if (c.state === "existing") continue;
-    const groupId = opts.overrideGroupId ?? c.groupId;
-    if (groupId && !existingGroupIds.has(groupId) && !createdGroupIds.has(groupId)) {
-      const preset = DEFAULT_DIMENSION_GROUP_PRESETS.find((p) => p.id === groupId);
-      cmds.push({
-        type: "dim_group.create",
-        id: groupId,
-        name: preset?.name ?? c.groupName,
-        color: preset?.color ?? "#2563eb",
-        visible: true
-      });
-      createdGroupIds.add(groupId);
-    }
-    const overrideSpec = opts.overrideSpecs?.[c.autoKey];
-    if (overrideSpec && c.targetParam && c.targetParam !== "custom") {
-      cmds.push({
-        type: "spec.set",
-        nodeId: c.targetNodeId,
-        paramKey: c.targetParam,
-        spec: overrideSpec
-      });
-    }
-    const effectiveSpec = overrideSpec ?? c.spec ?? (c.calibratedValue ? { nominal: c.calibratedValue.value, unit: c.calibratedValue.unit } : null);
-    const dimNumber = allocateNextDimNumber(doc, ab.id, usedNumbers);
-    const status = c.state === "ambiguous" && !overrideSpec ? "needs_anchor" : effectiveSpec || c.fallbackText ? "ok" : "missing_spec";
-    const dimNode = {
-      id: nextUid("dm"),
-      type: "dimension",
-      name: `${dimNumber} ${c.displayName}`,
-      visible: true,
-      locked: false,
-      x1: c.x1,
-      y1: c.y1,
-      x2: c.x2,
-      y2: c.y2,
-      label: "",
-      targetNodeId: c.targetNodeId,
-      secondaryTargetNodeId: c.secondaryTargetNodeId,
-      targetParam: c.targetParam,
-      featureKind: c.featureKind,
-      location: c.location,
-      autoSync: true,
-      dimNumber,
-      manualNumber: false,
-      dimGroupId: groupId ?? null,
-      labelX: c.labelX,
-      labelY: c.labelY,
-      manualLabelPos: false,
-      manualLabelText: false,
-      displayName: c.displayName,
-      showName: true,
-      status,
-      statusReason: status === "missing_spec" ? "\u5C1A\u7121\u5DE5\u7A0B\u898F\u683C\u503C" : status === "needs_anchor" ? "\u8ACB\u78BA\u8A8D\u91CF\u6E2C\u7AEF\u9EDE" : void 0,
-      autoKey: c.autoKey,
-      roleTag: c.groupName
-    };
-    dimNode.label = formatDimensionLabel(dimNode, effectiveSpec, c.fallbackText);
-    newDims.push(dimNode);
-  }
-  const combined = [
-    ...existingDims.map((d) => ({ ...d, manualLabelPos: true })),
-    ...newDims
-  ];
-  resolveInitialLabelCollisions(combined, ab);
-  for (const dimNode of newDims) {
-    cmds.push({ type: "node.add", node: dimNode, artboardId: ab.id });
-  }
-  return cmds;
-}
-
 // src/features/profile/commands/dimensionHandlers.ts
 function ensureDimensionGroup(doc, id, name, color = "#2563eb", visible = true) {
   if (!doc.dimensionGroups) doc.dimensionGroups = [];
@@ -8639,6 +8297,407 @@ function applyDimensionCommand(doc, cmd, provenance) {
   return null;
 }
 
+// src/features/profile/commands/componentHandlers.ts
+function applyComponentCommand(doc, cmd, provenance) {
+  const ab = getActiveArtboard(doc);
+  if (cmd.type === "component.save") {
+    const valid = expandWithGroupDescendants(doc, cmd.ids);
+    if (!valid.length) return { ok: false, code: "INVALID_COMMAND", reason: "\u8ACB\u5148\u9078\u53D6\u81F3\u5C11\u4E00\u500B\u7269\u4EF6\u518D\u5B58\u70BA\u500B\u4EBA\u5143\u4EF6" };
+    const boxes = valid.filter((n) => n.type !== "group").map(getNodeBounds);
+    const minX = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0;
+    const minY = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
+    const compId = nextUid("comp");
+    const validIdSet = new Set(valid.map((n) => n.id));
+    const internalBindings = extractInternalBindings(doc.bindings, validIdSet);
+    const shifted = valid.map((n) => {
+      const c = shiftNode(n, -minX, -minY);
+      if (c.parentId && !validIdSet.has(c.parentId)) c.parentId = null;
+      if (c.type === "group") c.childIds = c.childIds.filter((cid) => validIdSet.has(cid));
+      if (c.type === "branch" && c.attachTrenchId && !validIdSet.has(c.attachTrenchId)) c.attachTrenchId = null;
+      if (c.type === "callout" && c.targetNodeId && !validIdSet.has(c.targetNodeId)) c.targetNodeId = void 0;
+      return c;
+    });
+    doc.components.push({
+      id: compId,
+      name: cmd.name.trim() || `\u6211\u7684\u5143\u4EF6 ${doc.components.length + 1}`,
+      nodes: shifted,
+      bindings: internalBindings
+    });
+    return { ok: true, createdIds: [compId] };
+  }
+  if (cmd.type === "component.insert") {
+    const comp = doc.components.find((c) => c.id === cmd.componentId);
+    if (!comp) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u500B\u4EBA\u5143\u4EF6" };
+    const targetAb = getActiveArtboard(doc, cmd.artboardId);
+    const ox = cmd.x ?? Math.round(targetAb.width * 0.35);
+    const oy = cmd.y ?? Math.round(targetAb.height * 0.3);
+    const cloned = cloneSubgraph(
+      comp.nodes,
+      comp.bindings ?? [],
+      (orig) => shiftNode(orig, ox, oy),
+      { source: provenance, note: `\u7531\u500B\u4EBA\u5143\u4EF6\u300C${comp.name}\u300D\u63D2\u5165` }
+    );
+    const created = [];
+    for (const copy of cloned.nodes) {
+      doc.nodes[copy.id] = copy;
+      targetAb.nodeIds.push(copy.id);
+      created.push(copy.id);
+    }
+    doc.bindings.push(...cloned.bindings);
+    assignUniqueNumbersToClonedDimensions(doc, ab.id, created);
+    return { ok: true, createdIds: created };
+  }
+  if (cmd.type === "component.delete") {
+    const idx = doc.components.findIndex((c) => c.id === cmd.componentId);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u500B\u4EBA\u5143\u4EF6" };
+    doc.components.splice(idx, 1);
+    return { ok: true, affectedIds: [cmd.componentId] };
+  }
+  return null;
+}
+
+// src/features/profile/document/types.ts
+var SPROFILE_SCHEMA_VERSION = "1.0.0";
+
+// src/features/profile/document/validator.ts
+function isObject(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function hasOnlyFiniteNumbers(obj, seen = /* @__PURE__ */ new Set()) {
+  if (typeof obj === "number") return Number.isFinite(obj);
+  if (typeof obj !== "object" || obj === null) return true;
+  if (seen.has(obj)) return false;
+  seen.add(obj);
+  const values = Array.isArray(obj) ? obj : Object.values(obj);
+  return values.every((v) => hasOnlyFiniteNumbers(v, seen));
+}
+function hasDangerousString(obj) {
+  if (typeof obj === "string") {
+    const lower = obj.trim().toLowerCase();
+    return lower.startsWith("javascript:") || lower.includes("<script") || lower.startsWith("data:text/html");
+  }
+  if (typeof obj !== "object" || obj === null) return false;
+  const values = Array.isArray(obj) ? obj : Object.values(obj);
+  return values.some(hasDangerousString);
+}
+function hasBindingCycle(bindings) {
+  const adj = /* @__PURE__ */ new Map();
+  for (const b of bindings) {
+    if (b.detached) continue;
+    const list = adj.get(b.sourceId) ?? [];
+    list.push(b.targetId);
+    adj.set(b.sourceId, list);
+  }
+  const visited = /* @__PURE__ */ new Set();
+  const stack = /* @__PURE__ */ new Set();
+  const dfs = (id) => {
+    if (stack.has(id)) return true;
+    if (visited.has(id)) return false;
+    visited.add(id);
+    stack.add(id);
+    for (const next of adj.get(id) ?? []) {
+      if (dfs(next)) return true;
+    }
+    stack.delete(id);
+    return false;
+  };
+  for (const key of adj.keys()) {
+    if (dfs(key)) return true;
+  }
+  return false;
+}
+function parseMajorVersion(ver) {
+  const m = /^(\d+)\.\d+\.\d+$/.exec(ver);
+  return m ? Number(m[1]) : -1;
+}
+function validateDocument(raw) {
+  const errors = [];
+  const warnings = [];
+  if (!isObject(raw)) return { ok: false, errors: ["\u6A94\u6848\u6839\u7BC0\u9EDE\u5FC5\u9808\u70BA JSON \u7269\u4EF6"], warnings };
+  if (hasDangerousString(raw)) return { ok: false, errors: ["\u5075\u6E2C\u5230\u4E0D\u5B89\u5168\u7684\u8173\u672C\u6216\u5371\u96AA URL\uFF0C\u5DF2\u62D2\u7D55\u532F\u5165"], warnings };
+  if (!hasOnlyFiniteNumbers(raw)) return { ok: false, errors: ["\u6A94\u6848\u5305\u542B NaN \u6216 Infinity \u975E\u6CD5\u6578\u503C"], warnings };
+  if (raw.format === "profile-studio-demo-v1" || Array.isArray(raw.nodes) && isObject(raw.artboard)) {
+    return convertLegacyDemoV1(raw);
+  }
+  const ver = typeof raw.schemaVersion === "string" ? raw.schemaVersion : "";
+  const major = parseMajorVersion(ver);
+  if (major < 1 || major > 1) {
+    return { ok: false, errors: [`\u4E0D\u652F\u63F4\u7684 schemaVersion: "${ver || "\u672A\u6307\u5B9A"}"\uFF08\u76EE\u524D\u50C5\u652F\u63F4 1.x\uFF09`], warnings };
+  }
+  if (!Array.isArray(raw.artboards) || raw.artboards.length === 0) {
+    errors.push("\u6587\u4EF6\u5FC5\u9808\u5305\u542B\u81F3\u5C11\u4E00\u500B\u756B\u677F (artboards)");
+  }
+  if (!isObject(raw.nodes)) {
+    errors.push("\u6587\u4EF6\u7F3A\u5C11 nodes \u5B57\u5178");
+  }
+  if (errors.length) return { ok: false, errors, warnings };
+  const doc = raw;
+  const idSet = /* @__PURE__ */ new Set();
+  for (const [key, node] of Object.entries(doc.nodes)) {
+    if (!node || node.id !== key) errors.push(`\u7BC0\u9EDE\u9375\u540D\u8207 id \u4E0D\u4E00\u81F4: ${key}`);
+    if (idSet.has(key)) errors.push(`\u91CD\u8907\u7684\u7BC0\u9EDE ID: ${key}`);
+    idSet.add(key);
+  }
+  for (const ab of doc.artboards) {
+    for (const nid of ab.nodeIds) {
+      if (!doc.nodes[nid]) warnings.push(`\u756B\u677F ${ab.name} \u53C3\u7167\u4E86\u4E0D\u5B58\u5728\u7684\u7BC0\u9EDE ${nid}`);
+    }
+  }
+  if (Array.isArray(doc.bindings) && hasBindingCycle(doc.bindings)) {
+    errors.push("\u4F9D\u9644\u95DC\u4FC2\u8868 (bindings) \u5B58\u5728\u5FAA\u74B0\u5F15\u7528");
+  }
+  if (doc.processFlow && Array.isArray(doc.processFlow.steps)) {
+    const stepIds = /* @__PURE__ */ new Set();
+    for (const s of doc.processFlow.steps) {
+      if (!s?.id || stepIds.has(s.id)) errors.push(`\u88FD\u7A0B\u7AD9\u9EDE ID \u91CD\u8907\u6216\u7121\u6548: ${s?.id ?? ""}`);
+      stepIds.add(s?.id ?? "");
+    }
+  }
+  if (errors.length) return { ok: false, errors, warnings };
+  return { ok: true, errors, warnings, document: doc };
+}
+function convertLegacyDemoV1(raw) {
+  const legacyNodes = Array.isArray(raw.nodes) ? raw.nodes : [];
+  const art = isObject(raw.artboard) ? raw.artboard : { w: 840, h: 520 };
+  const nodes = {};
+  const nodeIds = [];
+  for (let i = 0; i < legacyNodes.length; i++) {
+    const item = legacyNodes[i];
+    if (!isObject(item) || typeof item.type !== "string") continue;
+    const id = typeof item.id === "string" && !nodes[item.id] ? item.id : `legacy_${i + 1}`;
+    const node = {
+      ...item,
+      id,
+      name: typeof item.name === "string" ? item.name : `Legacy ${item.type}`,
+      visible: item.visible !== false,
+      locked: Boolean(item.locked),
+      provenance: { source: "manual_trace", note: "\u5F9E\u820A\u7248 profile-studio-demo-v1 \u532F\u5165\u8F49\u63DB" }
+    };
+    nodes[id] = node;
+    nodeIds.push(id);
+  }
+  const doc = {
+    schemaVersion: SPROFILE_SCHEMA_VERSION,
+    id: `doc_legacy_${Date.now().toString(36)}`,
+    name: typeof raw.name === "string" ? raw.name : "Imported_Legacy_Profile",
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    pubStyle: "corporate",
+    activeArtboardId: "ab_1",
+    artboards: [
+      {
+        id: "ab_1",
+        name: "Baseline (Imported)",
+        subtitle: typeof raw.subtitle === "string" ? raw.subtitle : "\u5F9E\u820A\u7248\u539F\u578B\u6A94\u6848\u532F\u5165",
+        width: typeof art.w === "number" && art.w > 100 ? art.w : 840,
+        height: typeof art.h === "number" && art.h > 100 ? art.h : 520,
+        scaleMode: "schematic",
+        nodeIds
+      }
+    ],
+    nodes,
+    bindings: [],
+    components: [],
+    provenance: { source: "manual_trace", note: "Legacy profile-studio-demo-v1 \u8F49\u63DB" }
+  };
+  return {
+    ok: true,
+    errors: [],
+    warnings: ["\u5DF2\u5C07\u820A\u7248 profile-studio-demo-v1 \u8F49\u63DB\u70BA *.sprofile v1.0.0\uFF08\u539F\u6A94\u7121\u4F9D\u9644\u95DC\u4FC2\u6B04\u4F4D\uFF0C\u5DF2\u7559\u7A7A\uFF09"],
+    document: doc
+  };
+}
+
+// src/features/profile/materials/catalog.ts
+var MATERIALS = {
+  n_sub: { id: "n_sub", name: "N\u207A Substrate", short: "N\u207A Sub", category: "semiconductor", corp: "#E2A44D", ieee: "#D99B38", cad: "#E8C589", mono: "#D1D5DB", hatch: "none", stroke: "#7A541C" },
+  n_drift: { id: "n_drift", name: "N-Drift / Epi", short: "N-Drift", category: "semiconductor", corp: "#F6E7B4", ieee: "#F9F0C8", cad: "#FAF4DC", mono: "#F9FAFB", hatch: "none", stroke: "#9B8746" },
+  csl: { id: "csl", name: "CSL (N-Type)", short: "CSL", category: "semiconductor", corp: "#F2C97D", ieee: "#F2CA74", cad: "#F5DCB0", mono: "#F3F4F6", hatch: "dots", stroke: "#996D24" },
+  p_base: { id: "p_base", name: "P-Base / P-Body", short: "P-Base", category: "semiconductor", corp: "#7FB3D5", ieee: "#6EA8D6", cad: "#B5D4EA", mono: "#E5E7EB", hatch: "diagL", stroke: "#2C5E85" },
+  p_shield: { id: "p_shield", name: "P\u207A Shielding", short: "P\u207A Shield", category: "semiconductor", corp: "#3A6FA5", ieee: "#2B5C94", cad: "#7FA3CA", mono: "#9CA3AF", hatch: "diagR", stroke: "#1B3B61", darkText: true },
+  n_source: { id: "n_source", name: "N\u207A Source", short: "N\u207A Source", category: "semiconductor", corp: "#E68A5C", ieee: "#E07A48", cad: "#F0B697", mono: "#D1D5DB", hatch: "none", stroke: "#8C3F19" },
+  oxide: { id: "oxide", name: "Gate / Field SiO\u2082", short: "SiO\u2082", category: "dielectric", corp: "#93C5BD", ieee: "#75B5AA", cad: "#C4E2DD", mono: "#F3F4F6", hatch: "fine", stroke: "#2E6A60" },
+  poly_n: { id: "poly_n", name: "N\u207A Poly-Si", short: "N\u207A Poly", category: "metal", corp: "#D46A6A", ieee: "#CC5656", cad: "#E5A3A3", mono: "#D1D5DB", hatch: "cross", stroke: "#782626", darkText: true },
+  poly_p: { id: "poly_p", name: "P\u207A Poly / FP", short: "P\u207A Poly", category: "metal", corp: "#8E9CC9", ieee: "#7A8BC2", cad: "#BDC6E3", mono: "#E5E7EB", hatch: "cross", stroke: "#3C4A7A", darkText: true },
+  metal: { id: "metal", name: "Source Metal", short: "Metal", category: "metal", corp: "#B4BCC8", ieee: "#A7B0BE", cad: "#D4D9E1", mono: "#E5E7EB", hatch: "metal", stroke: "#4B5563" },
+  gan_buf: { id: "gan_buf", name: "AlGaN/AlN Buffer", short: "Buffer", category: "compound", corp: "#6BB5E0", ieee: "#55A4D4", cad: "#A8D4EE", mono: "#E5E7EB", hatch: "horiz", stroke: "#256085" },
+  gan_i: { id: "gan_i", name: "i-GaN Channel", short: "i-GaN", category: "compound", corp: "#B7DCF2", ieee: "#A8D3EE", cad: "#D9EDF9", mono: "#F9FAFB", hatch: "none", stroke: "#487C9C" },
+  algan: { id: "algan", name: "Al\u2080.\u2082\u2083Ga\u2080.\u2087\u2087N", short: "AlGaN", category: "compound", corp: "#2F80B8", ieee: "#1F6DA3", cad: "#6CA9D4", mono: "#6B7280", hatch: "none", stroke: "#164566", darkText: true },
+  p_gan: { id: "p_gan", name: "P-GaN Gate", short: "P-GaN", category: "compound", corp: "#225A8C", ieee: "#1A4973", cad: "#5987B0", mono: "#9CA3AF", hatch: "diagL", stroke: "#102F4C", darkText: true },
+  sinx: { id: "sinx", name: "SiN\u2093 Passivation", short: "SiN\u2093", category: "dielectric", corp: "#46B3A5", ieee: "#349E90", cad: "#8FD6CD", mono: "#E5E7EB", hatch: "fine", stroke: "#1C635A" },
+  si_sub: { id: "si_sub", name: "Si Substrate", short: "Si Sub", category: "semiconductor", corp: "#949AA3", ieee: "#848A94", cad: "#BEC2C9", mono: "#D1D5DB", hatch: "none", stroke: "#464B54" },
+  etch_zone: { id: "etch_zone", name: "Ohmic Etch Zone", short: "Etch Zone", category: "compound", corp: "#E89258", ieee: "#DF7F3E", cad: "#F2BC97", mono: "#E5E7EB", hatch: "diagR", stroke: "#8F4514" }
+};
+var MATERIAL_LIST = Object.values(MATERIALS);
+
+// src/features/profile/commands/aiSafety.ts
+var lengths = /* @__PURE__ */ new Set(["x", "y", "w", "h", "tx", "ty", "x1", "y1", "x2", "y2", "labelX", "labelY", "radius", "oxideThick", "taper", "length", "originX", "originY", "entryW", "tipW"]);
+var materials = /* @__PURE__ */ new Set(["mat", "oxideMat", "fillMat", "lowerFillMat"]);
+var textFields = /* @__PURE__ */ new Set(["text", "label", "displayName", "dimNumber"]);
+var flags = /* @__PURE__ */ new Set(["bottomEtch", "splitPoly", "showName", "manualLabelPos"]);
+var specAliases = {
+  h: ["depth", "height", "thickness"],
+  w: ["width"],
+  oxideThick: ["oxideThickness", "thickness", "tox"]
+};
+function validValue(k, v) {
+  if (materials.has(k)) return typeof v === "string" && Object.hasOwn(MATERIALS, v);
+  if (textFields.has(k)) return typeof v === "string" && v.length <= 512;
+  if (flags.has(k)) return typeof v === "boolean";
+  if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > 1e6) return false;
+  if (k === "fillHeightRatio") return v >= 0 && v <= 1;
+  if (k === "angleDeg") return Math.abs(v) <= 360;
+  if (["h", "w", "length", "entryW", "tipW"].includes(k)) return v > 0;
+  if (["radius", "oxideThick"].includes(k)) return v >= 0;
+  return lengths.has(k);
+}
+function validPoint(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const rec = v;
+  return Object.keys(rec).every((k) => k === "x" || k === "y") && typeof rec.x === "number" && Number.isFinite(rec.x) && Math.abs(rec.x) <= 1e6 && typeof rec.y === "number" && Number.isFinite(rec.y) && Math.abs(rec.y) <= 1e6;
+}
+function validAnchor(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const rec = v;
+  const allowed = /* @__PURE__ */ new Set(["x", "y", "inHandle", "outHandle", "smooth"]);
+  if (!Object.keys(rec).every((k) => allowed.has(k))) return false;
+  if (typeof rec.x !== "number" || !Number.isFinite(rec.x) || Math.abs(rec.x) > 1e6) return false;
+  if (typeof rec.y !== "number" || !Number.isFinite(rec.y) || Math.abs(rec.y) > 1e6) return false;
+  if (rec.smooth !== void 0 && typeof rec.smooth !== "boolean") return false;
+  if (rec.inHandle !== void 0 && !validPoint(rec.inHandle)) return false;
+  if (rec.outHandle !== void 0 && !validPoint(rec.outHandle)) return false;
+  return true;
+}
+function checkAiPathAdd(n) {
+  if (n.type !== "path") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+  const allowed = /* @__PURE__ */ new Set(["id", "type", "name", "visible", "locked", "provenance", "anchors", "closed", "mat", "strokeOnly", "label", "roleTag"]);
+  if (Object.keys(n).some((k) => !allowed.has(k))) return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+  if (!Array.isArray(n.anchors) || n.anchors.length < 2 || n.anchors.length > 256 || !n.anchors.every(validAnchor)) return "\u81EA\u7531\u8DEF\u5F91\u9700\u5305\u542B 2\u2013256 \u500B\u6709\u6548\u9328\u9EDE";
+  if (typeof n.closed !== "boolean" || !validValue("mat", n.mat)) return "\u81EA\u7531\u8DEF\u5F91\u7F3A\u5C11\u9589\u5408\u8A2D\u5B9A\u6216\u6709\u6548\u6750\u6599";
+  if (n.strokeOnly !== void 0 && typeof n.strokeOnly !== "boolean") return "\u7121\u6548\u7684\u7DDA\u689D\u6A21\u5F0F\u8A2D\u5B9A";
+  if (n.label !== void 0 && (typeof n.label !== "string" || n.label.length > 512)) return "\u7121\u6548\u7684\u8DEF\u5F91\u6A19\u8A3B\u6587\u5B57";
+  if (n.roleTag !== void 0 && (typeof n.roleTag !== "string" || n.roleTag.length > 80)) return "\u7121\u6548\u7684\u89D2\u8272\u6A19\u7C64";
+}
+function checkAiBoolean(doc, ab, cmd) {
+  if (!["union", "subtract", "intersect", "exclude"].includes(cmd.op)) return "\u4E0D\u652F\u63F4\u7684\u5E03\u6797\u904B\u7B97\u985E\u578B";
+  if (!Array.isArray(cmd.ids) || cmd.ids.length < 2 || cmd.ids.length > 32 || new Set(cmd.ids).size !== cmd.ids.length) return "\u5E03\u6797\u904B\u7B97\u9700\u6307\u5B9A 2\u201332 \u500B\u4E0D\u91CD\u8907\u7BC0\u9EDE";
+  for (const id of cmd.ids) {
+    const n = doc.nodes[id];
+    if (!n || !ab.nodeIds.includes(id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(id))) return "\u5E03\u6797\u76EE\u6A19\u4E0D\u5728\u76EE\u524D\u756B\u677F\u6216\u8DE8\u756B\u677F\u5171\u7528";
+    if (n.locked || n.moduleRef || n.provenance?.lockedByUser || n.provenance?.source !== "ai_candidate") return "AI \u5E03\u6797\u904B\u7B97\u50C5\u9650\u64CD\u4F5C\u76EE\u524D\u756B\u677F\u4E2D\u672A\u9396\u5B9A\u7684 ai_candidate \u7269\u4EF6";
+    if (doc.bindings.some((b) => !b.detached && (b.sourceId === id || b.targetId === id))) return "\u8ACB\u5148\u78BA\u8A8D\u7D50\u69CB\u4F9D\u9644\u518D\u9032\u884C\u5E03\u6797\u904B\u7B97";
+  }
+}
+var required = {
+  layer: "x y w h mat label",
+  trench: "x y w h radius taper oxideThick bottomEtch splitPoly oxideMat fillMat lowerFillMat fillHeightRatio",
+  implant: "x y w h radius mat label",
+  callout: "x y tx ty text",
+  dimension: "x1 x2 y1 y2 label"
+};
+function aiRestriction(doc, cmd) {
+  const ab = doc.artboards.find((a) => a.id === doc.activeArtboardId);
+  if (!ab) return "\u8ACB\u78BA\u8A8D\u76EE\u524D\u756B\u677F";
+  if (cmd.type === "node.update") {
+    const n = doc.nodes[cmd.id];
+    if (!n || !ab.nodeIds.includes(n.id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id))) return "\u76EE\u6A19\u4E0D\u5728\u76EE\u524D\u756B\u677F\u6216\u8DE8\u756B\u677F\u5171\u7528";
+    if (n.locked || !cmd.patch || !Object.keys(cmd.patch).length) return "\u76EE\u6A19\u5DF2\u9396\u5B9A\u6216\u672A\u6307\u5B9A\u8B8A\u66F4";
+    const ancestors = /* @__PURE__ */ new Set();
+    let parent = n.parentId;
+    while (parent) {
+      const p = doc.nodes[parent];
+      if (ancestors.has(parent) || !p || p.locked || p.provenance?.lockedByUser || !["ai_candidate", "synthetic_template"].includes(p.provenance?.source ?? "synthetic_template")) return "\u6240\u5C6C\u7FA4\u7D44\u5DF2\u9396\u5B9A\u6216\u7121\u6548";
+      ancestors.add(parent);
+      parent = p.parentId;
+    }
+    for (const [k, v] of Object.entries(cmd.patch)) {
+      if (!Object.hasOwn(n, k) || typeof Reflect.get(n, k) !== typeof v || !validValue(k, v)) return "\u4E0D\u652F\u63F4\u6B64\u6B04\u4F4D\u3001\u578B\u5225\u6216\u6578\u503C";
+      for (const key of [k, ...specAliases[k] ?? []]) {
+        const spec = n.specs?.[key];
+        if (spec?.sharedVarId) {
+          const shared = Object.values(doc.nodes).filter((node) => Object.values(node.specs ?? {}).some((s) => s.sharedVarId === spec.sharedVarId));
+          return "\u5171\u7528\u898F\u683C\u5F71\u97FF " + shared.map((node) => node.name + "(" + node.id + ")").join("\u3001") + "\uFF0C\u8ACB\u5148\u624B\u52D5\u89E3\u9664\u5F15\u7528";
+        }
+        if (spec) return "\u5DF2\u6709\u5DE5\u7A0B\u898F\u683C " + key + "\uFF0C\u8ACB\u5728\u898F\u683C\u9762\u677F\u78BA\u8A8D\u5F8C\u4FEE\u6539";
+      }
+      if (n.type === "layer" && k === "h" && n.physicalSpec) return "\u5DF2\u6709\u5DE5\u7A0B\u5C64\u539A\uFF0C\u8ACB\u5148\u78BA\u8A8D\u898F\u683C";
+      if (n.type === "branch" && n.lockMode !== "free" && ["angleDeg", "length", "originX", "originY"].includes(k)) return "\u8ACB\u5148\u78BA\u8A8D\u5206\u652F\u9396\u5B9A\u6A21\u5F0F";
+      if (k === "radius" && n.type === "trench" && n.stepped) return "\u968E\u68AF\u6E9D\u69FD\u66AB\u4E0D\u652F\u63F4\u6B64\u5713\u89D2";
+      if (k === "radius" && n.type === "trench" && typeof v === "number" && v > Math.min((n.w - 2 * n.taper) * 0.48, n.h * 0.45)) {
+        return "\u5E95\u89D2\u534A\u5F91\u8D85\u904E\u76EE\u524D\u6E9D\u69FD\u5E7E\u4F55\u4E0A\u9650\uFF0C\u8ACB\u7E2E\u5C0F\u534A\u5F91";
+      }
+      if (n.type === "dimension" && k === "label" && n.autoSync !== false && n.targetParam) return "\u5C3A\u5BF8\u6587\u5B57\u6703\u8DDF\u96A8\u5DE5\u7A0B\u503C\uFF0C\u8ACB\u5148\u89E3\u9664\u540C\u6B65";
+      if (lengths.has(k) && (doc.bindings.some((b) => !b.detached && [b.sourceId, b.targetId].includes(n.id)) || n.type === "branch" && n.attachTrenchId || Object.values(doc.nodes).some((child) => child.type === "branch" && child.attachTrenchId === n.id))) {
+        return "\u8ACB\u5148\u78BA\u8A8D\u7D50\u69CB\u4F9D\u9644\uFF0C\u907F\u514D\u55AE\u7368\u79FB\u52D5\u9020\u6210\u932F\u4F4D";
+      }
+    }
+    return;
+  }
+  if (cmd.type === "node.add") {
+    const n = cmd.node;
+    if (!n || typeof n.id !== "string" || !n.id || n.id in Object.prototype || typeof n.name !== "string" || n.locked !== false || typeof n.visible !== "boolean" || cmd.artboardId !== void 0 && cmd.artboardId !== ab.id) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
+    if (n.type === "path") return checkAiPathAdd(n);
+    if (!Object.hasOwn(required, n.type)) return "\u53EA\u5141\u8A31\u5728\u76EE\u524D\u756B\u677F\u65B0\u589E\u53EF\u7DE8\u8F2F\u7684\u7D50\u69CB\u6216\u6A19\u8A3B";
+    const fields = required[n.type].split(" ");
+    const extraDimKeys = n.type === "dimension" ? ["targetNodeId", "secondaryTargetNodeId", "targetParam", "featureKind", "location", "autoSync", "dimNumber", "dimGroupId", "labelX", "labelY", "displayName", "showName", "precision", "status", "statusReason", "autoKey"] : [];
+    if (fields.some((k) => !validValue(k, Reflect.get(n, k))) || Object.keys(n).some((k) => !fields.includes(k) && !extraDimKeys.includes(k) && !["id", "type", "name", "visible", "locked", "thin", "provenance", "roleTag"].includes(k)) || n.type === "layer" && typeof n.thin !== "boolean") return "\u65B0\u7269\u4EF6\u7F3A\u5C11\u53C3\u6578\u6216\u542B\u672A\u6388\u6B0A\u6B04\u4F4D";
+    return;
+  }
+  if (cmd.type === "node.boolean") return checkAiBoolean(doc, ab, cmd);
+  if (cmd.type === "trench.remove_film_region") {
+    const n = doc.nodes[cmd.id];
+    if (!n || n.type !== "trench" || !ab.nodeIds.includes(n.id) || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id))) return "\u76EE\u6A19\u6E9D\u69FD\u4E0D\u5728\u76EE\u524D\u756B\u677F";
+    if (n.locked || n.provenance?.lockedByUser || n.provenance?.source !== "ai_candidate") return "AI \u50C5\u53EF\u8ABF\u6574 ai_candidate \u6E9D\u69FD\u5E95\u819C";
+    if (!["bottom", "restore_bottom"].includes(cmd.region)) return "\u4E0D\u652F\u63F4\u7684\u53BB\u819C\u5340\u57DF";
+    return;
+  }
+  if (cmd.type === "doc.create_artboard") {
+    if (typeof cmd.name !== "string" || !cmd.name.trim() || cmd.name.length > 120 || doc.artboards.length >= 20) return "\u7121\u6548\u7684\u756B\u677F\u540D\u7A31\u6216\u8D85\u904E 20 \u5F35\u4E0A\u9650";
+    if (cmd.copyFromId !== void 0 && !doc.artboards.some((a) => a.id === cmd.copyFromId)) return "\u627E\u4E0D\u5230\u8981\u8907\u88FD\u7684\u4F86\u6E90\u756B\u677F";
+    if (cmd.scaleMode !== void 0 && !["schematic", "calibrated", "engineering_schematic"].includes(cmd.scaleMode)) return "\u7121\u6548\u7684\u6BD4\u4F8B\u6A21\u5F0F";
+    return;
+  }
+  if (cmd.type === "spec.set") {
+    const n = doc.nodes[cmd.nodeId];
+    const s = cmd.spec;
+    if (!n || !ab.nodeIds.includes(n.id) || n.locked || n.parentId || n.specs?.[cmd.paramKey] || n.type === "layer" && n.physicalSpec && cmd.paramKey === "thickness" || doc.artboards.some((a) => a !== ab && a.nodeIds.includes(n.id)) || !["depth", "width", "height", "thickness", "oxideThick", "length", "radius"].includes(cmd.paramKey) || !s || !["nm", "um", "A"].includes(s.unit) || Object.keys(s).some((k) => !["unit", "nominal", "min", "max"].includes(k)) || Object.values(doc.nodes).some((d) => d.type === "dimension" && d.targetNodeId === n.id && d.targetParam === cmd.paramKey)) return "\u53EA\u5141\u8A31\u65B0\u589E\u672A\u7D81\u5B9A\u7684\u9577\u5EA6\u898F\u683C";
+    return;
+  }
+  if (cmd.type === "module.insert") {
+    if (cmd.artboardId !== void 0 && cmd.artboardId !== ab.id || cmd.mode !== "pinned" || !Array.isArray(cmd.nodes) || !cmd.nodes.length || new Set(cmd.nodes.map((n) => n.id)).size !== cmd.nodes.length || !Number.isSafeInteger(cmd.versionNum) || cmd.versionNum <= 0) return "\u8ACB\u9078\u53D6\u76EE\u524D\u756B\u677F\u53EF\u7528\u7684\u56FA\u5B9A\u7248\u6A21\u7D44";
+    return;
+  }
+  if (cmd.type === "artboard.sync_style") {
+    const values = Object.entries(cmd.styleOverrides ?? {});
+    if (cmd.sourceArtboardId !== ab.id || cmd.targetArtboardIds.length !== 1 || cmd.targetArtboardIds[0] !== ab.id || cmd.syncAnnotations || cmd.pubStyle || !values.length || !values.every(([k, v]) => k === "showLegend" ? typeof v === "boolean" : typeof v === "number" && (k === "fontSize" && v >= 6 && v <= 72 || k === "strokeWidth" && v >= 0.1 && v <= 10))) return "\u53EA\u5141\u8A31\u4FEE\u6539\u76EE\u524D\u756B\u677F\u5B57\u7D1A\u3001\u7DDA\u5BEC\u548C\u5716\u4F8B";
+    return;
+  }
+  if (cmd.type === "dim_group.create") {
+    if (typeof cmd.name !== "string" || !cmd.name.trim() || cmd.name.length > 60) return "\u6A19\u7DDA\u7FA4\u7D44\u540D\u7A31\u7121\u6548";
+    return;
+  }
+  if (cmd.type === "dim.auto_generate") {
+    if (cmd.artboardId !== void 0 && cmd.artboardId !== ab.id) return "AI \u50C5\u53EF\u70BA\u76EE\u524D\u756B\u677F\u63D0\u51FA\u81EA\u52D5\u6A19\u7DDA\u5019\u9078";
+    if (cmd.overrideSpecs && Object.keys(cmd.overrideSpecs).length > 0) return "AI \u81EA\u52D5\u6A19\u7DDA\u4E0D\u53EF\u76F4\u63A5\u8986\u5BEB\u5DE5\u7A0B\u898F\u683C\u503C";
+    return;
+  }
+  return "\u5019\u9078\u4E0D\u5141\u8A31\u6B64\u547D\u4EE4\uFF0C\u8ACB\u5728\u7DE8\u8F2F\u5668\u4E2D\u624B\u52D5\u64CD\u4F5C";
+}
+function validateAiResult(doc) {
+  const result = validateDocument(doc);
+  if (!result.ok || result.warnings.length) return { ok: false, code: "INVALID_COMMAND", reason: [...result.errors, ...result.warnings].join("\uFF1B") };
+  const exists = (id) => Object.hasOwn(doc.nodes, id);
+  for (const n of Object.values(doc.nodes)) {
+    const geometry = validateNodeGeometry(n);
+    if (!geometry.ok) return geometry;
+    if (n.parentId && !exists(n.parentId) || n.type === "group" && !n.childIds.every(exists) || n.type === "branch" && n.attachTrenchId && !exists(n.attachTrenchId) || (n.type === "callout" || n.type === "dimension") && n.targetNodeId && !exists(n.targetNodeId) || Object.values(n.specs ?? {}).some((s) => s.sharedVarId && !doc.sharedSpecs?.[s.sharedVarId])) {
+      return { ok: false, code: "INVALID_COMMAND", reason: "\u7269\u4EF6\u4F9D\u9644\u6216\u5171\u7528\u898F\u683C\u5DF2\u5931\u6548", targetId: n.id };
+    }
+  }
+  if (doc.bindings.some((b) => !b.detached && (!exists(b.sourceId) || !exists(b.targetId)))) {
+    return { ok: false, code: "INVALID_COMMAND", reason: "\u7D50\u69CB\u4F9D\u9644\u5DF2\u5931\u6548" };
+  }
+}
+
 // src/features/profile/process/impact.ts
 function getSortedSteps(flow) {
   return [...flow.steps].sort((a, b) => a.order - b.order);
@@ -8726,41 +8785,125 @@ function analyzeUpstreamImpact(doc, changedStepId, sectionId, variantId) {
     summaryText: parts.length ? parts.join(" \xB7 ") : "\u7121\u4E0B\u6E38\u7AD9\u9EDE\u53D7\u5F71\u97FF"
   };
 }
-function previewReimportSteps(existingSteps, incomingRows) {
+function stepHasMeasurements(step) {
+  for (const sec of Object.values(step.sections ?? {})) {
+    for (const node of Object.values(sec.checkpoint?.nodes ?? {})) {
+      for (const sp of Object.values(node.specs ?? {})) {
+        if (sp.measurement || sp.measurements && sp.measurements.length > 0) return true;
+      }
+    }
+  }
+  return false;
+}
+function inspectRemovedStep(step, doc) {
+  const workSummary = [];
+  let hasDrawingWork = false;
+  for (const sec of Object.values(step.sections ?? {})) {
+    if (sec.mode === "checkpoint" || sec.mode === "manual_override" || sec.mode === "delta_commands" && (sec.commands?.length ?? 0) > 0) {
+      hasDrawingWork = true;
+      if (sec.mode === "manual_override") workSummary.push("\u4EBA\u5DE5\u8986\u5BEB\u5716\u9762");
+      else if (sec.mode === "checkpoint") workSummary.push("\u7368\u7ACB\u57FA\u6E96\u5716\u9762");
+      else workSummary.push(`\u5E7E\u4F55\u8B8A\u66F4 (${sec.commands?.length ?? 0} \u9805)`);
+    }
+  }
+  const hasVariantOverrides = Boolean(
+    doc?.processFlow?.variants.some((v) => Boolean(v.stepOverrides?.[step.id] && Object.keys(v.stepOverrides[step.id]).length > 0))
+  );
+  if (hasVariantOverrides) workSummary.push("\u5BE6\u9A57\u65B9\u6848\u8B8A\u9AD4\u8986\u5BEB");
+  const hasDesignChecks = Boolean(
+    doc?.designChecks?.some(
+      (r) => r.stepId === step.id || r.terms.some((t) => t.ref.stepId === step.id)
+    )
+  );
+  if (hasDesignChecks) workSummary.push("\u8DE8\u5C64\u898F\u683C\u6AA2\u67E5\u5F15\u7528");
+  const hasMeasurements = stepHasMeasurements(step);
+  if (hasMeasurements) workSummary.push("\u5916\u90E8\u5BE6\u6E2C\u7D00\u9304");
+  return {
+    existing: step,
+    hasDrawingWork,
+    hasDesignChecks,
+    hasVariantOverrides,
+    hasMeasurements,
+    workSummary: [...new Set(workSummary)]
+  };
+}
+function previewReimportSteps(existingSteps, incomingRows, doc) {
   const matched = [];
   const added = [];
   const warnings = [];
   const usedExisting = /* @__PURE__ */ new Set();
   const bySourceKey = /* @__PURE__ */ new Map();
   const byCodeName = /* @__PURE__ */ new Map();
+  const byCodeOnly = /* @__PURE__ */ new Map();
   for (const s of existingSteps) {
-    if (s.sourceKey) bySourceKey.set(s.sourceKey, s);
+    if (s.sourceKey) {
+      const sk = bySourceKey.get(s.sourceKey) ?? [];
+      sk.push(s);
+      bySourceKey.set(s.sourceKey, sk);
+    }
     const ck = `${s.stepCode}::${s.name}`;
     const arr = byCodeName.get(ck) ?? [];
     arr.push(s);
     byCodeName.set(ck, arr);
+    const co = byCodeOnly.get(s.stepCode) ?? [];
+    co.push(s);
+    byCodeOnly.set(s.stepCode, co);
   }
+  let modifiedCount = 0;
+  let movedCount = 0;
+  let unchangedCount = 0;
   incomingRows.forEach((row, idx) => {
     const newOrder = idx + 1;
     let found;
-    if (row.sourceKey && bySourceKey.has(row.sourceKey) && !usedExisting.has(bySourceKey.get(row.sourceKey).id)) {
-      found = bySourceKey.get(row.sourceKey);
-    } else {
+    if (row.sourceKey) {
+      const skCandidates = (bySourceKey.get(row.sourceKey) ?? []).filter((c) => !usedExisting.has(c.id));
+      if (skCandidates.length >= 1) {
+        found = skCandidates[0];
+      }
+    }
+    if (!found) {
       const ck = `${row.stepCode}::${row.name}`;
       const candidates = (byCodeName.get(ck) ?? []).filter((c) => !usedExisting.has(c.id));
       if (candidates.length === 1) {
         found = candidates[0];
       } else if (candidates.length > 1) {
         found = candidates[0];
-        warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u300C${row.stepCode} ${row.name}\u300D\u6709\u591A\u7B46\u540C\u540D\u7AD9\u9EDE\uFF0C\u5DF2\u4F9D\u5E8F\u914D\u5C0D\uFF08\u539F\u7AD9\u865F\u4E0D\u8B8A\uFF09`);
+        warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u300C${row.stepCode} ${row.name}\u300D\u6709\u591A\u7B46\u540C\u540D\u540C\u78BC\u7AD9\u9EDE\uFF0C\u5DF2\u4F9D\u5E8F\u914D\u5C0D\uFF08\u539F\u7AD9\u9EDE\u8B58\u5225\u78BC\u4FDD\u7559\uFF09`);
+      } else {
+        const codeCandidates = (byCodeOnly.get(row.stepCode) ?? []).filter((c) => !usedExisting.has(c.id));
+        if (codeCandidates.length === 1) {
+          found = codeCandidates[0];
+          warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u7AD9\u865F\u300C${row.stepCode}\u300D\u540D\u7A31\u7531\u300C${found.name}\u300D\u8B8A\u66F4\u70BA\u300C${row.name}\u300D\uFF0C\u5DF2\u6309\u552F\u4E00\u7AD9\u865F\u5C0D\u61C9`);
+        } else if (codeCandidates.length > 1) {
+          warnings.push(`\u7B2C ${row.sourceRow ?? newOrder} \u5217\u7AD9\u865F\u300C${row.stepCode}\u300D\uFF08${row.name}\uFF09\u5728\u539F\u6D41\u7A0B\u6709 ${codeCandidates.length} \u500B\u540C\u7AD9\u78BC\u5BE6\u4F8B\u4E14\u540D\u7A31\u4E0D\u7B26\uFF0C\u7121\u6CD5\u81EA\u52D5\u5B89\u5168\u5C0D\u61C9\uFF0C\u5DF2\u5217\u70BA\u65B0\u589E`);
+        }
       }
     }
     if (found) {
       usedExisting.add(found.id);
+      const changes = [];
+      if (found.stepCode !== row.stepCode) changes.push(`\u7AD9\u865F ${found.stepCode} \u2192 ${row.stepCode}`);
+      if (found.name !== row.name) changes.push(`\u7AD9\u540D\u300C${found.name}\u300D\u2192\u300C${row.name}\u300D`);
+      if ((found.category ?? "") !== (row.category ?? "") && row.category !== void 0) {
+        changes.push(`\u5206\u985E ${found.category || "\u7121"} \u2192 ${row.category || "\u7121"}`);
+      }
+      if ((found.sourceSheet ?? "") !== (row.sourceSheet ?? "") && row.sourceSheet !== void 0 && found.sourceSheet !== void 0) {
+        changes.push(`\u5DE5\u4F5C\u8868 ${found.sourceSheet} \u2192 ${row.sourceSheet}`);
+      }
+      if (JSON.stringify(found.rawParams ?? null) !== JSON.stringify(row.rawParams ?? null) && row.rawParams !== void 0) {
+        changes.push("\u53C3\u6578\u66F4\u65B0");
+      }
+      const moved = found.order !== newOrder;
+      const modified = changes.length > 0;
+      if (modified) modifiedCount++;
+      if (moved) movedCount++;
+      if (!modified && !moved) unchangedCount++;
       matched.push({
         existingId: found.id,
         incoming: row,
-        moved: found.order !== newOrder,
+        moved,
+        modified,
+        changes,
         oldOrder: found.order,
         newOrder
       });
@@ -8768,8 +8911,23 @@ function previewReimportSteps(existingSteps, incomingRows) {
       added.push({ incoming: row, newOrder });
     }
   });
-  const removed = existingSteps.filter((s) => !usedExisting.has(s.id)).map((existing) => ({ existing }));
-  return { matched, added, removed, warnings };
+  const removed = existingSteps.filter((s) => !usedExisting.has(s.id)).map((existing) => inspectRemovedStep(existing, doc));
+  const removedWithWorkCount = removed.filter(
+    (r) => r.hasDrawingWork || r.hasDesignChecks || r.hasVariantOverrides || r.hasMeasurements
+  ).length;
+  if (removedWithWorkCount > 0) {
+    warnings.push(`\u5075\u6E2C\u5230 ${removedWithWorkCount} \u500B\u672A\u5339\u914D\u7AD9\u9EDE\u542B\u6709\u65E2\u6709\u5716\u9762\u3001\u898F\u683C\u3001\u91CF\u6E2C\u6216\u5BE6\u9A57\u8B8A\u9AD4\u6210\u679C\uFF0C\u5957\u7528\u524D\u8ACB\u78BA\u8A8D\u4FDD\u7559\u6216\u79FB\u9664`);
+  }
+  return {
+    matched,
+    added,
+    removed,
+    warnings,
+    modifiedCount,
+    movedCount,
+    unchangedCount,
+    removedWithWorkCount
+  };
 }
 
 // src/features/profile/process/engine.ts
@@ -8899,7 +9057,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
       const primaryUp = byStepId[st.upstreamStepIds[0]];
       if (primaryUp) {
         inputSnap = primaryUp.after;
-        inputTrusted = primaryUp.trusted;
+        inputTrusted = st.upstreamStepIds.every((uid) => Boolean(byStepId[uid]?.trusted));
         inputSourceId = primaryUp.sourceStepId;
       } else {
         inputSnap = EMPTY_SNAPSHOT;
@@ -8917,6 +9075,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
         mode: st.mode,
         syncState: "error",
         syncReason: `\u5075\u6E2C\u5230\u5FAA\u74B0\u4F9D\u8CF4\uFF1A${cycle.join(" \u2192 ")}`,
+        beforeTrusted: false,
         trusted: false,
         isPending: false,
         before: inputSnap,
@@ -8939,6 +9098,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
         mode: "pending",
         syncState: "pending",
         syncReason: st.syncReason ?? "\u5C1A\u7121\u7E6A\u5716\u8CC7\u6599\uFF08\u5F85\u88DC\uFF09",
+        beforeTrusted: inputTrusted,
         trusted: false,
         isPending: true,
         before: inputSnap,
@@ -8965,6 +9125,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
         mode: "carry_forward",
         syncState: syncState2,
         syncReason: inputTrusted ? "\u660E\u78BA\u6CBF\u7528\u524D\u7AD9\u7D50\u679C" : "\u4E0A\u6E38\u542B\u5F85\u88DC\u6216\u5F85\u6838\u5C0D\u7AD9\u9EDE\uFF0C\u6CBF\u7528\u7D50\u679C\u5F85\u6838\u5C0D",
+        beforeTrusted: inputTrusted,
         trusted: inputTrusted,
         isPending: false,
         before: inputSnap,
@@ -8988,7 +9149,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
       const snap = st.checkpoint ?? EMPTY_SNAPSHOT;
       const isReview = st.syncState === "needs_review" || st.mode === "manual_override" && !st.manualConfirmed && !inputTrusted;
       if (isReview) needsReviewCount++;
-      const trusted = st.mode === "checkpoint" ? true : !isReview;
+      const trusted = st.mode === "checkpoint" ? !isReview : !isReview;
       const r2 = {
         stepId: step.id,
         stepCode: step.stepCode,
@@ -8997,6 +9158,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
         mode: st.mode,
         syncState: isReview ? "needs_review" : "synced",
         syncReason: isReview ? st.syncReason ?? "\u4E0A\u6E38\u5DF2\u8B8A\u66F4\uFF0C\u4EBA\u5DE5\u7AD9\u4FDD\u7559\u65E2\u6709\u6210\u679C\u4E26\u6A19\u793A\u5F85\u6838\u5C0D" : st.mode === "checkpoint" ? "\u7368\u7ACB\u6AA2\u67E5\u9EDE\u57FA\u6E96" : "\u4EBA\u5DE5\u7AD9\u5DF2\u78BA\u8A8D",
+        beforeTrusted: inputTrusted,
         trusted,
         isPending: false,
         before: inputSnap,
@@ -9025,6 +9187,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
         mode: "delta_commands",
         syncState: syncState2,
         syncReason: "\u7121\u8B8A\u66F4\u547D\u4EE4",
+        beforeTrusted: inputTrusted,
         trusted: inputTrusted,
         isPending: false,
         before: inputSnap,
@@ -9051,6 +9214,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
         mode: "delta_commands",
         syncState: "error",
         syncReason: replayed.reason,
+        beforeTrusted: inputTrusted,
         trusted: false,
         isPending: false,
         before: inputSnap,
@@ -9077,6 +9241,7 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
       mode: "delta_commands",
       syncState,
       syncReason: inputTrusted ? void 0 : "\u4E0A\u6E38\u5B58\u5728\u672A\u78BA\u8A8D\u7AD9\u9EDE\uFF0C\u6B64\u7AD9\u91CD\u7B97\u7D50\u679C\u5F85\u6838\u5C0D",
+      beforeTrusted: inputTrusted,
       trusted: inputTrusted,
       isPending: false,
       before: inputSnap,
@@ -9116,6 +9281,488 @@ function resolveProcessTimeline(doc, replayFn, sectionId, variantId) {
       gapSummary: gaps.length ? `\u5C1A\u6709\u7F3A\u53E3\uFF08${gaps.join(" \xB7 ")}\uFF09\uFF0C\u76EE\u524D\u986F\u793A\u6700\u8FD1\u53EF\u4FE1\u7D50\u679C` : void 0
     },
     cycleStepIds: cycle
+  };
+}
+
+// src/features/profile/process/specValidator.ts
+var VALID_SPEC_UNITS = /* @__PURE__ */ new Set(["nm", "um", "A", "deg", "ratio"]);
+function cleanFloat(n) {
+  if (Math.abs(n) < 1e-12) return 0;
+  return Number(n.toPrecision(12));
+}
+function unitGlyph(u) {
+  return u === "um" ? "\u03BCm" : u === "A" ? "\xC5" : u === "deg" ? "\xB0" : u === "ratio" ? "" : u;
+}
+function validateDesignSpecRule(rule) {
+  if (!rule || typeof rule !== "object") return "\u898F\u683C\u898F\u5247\u683C\u5F0F\u7121\u6548";
+  if (!rule.name || !rule.name.trim()) return "\u898F\u683C\u6AA2\u67E5\u540D\u7A31\u4E0D\u53EF\u70BA\u7A7A\u767D";
+  if (!VALID_SPEC_UNITS.has(rule.unit)) return `\u4E0D\u652F\u63F4\u7684\u898F\u683C\u55AE\u4F4D\uFF1A${String(rule.unit)}`;
+  if (rule.min !== void 0 && !Number.isFinite(rule.min)) return "\u898F\u683C\u4E0B\u9650 (Min) \u5FC5\u9808\u70BA\u6709\u9650\u6578\u503C";
+  if (rule.max !== void 0 && !Number.isFinite(rule.max)) return "\u898F\u683C\u4E0A\u9650 (Max) \u5FC5\u9808\u70BA\u6709\u9650\u6578\u503C";
+  if (rule.nominal !== void 0 && !Number.isFinite(rule.nominal)) return "\u898F\u683C\u6A19\u7A31\u503C (Nominal) \u5FC5\u9808\u70BA\u6709\u9650\u6578\u503C";
+  if (rule.min !== void 0 && rule.max !== void 0 && rule.min > rule.max) {
+    return `\u4E0B\u9650 (${rule.min}) \u4E0D\u53EF\u5927\u65BC\u4E0A\u9650 (${rule.max})`;
+  }
+  if ((rule.scope === "step_before" || rule.scope === "step_after") && !rule.stepId?.trim()) {
+    return "\u6307\u5B9A\u7AD9\u9EDE\u898F\u683C\u5FC5\u9808\u9078\u64C7\u76EE\u6A19\u7AD9\u9EDE (stepId)";
+  }
+  const terms = Array.isArray(rule.terms) ? rule.terms : [];
+  if (rule.exprKind === "single_value") {
+    if (terms.length !== 1) return `\u55AE\u4E00\u7279\u5FB5\u898F\u683C\u9700\u525B\u597D\u6307\u5B9A 1 \u500B\u904B\u7B97\u9805\uFF08\u76EE\u524D ${terms.length} \u9805\uFF09`;
+  } else if (rule.exprKind === "sum") {
+    if (terms.length < 2) return `\u8DE8\u5C64\u52A0\u7E3D\u898F\u683C\u81F3\u5C11\u9700 2 \u500B\u904B\u7B97\u9805\uFF08\u76EE\u524D ${terms.length} \u9805\uFF09`;
+  } else if (rule.exprKind === "difference") {
+    if (terms.length < 2) return `\u5DEE\u503C\uFF0F\u5269\u9918\u539A\u5EA6\u898F\u683C\u81F3\u5C11\u9700 2 \u500B\u904B\u7B97\u9805\uFF08\u76EE\u524D ${terms.length} \u9805\uFF09`;
+    const hasPos = terms.some((t) => t.sign === 1);
+    const hasNeg = terms.some((t) => t.sign === -1);
+    if (!hasPos || !hasNeg) return "\u5DEE\u503C\uFF0F\u5269\u9918\u539A\u5EA6\u898F\u683C\u5FC5\u9808\u540C\u6642\u5305\u542B\u6B63\u9805 (+) \u8207\u6263\u6E1B\u9805 (\u2212)";
+  } else if (rule.exprKind === "distance") {
+    if (terms.length !== 2) return `\u9593\u8DDD\u898F\u683C\u9700\u660E\u78BA\u6307\u5B9A 2 \u500B\u7269\u4EF6\u7279\u5FB5\uFF08\u76EE\u524D ${terms.length} \u9805\uFF09`;
+    if (!terms[0]?.ref?.nodeId || !terms[1]?.ref?.nodeId) {
+      return "\u9593\u8DDD\u898F\u683C\u7684\u5169\u9805\u7686\u5FC5\u9808\u6307\u5B9A\u5BE6\u969B\u7D50\u69CB\u7269\u4EF6\uFF08\u4E0D\u53EF\u70BA\u5E38\u6578\uFF09";
+    }
+    if (terms[0].ref.nodeId === terms[1].ref.nodeId) {
+      return "\u9593\u8DDD\u898F\u683C\u4E0D\u53EF\u6307\u5B9A\u540C\u4E00\u7269\u4EF6\u8207\u81EA\u8EAB\u8A08\u7B97\u9593\u8DDD";
+    }
+  } else {
+    return `\u4E0D\u652F\u63F4\u7684\u904B\u7B97\u6A21\u5F0F\uFF1A${String(rule.exprKind)}`;
+  }
+  for (let i = 0; i < terms.length; i++) {
+    const t = terms[i];
+    if (!t || !t.ref || t.sign !== 1 && t.sign !== -1) {
+      return `\u7B2C ${i + 1} \u500B\u904B\u7B97\u9805\u7F3A\u5C11\u6709\u6548\u6B63\u8CA0\u865F\u6216\u53C3\u8003\u5B9A\u7FA9`;
+    }
+    if (t.ref.constantOffset) {
+      if (!Number.isFinite(t.ref.constantOffset.value)) {
+        return `\u7B2C ${i + 1} \u500B\u904B\u7B97\u9805\u7684\u5E38\u6578\u503C\u7121\u6548\uFF08\u975E\u6709\u9650\u6578\u503C\uFF09`;
+      }
+      if (!VALID_SPEC_UNITS.has(t.ref.constantOffset.unit)) {
+        return `\u7B2C ${i + 1} \u500B\u904B\u7B97\u9805\u7684\u5E38\u6578\u55AE\u4F4D\u7121\u6548`;
+      }
+      if (!areUnitsCompatible(t.ref.constantOffset.unit, rule.unit)) {
+        return `\u7B2C ${i + 1} \u500B\u904B\u7B97\u9805\u5E38\u6578\u55AE\u4F4D ${t.ref.constantOffset.unit} \u8207\u898F\u683C\u55AE\u4F4D ${rule.unit} \u91CF\u7DB1\u4E0D\u7B26`;
+      }
+    } else if (!t.ref.nodeId?.trim()) {
+      return `\u7B2C ${i + 1} \u500B\u904B\u7B97\u9805\u7F3A\u5C11\u76EE\u6A19\u7269\u4EF6\u6216\u5E38\u6578\u8A2D\u5B9A`;
+    }
+  }
+  return null;
+}
+function validateCrossLayerConsistency(rule) {
+  if (rule.terms.length <= 1) return null;
+  const seenKeys = /* @__PURE__ */ new Set();
+  const sections = /* @__PURE__ */ new Set();
+  const locations = /* @__PURE__ */ new Set();
+  const directions = /* @__PURE__ */ new Set();
+  const datums = /* @__PURE__ */ new Set();
+  for (const t of rule.terms) {
+    if (t.ref.constantOffset) continue;
+    const termPhase = t.ref.phase ?? (rule.scope === "step_before" && (!t.ref.stepId || t.ref.stepId === rule.stepId) ? "before" : "after");
+    const dedupeKey = `${t.ref.stepId ?? rule.stepId ?? "cur"}::${termPhase}::${t.ref.sectionId ?? rule.sectionId ?? ""}::${t.ref.nodeId ?? ""}::${t.ref.paramKey ?? ""}`;
+    if (seenKeys.has(dedupeKey)) {
+      return "\u5075\u6E2C\u5230\u91CD\u8907\u5F15\u7528\u540C\u4E00\u7279\u5FB5\uFF0C\u7981\u6B62\u91CD\u8907\u52A0\u7E3D";
+    }
+    seenKeys.add(dedupeKey);
+    if (t.ref.sectionId) sections.add(t.ref.sectionId);
+    if (t.ref.location) locations.add(t.ref.location);
+    if (t.ref.direction) directions.add(t.ref.direction);
+    if (t.ref.datum) datums.add(t.ref.datum);
+  }
+  if (sections.size > 1) return "\u8DE8\u4E0D\u540C\u5256\u9762\u5207\u9762\uFF0C\u4E0D\u53EF\u76F4\u63A5\u9032\u884C\u8DE8\u5C64\u904B\u7B97";
+  if (locations.size > 1) return "\u5F15\u7528\u7279\u5FB5\u4F4D\u65BC\u4E0D\u540C\u4F4D\u7F6E\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
+  if (directions.size > 1) return "\u5F15\u7528\u7279\u5FB5\u91CF\u6E2C\u65B9\u5411\u4E0D\u4E00\u81F4\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
+  if (datums.size > 1) return "\u5F15\u7528\u7279\u5FB5\u57FA\u6E96\u9762\u4E0D\u4E00\u81F4\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
+  return null;
+}
+function evaluateDistanceOnSnapshot(ctx, rule) {
+  if (rule.terms.length !== 2) {
+    return { ok: false, status: "needs_review", reason: "\u9593\u8DDD\u6AA2\u67E5\u9700\u660E\u78BA\u6307\u5B9A\u5169\u500B\u7279\u5FB5" };
+  }
+  if (!ctx.trusted) return { ok: false, status: "needs_review", reason: ctx.untrustedReason || "\u4F86\u6E90\u7AD9\u9EDE\u5C1A\u672A\u78BA\u8A8D" };
+  const ab = ctx.artboard;
+  if (!ab || ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0) || ab.styleOverrides?.nonUniformHint) {
+    return { ok: false, status: "insufficient_data", reason: "\u756B\u677F\u672A\u5B8C\u6210\u7B49\u6BD4\u4F8B\u6821\u6B63\uFF0C\u7121\u6CD5\u8A08\u7B97\u7269\u7406\u9593\u8DDD" };
+  }
+  if (!areUnitsCompatible("um", rule.unit)) {
+    return { ok: false, status: "needs_review", reason: `\u9593\u8DDD\u6AA2\u67E5\u50C5\u652F\u63F4\u9577\u5EA6\u55AE\u4F4D\uFF08\u76EE\u524D\u70BA ${rule.unit}\uFF09` };
+  }
+  const a = rule.terms[0].ref.nodeId ? ctx.nodes[rule.terms[0].ref.nodeId] : void 0;
+  const b = rule.terms[1].ref.nodeId ? ctx.nodes[rule.terms[1].ref.nodeId] : void 0;
+  if (!a || !b) return { ok: false, status: "insufficient_data", reason: "\u627E\u4E0D\u5230\u9593\u8DDD\u6AA2\u67E5\u6240\u9700\u7684\u5169\u500B\u76EE\u6A19\u7269\u4EF6" };
+  const unsupportedNode = (n) => {
+    if (n.type === "group") return `\u7FA4\u7D44\u300C${n.name}\u300D\u7121\u6CD5\u76F4\u63A5\u4EE5\u5916\u63A5\u77E9\u5F62\u8A08\u7B97\u7CBE\u78BA\u5DE5\u7A0B\u9593\u8DDD`;
+    if (n.type === "branch") return `\u659C\u5411\u5206\u652F\u300C${n.name}\u300D\u975E\u8EF8\u5C0D\u9F4A\u77E9\u5F62\uFF0C\u7121\u6CD5\u4EE5\u5916\u63A5\u77E9\u5F62\u63A8\u7B97\u7CBE\u78BA\u5DE5\u7A0B\u9593\u8DDD`;
+    if (n.type === "path") return `\u81EA\u7531\u8DEF\u5F91\u300C${n.name}\u300D\u53EF\u80FD\u70BA\u975E\u77E9\u5F62\u6216\u659C\u908A\uFF0C\u7121\u6CD5\u4EE5\u5916\u63A5\u77E9\u5F62\u63A8\u7B97\u7CBE\u78BA\u5DE5\u7A0B\u9593\u8DDD`;
+    if (n.type === "trench" && n.taper > 0) {
+      return `\u659C\u58C1\u6E9D\u69FD\u300C${n.name}\u300D(taper=${n.taper}) \u5074\u58C1\u50BE\u659C\uFF0C\u7121\u6CD5\u76F4\u63A5\u4EE5\u5916\u63A5\u77E9\u5F62\u8DDD\u96E2\u7576\u6210\u7CBE\u78BA\u5DE5\u7A0B\u9593\u8DDD`;
+    }
+    return null;
+  };
+  const errA = unsupportedNode(a);
+  if (errA) return { ok: false, status: "needs_review", reason: errA };
+  const errB = unsupportedNode(b);
+  if (errB) return { ok: false, status: "needs_review", reason: errB };
+  const ba = getNodeBounds(a);
+  const bb = getNodeBounds(b);
+  const dir = rule.terms[0].ref.direction ?? "horizontal";
+  let gapPx = 0;
+  if (dir === "vertical") {
+    const horizOverlap = Math.min(ba.x + ba.w, bb.x + bb.w) - Math.max(ba.x, bb.x);
+    if (horizOverlap <= 0) {
+      return { ok: false, status: "needs_review", reason: `\u300C${a.name}\u300D\u8207\u300C${b.name}\u300D\u5728\u6C34\u5E73\u6295\u5F71\u4E0A\u7121\u91CD\u758A\uFF0C\u7121\u6CD5\u5B9A\u7FA9\u5782\u76F4\u9593\u8DDD` };
+    }
+    const [top, bot] = ba.y <= bb.y ? [ba, bb] : [bb, ba];
+    gapPx = bot.y - (top.y + top.h);
+  } else {
+    const vertOverlap = Math.min(ba.y + ba.h, bb.y + bb.h) - Math.max(ba.y, bb.y);
+    if (vertOverlap <= 0) {
+      return { ok: false, status: "needs_review", reason: `\u300C${a.name}\u300D\u8207\u300C${b.name}\u300D\u5728\u5782\u76F4\u6295\u5F71\u4E0A\u7121\u91CD\u758A\uFF0C\u7121\u6CD5\u5B9A\u7FA9\u6C34\u5E73\u9593\u8DDD` };
+    }
+    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba];
+    gapPx = right.x - (left.x + left.w);
+  }
+  if (!Number.isFinite(gapPx)) return { ok: false, status: "insufficient_data", reason: "\u7121\u6CD5\u8A08\u7B97\u5E7E\u4F55\u9593\u8DDD" };
+  if (gapPx < 0) {
+    return { ok: false, status: "needs_review", reason: `\u300C${a.name}\u300D\u8207\u300C${b.name}\u300D\u5E7E\u4F55\u91CD\u758A\uFF0C\u7121\u6CD5\u4EE5\u6B63\u9593\u8DDD\u5224\u5B9A` };
+  }
+  const um = gapPx / ab.calibration.pxPerUm;
+  const val = cleanFloat(convertUnitValue(um, "um", rule.unit));
+  return {
+    ok: true,
+    value: val,
+    expr: `\u9593\u8DDD(${a.name}, ${b.name}) = ${formatPreciseNumber(val)} ${unitGlyph(rule.unit)}`,
+    sources: [
+      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: a.id, label: a.name },
+      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: b.id, label: b.name }
+    ]
+  };
+}
+
+// src/features/profile/process/specChecker.ts
+function cleanFloat2(n) {
+  if (Math.abs(n) < 1e-12) return 0;
+  return Number(n.toPrecision(12));
+}
+function unitGlyph2(u) {
+  return u === "um" ? "\u03BCm" : u === "A" ? "\xC5" : u === "deg" ? "\xB0" : u === "ratio" ? "" : u;
+}
+function resolveSnapshotForRule(doc, timeline, scope, stepId) {
+  if (scope === "single_doc" || !timeline) {
+    const ab2 = doc.artboards.find((a) => a.id === doc.activeArtboardId) ?? doc.artboards[0];
+    return { nodes: doc.nodes, trusted: true, artboard: ab2 };
+  }
+  const secDef = doc.processFlow?.sections.find((s) => s.id === timeline.sectionId);
+  const ab = doc.artboards.find((a) => a.id === secDef?.baseArtboardId) ?? doc.artboards[0];
+  if (scope === "final") {
+    const fv = timeline.finalView;
+    return {
+      nodes: fv.snapshot.nodes,
+      trusted: fv.isComplete,
+      untrustedReason: fv.gapSummary || (fv.isComplete ? void 0 : "Final \u6D41\u7A0B\u5C1A\u672A\u5B8C\u6574\u78BA\u8A8D\uFF0C\u4E0D\u53EF\u5BA3\u544A\u5408\u683C"),
+      stepCode: "Final",
+      stepName: "Final Profile",
+      artboard: ab
+    };
+  }
+  if (!stepId) {
+    return { nodes: {}, trusted: false, untrustedReason: "\u898F\u5247\u672A\u6307\u5B9A\u76EE\u6A19\u7AD9\u9EDE", artboard: ab };
+  }
+  const st = timeline.byStepId[stepId];
+  if (!st) {
+    return { nodes: {}, trusted: false, untrustedReason: `\u627E\u4E0D\u5230\u6307\u5B9A\u7AD9\u9EDE ${stepId}`, artboard: ab };
+  }
+  const snap = scope === "step_before" ? st.before : st.after;
+  const trusted = scope === "step_before" ? st.beforeTrusted : st.trusted && !st.isPending && !st.commandError;
+  return {
+    nodes: snap.nodes,
+    trusted,
+    untrustedReason: scope === "step_before" ? st.beforeTrusted ? void 0 : "\u4E0A\u6E38\u7AD9\u9EDE\u5C1A\u6709\u7F3A\u53E3\u6216\u672A\u78BA\u8A8D\uFF0C\u9032\u7AD9\u72C0\u614B\u5F85\u6838\u5C0D" : st.commandError ?? st.syncReason,
+    stepCode: st.stepCode,
+    stepName: st.stepName,
+    artboard: ab
+  };
+}
+function resolveSingleTerm(doc, timeline, rule, ref, allowUntrustedReference = false) {
+  if (ref.constantOffset) {
+    const c = ref.constantOffset;
+    if (!Number.isFinite(c.value)) {
+      return { ok: false, status: "insufficient_data", reason: "\u5E38\u6578\u8F38\u5165\u503C\u7121\u6548" };
+    }
+    if (!areUnitsCompatible(c.unit, rule.unit)) {
+      return { ok: false, status: "needs_review", reason: `\u5E38\u6578\u55AE\u4F4D ${c.unit} \u8207\u898F\u683C\u55AE\u4F4D ${rule.unit} \u91CF\u7DB1\u4E0D\u7B26` };
+    }
+    const val = cleanFloat2(convertUnitValue(c.value, c.unit, rule.unit));
+    const label2 = c.label || c.source || "\u88FD\u7A0B\u8B8A\u66F4\u91CF";
+    return {
+      ok: true,
+      valueInTargetUnit: val,
+      sourceRef: {
+        stepId: ref.stepId,
+        label: label2,
+        valueText: `${formatPreciseNumber(c.value)} ${unitGlyph2(c.unit)}`.trim()
+      },
+      exprPiece: `${label2} (${formatPreciseNumber(c.value)} ${unitGlyph2(c.unit)})`
+    };
+  }
+  const termStepId = ref.stepId ?? rule.stepId;
+  let termScope;
+  if (ref.phase === "before") {
+    termScope = "step_before";
+  } else if (ref.phase === "after") {
+    termScope = "step_after";
+  } else if (ref.stepId) {
+    termScope = rule.scope === "step_before" && ref.stepId === rule.stepId ? "step_before" : "step_after";
+  } else {
+    termScope = rule.scope;
+  }
+  const ctx = resolveSnapshotForRule(doc, timeline, termScope, termStepId);
+  const stepResolved = termStepId ? timeline?.byStepId[termStepId] : void 0;
+  const nodeCreatedAtThisStep = Boolean(
+    termScope === "step_after" && ref.nodeId && stepResolved && !stepResolved.commandError && !stepResolved.isPending && stepResolved.delta.addedIds.includes(ref.nodeId)
+  );
+  if (!ctx.trusted && !nodeCreatedAtThisStep && !allowUntrustedReference) {
+    return {
+      ok: false,
+      status: "needs_review",
+      reason: ctx.untrustedReason || "\u4F86\u6E90\u7AD9\u9EDE\u5C1A\u672A\u78BA\u8A8D\u6216\u5B58\u5728\u7570\u5E38\uFF0C\u4E0D\u53EF\u5BA3\u7A31\u5408\u683C",
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || "\u672A\u77E5\u4F86\u6E90" }
+    };
+  }
+  const node = ref.nodeId ? ctx.nodes[ref.nodeId] : void 0;
+  if (!node) {
+    return {
+      ok: false,
+      status: "insufficient_data",
+      reason: `\u627E\u4E0D\u5230\u76EE\u6A19\u7269\u4EF6\u300C${ref.label || ref.nodeId || "\u672A\u6307\u5B9A"}\u300D`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || "\u7F3A\u6F0F\u7269\u4EF6" }
+    };
+  }
+  const paramKey = ref.paramKey || "thickness";
+  const spec = node.specs?.[paramKey];
+  if (!spec) {
+    return {
+      ok: false,
+      status: "insufficient_data",
+      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u7F3A\u5C11 ${paramKey} \u5DE5\u7A0B\u8CC7\u6599`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
+    };
+  }
+  if (spec.designValue === void 0 || !Number.isFinite(spec.designValue)) {
+    return {
+      ok: false,
+      status: "insufficient_data",
+      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u50C5\u6709\u898F\u683C\u6A19\u7A31\u6216\u672A\u586B\u5BE6\u969B\u8A2D\u8A08\u503C\uFF08\u4E0D\u53EF\u62FF\u898F\u683C\u6A19\u7A31\u81EA\u8B49\u5408\u683C\uFF09`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
+    };
+  }
+  if (!areUnitsCompatible(spec.unit, rule.unit)) {
+    return {
+      ok: false,
+      status: "needs_review",
+      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u55AE\u4F4D ${spec.unit} \u8207\u898F\u683C\u55AE\u4F4D ${rule.unit} \u91CF\u7DB1\u4E0D\u7B26`,
+      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
+    };
+  }
+  const converted = cleanFloat2(convertUnitValue(spec.designValue, spec.unit, rule.unit));
+  const label = ref.label || `${ctx.stepCode ? `${ctx.stepCode} ` : ""}${node.name}`;
+  return {
+    ok: true,
+    valueInTargetUnit: converted,
+    sourceRef: {
+      stepId: termStepId,
+      stepCode: ctx.stepCode,
+      nodeId: node.id,
+      paramKey,
+      label,
+      valueText: `${formatPreciseNumber(spec.designValue)} ${unitGlyph2(spec.unit)}`.trim()
+    },
+    exprPiece: `${label} (${formatPreciseNumber(spec.designValue)} ${unitGlyph2(spec.unit)})`
+  };
+}
+function evaluateDesignRule(doc, rule, timeline) {
+  const stepMeta = rule.stepId && timeline?.byStepId[rule.stepId] ? { stepCode: timeline.byStepId[rule.stepId].stepCode, stepName: timeline.byStepId[rule.stepId].stepName } : rule.scope === "final" ? { stepCode: "Final", stepName: "Final Profile" } : { stepCode: void 0, stepName: void 0 };
+  const makeEarly = (status2, reason2, expr = rule.name || "", refs = []) => ({
+    ruleId: rule.id,
+    ruleName: rule.name || "\u672A\u547D\u540D\u898F\u5247",
+    scope: rule.scope,
+    stepId: rule.stepId,
+    stepCode: stepMeta.stepCode,
+    stepName: stepMeta.stepName,
+    sectionId: rule.sectionId,
+    status: status2,
+    unit: rule.unit,
+    min: rule.min,
+    max: rule.max,
+    nominal: rule.nominal,
+    reason: reason2,
+    expressionText: expr,
+    sourceRefs: refs
+  });
+  if (rule.enabled === false) return makeEarly("not_applicable", "\u6B64\u898F\u5247\u5DF2\u505C\u7528");
+  if (rule.sectionId && timeline && rule.sectionId !== timeline.sectionId) {
+    return makeEarly("not_applicable", `\u898F\u5247\u5C6C\u65BC\u5176\u4ED6\u5207\u9762 (${rule.sectionId})`);
+  }
+  if (timeline?.cycleStepIds && timeline.cycleStepIds.length > 0 && rule.scope !== "single_doc") {
+    return makeEarly("needs_review", `\u88FD\u7A0B\u6D41\u7A0B\u5B58\u5728\u5FAA\u74B0\u4F9D\u8CF4\uFF08${timeline.cycleStepIds.join(" \u2192 ")}\uFF09\uFF0C\u7121\u6CD5\u5224\u5B9A\u5408\u683C`);
+  }
+  const structuralErr = validateDesignSpecRule(rule);
+  if (structuralErr) return makeEarly("insufficient_data", structuralErr);
+  const consistencyErr = validateCrossLayerConsistency(rule);
+  if (consistencyErr) return makeEarly("needs_review", consistencyErr);
+  const finalIncomplete = Boolean(rule.scope === "final" && timeline && !timeline.finalView.isComplete);
+  let actualValue;
+  let exprText;
+  let sourceRefs;
+  if (rule.exprKind === "distance") {
+    const ctx = resolveSnapshotForRule(doc, timeline, rule.scope, rule.stepId);
+    const dist = evaluateDistanceOnSnapshot(ctx, rule);
+    if (!dist.ok) return makeEarly(dist.status, dist.reason);
+    actualValue = dist.value;
+    exprText = dist.expr;
+    sourceRefs = dist.sources;
+  } else {
+    let acc = 0;
+    const pieces = [];
+    sourceRefs = [];
+    for (let i = 0; i < rule.terms.length; i++) {
+      const term = rule.terms[i];
+      const res = resolveSingleTerm(doc, timeline, rule, term.ref);
+      if (!res.ok) {
+        if (res.sourceRef) sourceRefs.push(res.sourceRef);
+        let refValText = "";
+        if (finalIncomplete && timeline?.finalView.lastValidStepId) {
+          const refTry = resolveSingleTerm(doc, timeline, rule, term.ref, true);
+          if (refTry.ok) {
+            refValText = `\uFF08\u6700\u8FD1\u6709\u6548\u7AD9 ${timeline.finalView.lastValidStepCode ?? ""} \u53C3\u8003\u503C\uFF1A${formatPreciseNumber(refTry.valueInTargetUnit)} ${unitGlyph2(rule.unit)}\uFF09`;
+          }
+        }
+        return makeEarly(res.status, `${res.reason}${refValText}`, pieces.join(" "), sourceRefs);
+      }
+      acc = cleanFloat2(acc + term.sign * res.valueInTargetUnit);
+      sourceRefs.push(res.sourceRef);
+      if (i === 0) pieces.push(term.sign < 0 ? `\u2212 ${res.exprPiece}` : res.exprPiece);
+      else pieces.push(term.sign < 0 ? `\u2212 ${res.exprPiece}` : `+ ${res.exprPiece}`);
+    }
+    actualValue = acc;
+    exprText = `${pieces.join(" ")} = ${formatPreciseNumber(actualValue)} ${unitGlyph2(rule.unit)}`.trim();
+  }
+  const hasLimits = rule.min !== void 0 || rule.max !== void 0;
+  const scale = Math.max(1, Math.abs(actualValue), Math.abs(rule.min ?? 0), Math.abs(rule.max ?? 0));
+  const eps = 1e-12 * scale;
+  const deltaToNominal = rule.nominal !== void 0 ? cleanFloat2(actualValue - rule.nominal) : void 0;
+  let status;
+  let violationAmount;
+  let violationSide;
+  let reason;
+  if (!hasLimits) {
+    status = "reference_only";
+    reason = deltaToNominal !== void 0 ? `\u50C5\u4F9B\u5C0D\u7167\uFF08\u7121\u5141\u6536\u4E0A\u4E0B\u9650\uFF0C\u8207\u6A19\u7A31\u5DEE ${deltaToNominal > 0 ? "+" : ""}${formatPreciseNumber(deltaToNominal)} ${unitGlyph2(rule.unit)}\uFF09` : "\u50C5\u4F9B\u5C0D\u7167\uFF08\u672A\u8A2D\u5B9A\u5141\u6536\u4E0A\u4E0B\u9650\uFF09";
+  } else if (rule.max !== void 0 && actualValue - rule.max > eps) {
+    status = "ng";
+    violationAmount = cleanFloat2(actualValue - rule.max);
+    violationSide = "above";
+    reason = `\u8D85\u51FA\u4E0A\u9650 ${formatPreciseNumber(violationAmount)} ${unitGlyph2(rule.unit)}\uFF08\u5BE6\u969B ${formatPreciseNumber(actualValue)} > \u4E0A\u9650 ${formatPreciseNumber(rule.max)} ${unitGlyph2(rule.unit)}\uFF09`;
+  } else if (rule.min !== void 0 && rule.min - actualValue > eps) {
+    status = "ng";
+    violationAmount = cleanFloat2(rule.min - actualValue);
+    violationSide = "below";
+    reason = `\u4F4E\u65BC\u4E0B\u9650 ${formatPreciseNumber(violationAmount)} ${unitGlyph2(rule.unit)}\uFF08\u5BE6\u969B ${formatPreciseNumber(actualValue)} < \u4E0B\u9650 ${formatPreciseNumber(rule.min)} ${unitGlyph2(rule.unit)}\uFF09`;
+  } else if (finalIncomplete) {
+    status = "needs_review";
+    reason = `${timeline?.finalView.gapSummary || "\u6D41\u7A0B\u5C1A\u6709\u672A\u78BA\u8A8D\u7AD9\u9EDE"}\uFF0C\u4E0D\u53EF\u5BA3\u544A Final \u5408\u683C\uFF08\u76EE\u524D\u5DF2\u77E5\u53C3\u8003\u503C\uFF1A${formatPreciseNumber(actualValue)} ${unitGlyph2(rule.unit)}\uFF09`;
+  } else {
+    status = "pass";
+    reason = "\u7B26\u5408\u8A2D\u8A08\u898F\u683C\u754C\u9650";
+  }
+  return {
+    ruleId: rule.id,
+    ruleName: rule.name,
+    scope: rule.scope,
+    stepId: rule.stepId,
+    stepCode: stepMeta.stepCode,
+    stepName: stepMeta.stepName,
+    sectionId: rule.sectionId,
+    status,
+    actualValue,
+    unit: rule.unit,
+    min: rule.min,
+    max: rule.max,
+    nominal: rule.nominal,
+    deltaToNominal,
+    violationAmount,
+    violationSide,
+    reason,
+    expressionText: exprText,
+    sourceRefs
+  };
+}
+function evaluateAllDesignChecks(doc, timeline) {
+  const rules = doc.designChecks ?? [];
+  const results = rules.map((r) => evaluateDesignRule(doc, r, timeline));
+  const ngCount = results.filter((r) => r.status === "ng").length;
+  const needsReviewCount = results.filter((r) => r.status === "needs_review").length;
+  const insufficientCount = results.filter((r) => r.status === "insufficient_data").length;
+  const referenceOnlyCount = results.filter((r) => r.status === "reference_only").length;
+  const passCount = results.filter((r) => r.status === "pass").length;
+  const applicableCheckedCount = results.filter((r) => r.status !== "not_applicable").length;
+  const finalNgCount = results.filter((r) => r.status === "ng" && r.scope === "final").length;
+  const intermediateNgCount = results.filter((r) => r.status === "ng" && r.scope !== "final").length;
+  const allCheckedPassed = applicableCheckedCount > 0 && ngCount === 0 && needsReviewCount === 0 && insufficientCount === 0 && passCount > 0;
+  let statusBanner = "\u5C1A\u672A\u8A2D\u5B9A\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5";
+  if (ngCount > 0) {
+    const parts = [`NG ${ngCount}`];
+    if (intermediateNgCount > 0) parts.push(`\u4E2D\u9593\u7AD9 ${intermediateNgCount}`);
+    if (finalNgCount > 0) parts.push(`Final ${finalNgCount}`);
+    if (needsReviewCount > 0) parts.push(`\u5F85\u6838\u5C0D ${needsReviewCount}`);
+    statusBanner = parts.join(" \xB7 ");
+  } else if (needsReviewCount > 0 || insufficientCount > 0) {
+    statusBanner = `\u5F85\u6838\u5C0D ${needsReviewCount + insufficientCount} \xB7 \u5DF2\u901A\u904E ${passCount}`;
+  } else if (allCheckedPassed) {
+    statusBanner = `\u5DF2\u6AA2\u9805\u76EE\u7B26\u5408 (${passCount}/${applicableCheckedCount})`;
+  } else if (referenceOnlyCount > 0) {
+    statusBanner = `\u50C5\u4F9B\u5C0D\u7167 ${referenceOnlyCount} \u9805\uFF08\u7121\u5141\u6536\u754C\u9650\uFF09`;
+  }
+  return {
+    results,
+    ngCount,
+    needsReviewCount,
+    insufficientCount,
+    referenceOnlyCount,
+    passCount,
+    applicableCheckedCount,
+    finalNgCount,
+    intermediateNgCount,
+    allCheckedPassed,
+    statusBanner
+  };
+}
+function diffDesignChecks(before, after) {
+  const prevMap = new Map(before.results.map((r) => [r.ruleId, r]));
+  const newNg = [];
+  const persistentNg = [];
+  const resolvedNg = [];
+  const needsReview = [];
+  for (const cur of after.results) {
+    const prev = prevMap.get(cur.ruleId);
+    if (cur.status === "ng") {
+      if (prev?.status === "ng") persistentNg.push(cur);
+      else newNg.push(cur);
+    } else if (cur.status === "needs_review" || cur.status === "insufficient_data") {
+      needsReview.push(cur);
+    }
+    if (prev?.status === "ng" && cur.status !== "ng") resolvedNg.push(cur);
+  }
+  const parts = [];
+  if (newNg.length) parts.push(`\u65B0\u589E NG ${newNg.length}`);
+  if (persistentNg.length) parts.push(`\u6301\u7E8C NG ${persistentNg.length}`);
+  if (resolvedNg.length) parts.push(`\u5DF2\u89E3\u9664 ${resolvedNg.length}`);
+  if (needsReview.length) parts.push(`\u5F85\u6838\u5C0D ${needsReview.length}`);
+  return {
+    newNg,
+    persistentNg,
+    resolvedNg,
+    needsReview,
+    summaryText: parts.length ? parts.join(" \xB7 ") : "\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5\u72C0\u614B\u7121\u8B8A\u5316"
   };
 }
 
@@ -9231,7 +9878,15 @@ function applyFlowCommand(doc, cmd, provenance) {
       flow = doc.processFlow;
     }
     const secId = flow.activeSectionId;
-    const diff = previewReimportSteps(flow.steps, cmd.rows);
+    const diff = previewReimportSteps(flow.steps, cmd.rows, doc);
+    const policy = cmd.unmatchedPolicy ?? (cmd.keepUnmatched === true ? "keep" : cmd.keepUnmatched === false ? "remove" : void 0);
+    if (diff.removed.length > 0 && policy === void 0) {
+      return {
+        ok: false,
+        code: "INVALID_COMMAND",
+        reason: `\u91CD\u65B0\u532F\u5165\u6709 ${diff.removed.length} \u500B\u65E2\u6709\u7AD9\u9EDE\u672A\u5339\u914D\uFF08\u5176\u4E2D ${diff.removedWithWorkCount} \u7AD9\u542B\u5716\u9762\u3001\u898F\u683C\u3001\u91CF\u6E2C\u6216\u8B8A\u9AD4\u6210\u679C\uFF09\uFF0C\u8ACB\u5148\u9810\u89BD\u5DEE\u7570\u4E26\u660E\u78BA\u6307\u5B9A\u4FDD\u7559 (keep) \u6216\u79FB\u9664 (remove)`
+      };
+    }
     const createdIds = [];
     const affectedIds = [];
     const nextSteps = [];
@@ -9278,14 +9933,30 @@ function applyFlowCommand(doc, cmd, provenance) {
       nextSteps.push(step);
       createdIds.push(id);
     }
-    if (cmd.keepUnmatched) {
+    const extraWarnings = [...diff.warnings];
+    if (policy === "keep" && diff.removed.length > 0) {
       let tailOrder = nextSteps.length + 1;
       for (const r of diff.removed) {
         r.existing.order = tailOrder++;
         nextSteps.push(r.existing);
       }
+      extraWarnings.push(`\u5DF2\u4FDD\u7559 ${diff.removed.length} \u500B\u672A\u5339\u914D\u65E2\u6709\u7AD9\u9EDE\uFF08\u79FB\u81F3\u6D41\u7A0B\u5C3E\u7AEF\uFF09`);
+    } else if (policy === "remove" && diff.removed.length > 0) {
+      const removedIdSet = new Set(diff.removed.map((r) => r.existing.id));
+      for (const v of flow.variants) {
+        for (const rid of removedIdSet) delete v.stepOverrides[rid];
+      }
+      const affectedChecks = (doc.designChecks ?? []).filter(
+        (c) => c.stepId && removedIdSet.has(c.stepId) || c.terms.some((t) => t.ref.stepId && removedIdSet.has(t.ref.stepId))
+      );
+      if (affectedChecks.length > 0) {
+        extraWarnings.push(`\u5DF2\u79FB\u9664 ${diff.removed.length} \u500B\u7AD9\u9EDE\uFF1B\u6709 ${affectedChecks.length} \u9805\u898F\u683C\u898F\u5247\u5F15\u7528\u5DF2\u79FB\u9664\u7AD9\u9EDE\uFF0C\u8ACB\u6838\u5C0D\u66F4\u65B0`);
+      }
     }
     nextSteps.sort((a, b) => a.order - b.order);
+    nextSteps.forEach((s, i) => {
+      s.order = i + 1;
+    });
     flow.steps = nextSteps;
     if (cmd.sourceFile) {
       flow.sourceFile = {
@@ -9298,7 +9969,22 @@ function applyFlowCommand(doc, cmd, provenance) {
     if (flow.activeStepId !== "final" && !flow.steps.some((s) => s.id === flow.activeStepId)) {
       flow.activeStepId = flow.steps[0]?.id ?? "final";
     }
-    return { ok: true, createdIds, affectedIds, warnings: diff.warnings.length ? diff.warnings : void 0 };
+    return { ok: true, createdIds, affectedIds, warnings: extraWarnings.length ? extraWarnings : void 0 };
+  }
+  if (cmd.type === "flow.step_update") {
+    const flow = ensureFlow(doc);
+    if (!flow) return { ok: false, code: "NOT_FOUND", reason: "\u6B64\u6587\u4EF6\u5C1A\u672A\u5EFA\u7ACB\u88FD\u7A0B Flow" };
+    const step = flow.steps.find((s) => s.id === cmd.stepId);
+    if (!step) return { ok: false, code: "NOT_FOUND", reason: `\u627E\u4E0D\u5230\u7AD9\u9EDE ${cmd.stepId}`, targetId: cmd.stepId };
+    if (cmd.stepCode !== void 0 && cmd.stepCode.trim()) step.stepCode = cmd.stepCode.trim();
+    if (cmd.name !== void 0 && cmd.name.trim()) step.name = cmd.name.trim();
+    if (cmd.category !== void 0) step.category = cmd.category.trim() || void 0;
+    if (cmd.keyStep !== void 0) step.keyStep = cmd.keyStep;
+    if (cmd.note !== void 0) {
+      const secId = cmd.sectionId ?? flow.activeSectionId;
+      writeSectionState(flow, step, secId, { note: cmd.note }, cmd.variantId);
+    }
+    return { ok: true, affectedIds: [step.id] };
   }
   if (cmd.type === "flow.step_add") {
     const flow = ensureFlow(doc);
@@ -9489,9 +10175,10 @@ function applyFlowCommand(doc, cmd, provenance) {
       return { ok: false, code: "PROVENANCE_PROTECTED", reason: "AI \u4E0D\u53EF\u81EA\u52D5\u65B0\u589E\u6216\u6539\u5BEB\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5\u754C\u9650\uFF08HD-24\uFF09" };
     }
     const r = cmd.rule;
-    if (!r.name.trim()) return { ok: false, code: "INVALID_COMMAND", reason: "\u898F\u683C\u6AA2\u67E5\u540D\u7A31\u4E0D\u53EF\u70BA\u7A7A\u767D" };
-    if (r.min !== void 0 && r.max !== void 0 && r.min > r.max) {
-      return { ok: false, code: "SPEC_RANGE_INVALID", reason: `\u4E0B\u9650 (${r.min}) \u4E0D\u53EF\u5927\u65BC\u4E0A\u9650 (${r.max})` };
+    const ruleErr = validateDesignSpecRule(r);
+    if (ruleErr) {
+      const code = r.min !== void 0 && r.max !== void 0 && r.min > r.max ? "SPEC_RANGE_INVALID" : "INVALID_COMMAND";
+      return { ok: false, code, reason: ruleErr };
     }
     if (!doc.designChecks) doc.designChecks = [];
     const id = r.id?.trim() || nextUid("dchk");
@@ -9515,6 +10202,149 @@ function applyFlowCommand(doc, cmd, provenance) {
     return { ok: true, affectedIds: [cmd.ruleId] };
   }
   return null;
+}
+
+// src/features/profile/process/stepBridge.ts
+function isCanvasStepEditCommand(cmd) {
+  return cmd.type.startsWith("node.") || cmd.type === "trench.remove_film_region" || cmd.type.startsWith("spec.") || cmd.type === "dim.assign_group" || cmd.type === "dim.auto_generate" || cmd.type === "module.insert" || cmd.type === "module.set_override" || cmd.type === "module.clear_override" || cmd.type === "module.upgrade_instance" || cmd.type === "component.insert" || cmd.type === "doc.auto_tidy";
+}
+function isMultiIdGeneratorCommand(cmd) {
+  return cmd.type === "node.duplicate" || cmd.type === "node.array_horizontal" || cmd.type === "node.mirror_horizontal" || cmd.type === "node.boolean" || cmd.type === "dim.auto_generate" || cmd.type === "component.insert" || cmd.type === "module.insert";
+}
+function coalesceStepCommands(existing, incoming) {
+  const out = deepClone(existing);
+  for (const cmd of incoming) {
+    const last = out[out.length - 1];
+    if (last && last.type === "node.update" && cmd.type === "node.update" && last.id === cmd.id) {
+      last.patch = { ...last.patch, ...deepClone(cmd.patch) };
+      continue;
+    }
+    if (last && last.type === "spec.set" && cmd.type === "spec.set" && last.nodeId === cmd.nodeId && last.paramKey === cmd.paramKey && last.spec !== null && cmd.spec !== null) {
+      last.spec = { ...last.spec, ...deepClone(cmd.spec) };
+      continue;
+    }
+    out.push(deepClone(cmd));
+  }
+  return out;
+}
+function projectSnapshotOntoArtboard(doc, artboardId, snap) {
+  const ab = doc.artboards.find((a) => a.id === artboardId) ?? doc.artboards[0];
+  if (!ab) return;
+  const otherArtboardNodeIds = /* @__PURE__ */ new Set();
+  for (const other of doc.artboards) {
+    if (other.id === ab.id) continue;
+    for (const nid of other.nodeIds) otherArtboardNodeIds.add(nid);
+  }
+  const oldAbNodeIds = new Set(ab.nodeIds);
+  for (const oldId of oldAbNodeIds) {
+    if (!otherArtboardNodeIds.has(oldId)) {
+      delete doc.nodes[oldId];
+    }
+  }
+  for (const [nid, n] of Object.entries(snap.nodes)) {
+    doc.nodes[nid] = deepClone(n);
+  }
+  ab.nodeIds = [...snap.nodeIds];
+  const keptBindings = doc.bindings.filter(
+    (b) => !oldAbNodeIds.has(b.sourceId) && !oldAbNodeIds.has(b.targetId)
+  );
+  doc.bindings = [...keptBindings, ...deepClone(snap.bindings)];
+}
+function projectFlowActiveStepOnDoc(doc, replayFn) {
+  const flow = doc.processFlow;
+  if (!flow) return;
+  const tl = resolveProcessTimeline(doc, replayFn, flow.activeSectionId, flow.activeVariantId);
+  if (!tl) return;
+  const secDef = flow.sections.find((s) => s.id === flow.activeSectionId);
+  const abId = secDef?.baseArtboardId ?? doc.activeArtboardId ?? doc.artboards[0]?.id;
+  if (!abId) return;
+  let snap = tl.finalView.snapshot;
+  if (flow.activeStepId !== "final") {
+    const st = tl.byStepId[flow.activeStepId];
+    if (st) {
+      snap = flow.viewPhase === "before" ? st.before : st.after;
+    }
+  }
+  projectSnapshotOntoArtboard(doc, abId, snap);
+}
+function recordExecutedStepCommand(cmd, createdIds, preNodeIds, working, baseAbId, out) {
+  if ((cmd.type === "node.group" || cmd.type === "node.create_group") && createdIds?.[0]) {
+    out.push({ ...deepClone(cmd), id: createdIds[0] });
+    return;
+  }
+  if (preNodeIds && isMultiIdGeneratorCommand(cmd)) {
+    const postAb = working.artboards.find((a) => a.id === baseAbId) ?? working.artboards[0];
+    if (!postAb) return;
+    const postSet = new Set(postAb.nodeIds);
+    const removedIds = [...preNodeIds].filter((id) => !postSet.has(id));
+    if (removedIds.length) out.push({ type: "node.delete", ids: removedIds });
+    for (const nid of postAb.nodeIds) {
+      if (!preNodeIds.has(nid) && working.nodes[nid]) {
+        out.push({ type: "node.add", node: deepClone(working.nodes[nid]), artboardId: baseAbId });
+      }
+    }
+    return;
+  }
+  out.push(deepClone(cmd));
+}
+function checkFlowEditGuard(doc, cmds) {
+  const flow = doc.processFlow;
+  const hasFlowInit = cmds.some((c) => c.type === "flow.init");
+  const secDef = flow?.sections.find((s) => s.id === flow.activeSectionId);
+  const baseAbId = secDef?.baseArtboardId ?? doc.activeArtboardId;
+  const trackCanvasEdits = Boolean(
+    flow && !hasFlowInit && doc.activeArtboardId === baseAbId && cmds.some(isCanvasStepEditCommand)
+  );
+  if (trackCanvasEdits && flow) {
+    if (flow.activeStepId === "final") {
+      return { trackCanvasEdits, baseAbId, error: { ok: false, code: "INVALID_COMMAND", reason: "Final \u70BA\u884D\u751F\u7D50\u679C\u6AA2\u8996\uFF0C\u8ACB\u5148\u5207\u63DB\u81F3\u6307\u5B9A\u88FD\u7A0B\u7AD9\u7684\u300C\u51FA\u7AD9\u300D\u72C0\u614B\u518D\u9032\u884C\u7DE8\u8F2F" } };
+    }
+    if (flow.viewPhase === "before") {
+      return { trackCanvasEdits, baseAbId, error: { ok: false, code: "INVALID_COMMAND", reason: "\u76EE\u524D\u70BA\u300C\u9032\u7AD9\u300D\u552F\u8B80\u6AA2\u8996\uFF0C\u8ACB\u5207\u63DB\u81F3\u300C\u51FA\u7AD9\u300D\u72C0\u614B\u518D\u9032\u884C\u7DE8\u8F2F" } };
+    }
+  }
+  return { trackCanvasEdits, baseAbId };
+}
+function persistCanvasEditsToActiveStep(working, baseAbId, recordedStepCmds) {
+  const flow = working.processFlow;
+  if (!flow || recordedStepCmds.length === 0) return;
+  const secId = flow.activeSectionId;
+  const activeVar = getActiveVariant(flow);
+  const step = flow.steps.find((s) => s.id === flow.activeStepId);
+  if (!step) return;
+  const curState = getEffectiveSectionState(step, secId, activeVar);
+  if (curState.mode === "checkpoint" || curState.mode === "manual_override") {
+    const updatedSnap = extractSnapshotFromArtboard(working, baseAbId);
+    writeSectionState(
+      flow,
+      step,
+      secId,
+      {
+        mode: curState.mode,
+        checkpoint: updatedSnap,
+        syncState: "synced",
+        syncReason: void 0,
+        manualConfirmed: curState.mode === "manual_override" ? true : void 0
+      },
+      activeVar?.id
+    );
+  } else {
+    const existingCmds = curState.mode === "delta_commands" ? curState.commands ?? [] : [];
+    const nextCmds = coalesceStepCommands(existingCmds, recordedStepCmds);
+    writeSectionState(
+      flow,
+      step,
+      secId,
+      {
+        mode: "delta_commands",
+        commands: nextCmds,
+        syncState: "synced",
+        syncReason: void 0
+      },
+      activeVar?.id
+    );
+  }
+  markDownstreamNeedsReview(working, step.id, secId, activeVar?.id);
 }
 
 // src/features/profile/commands/bus.ts
@@ -9724,7 +10554,8 @@ function applySingleCommand(doc, cmd, provenance) {
   if (cmd.type === "node.group") {
     const validIds = cmd.ids.filter((id) => Boolean(doc.nodes[id]));
     if (validIds.length < 2) return { ok: false, code: "INVALID_COMMAND", reason: "\u5EFA\u7ACB\u7FA4\u7D44\u81F3\u5C11\u9700\u8981\u9078\u53D6 2 \u500B\u7269\u4EF6" };
-    const gid = nextUid("grp");
+    const gid = cmd.id?.trim() || nextUid("grp");
+    if (doc.nodes[gid]) return { ok: false, code: "DUPLICATE_ID", reason: `\u7FA4\u7D44 ID\u300C${gid}\u300D\u5DF2\u5B58\u5728`, targetId: gid };
     doc.nodes[gid] = {
       id: gid,
       type: "group",
@@ -9741,7 +10572,8 @@ function applySingleCommand(doc, cmd, provenance) {
     return { ok: true, createdIds: [gid] };
   }
   if (cmd.type === "node.create_group") {
-    const gid = nextUid("grp");
+    const gid = cmd.id?.trim() || nextUid("grp");
+    if (doc.nodes[gid]) return { ok: false, code: "DUPLICATE_ID", reason: `\u7FA4\u7D44 ID\u300C${gid}\u300D\u5DF2\u5B58\u5728`, targetId: gid };
     doc.nodes[gid] = {
       id: gid,
       type: "group",
@@ -9824,59 +10656,8 @@ function applySingleCommand(doc, cmd, provenance) {
     if (res.ok && res.affectedIds?.length) syncDimensionsForNodes(doc, res.affectedIds);
     return res;
   }
-  if (cmd.type === "component.save") {
-    const valid = expandWithGroupDescendants(doc, cmd.ids);
-    if (!valid.length) return { ok: false, code: "INVALID_COMMAND", reason: "\u8ACB\u5148\u9078\u53D6\u81F3\u5C11\u4E00\u500B\u7269\u4EF6\u518D\u5B58\u70BA\u500B\u4EBA\u5143\u4EF6" };
-    const boxes = valid.filter((n) => n.type !== "group").map(getNodeBounds);
-    const minX = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0;
-    const minY = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
-    const compId = nextUid("comp");
-    const validIdSet = new Set(valid.map((n) => n.id));
-    const internalBindings = extractInternalBindings(doc.bindings, validIdSet);
-    const shifted = valid.map((n) => {
-      const c = shiftNode(n, -minX, -minY);
-      if (c.parentId && !validIdSet.has(c.parentId)) c.parentId = null;
-      if (c.type === "group") c.childIds = c.childIds.filter((cid) => validIdSet.has(cid));
-      if (c.type === "branch" && c.attachTrenchId && !validIdSet.has(c.attachTrenchId)) c.attachTrenchId = null;
-      if (c.type === "callout" && c.targetNodeId && !validIdSet.has(c.targetNodeId)) c.targetNodeId = void 0;
-      return c;
-    });
-    doc.components.push({
-      id: compId,
-      name: cmd.name.trim() || `\u6211\u7684\u5143\u4EF6 ${doc.components.length + 1}`,
-      nodes: shifted,
-      bindings: internalBindings
-    });
-    return { ok: true, createdIds: [compId] };
-  }
-  if (cmd.type === "component.insert") {
-    const comp = doc.components.find((c) => c.id === cmd.componentId);
-    if (!comp) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u500B\u4EBA\u5143\u4EF6" };
-    const targetAb = getActiveArtboard(doc, cmd.artboardId);
-    const ox = cmd.x ?? Math.round(targetAb.width * 0.35);
-    const oy = cmd.y ?? Math.round(targetAb.height * 0.3);
-    const cloned = cloneSubgraph(
-      comp.nodes,
-      comp.bindings ?? [],
-      (orig) => shiftNode(orig, ox, oy),
-      { source: provenance, note: `\u7531\u500B\u4EBA\u5143\u4EF6\u300C${comp.name}\u300D\u63D2\u5165` }
-    );
-    const created = [];
-    for (const copy of cloned.nodes) {
-      doc.nodes[copy.id] = copy;
-      targetAb.nodeIds.push(copy.id);
-      created.push(copy.id);
-    }
-    doc.bindings.push(...cloned.bindings);
-    assignUniqueNumbersToClonedDimensions(doc, ab.id, created);
-    return { ok: true, createdIds: created };
-  }
-  if (cmd.type === "component.delete") {
-    const idx = doc.components.findIndex((c) => c.id === cmd.componentId);
-    if (idx < 0) return { ok: false, code: "NOT_FOUND", reason: "\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u500B\u4EBA\u5143\u4EF6" };
-    doc.components.splice(idx, 1);
-    return { ok: true, affectedIds: [cmd.componentId] };
-  }
+  const compRes = applyComponentCommand(doc, cmd, provenance);
+  if (compRes) return compRes;
   const wave2Res = applyWave2Command(doc, cmd, provenance);
   if (wave2Res) return wave2Res;
   const dimRes = applyDimensionCommand(doc, cmd, provenance);
@@ -9884,6 +10665,11 @@ function applySingleCommand(doc, cmd, provenance) {
   const flowRes = applyFlowCommand(doc, cmd, provenance);
   if (flowRes) return flowRes;
   return { ok: false, code: "INVALID_COMMAND", reason: "\u672A\u652F\u63F4\u7684\u547D\u4EE4\u985E\u578B" };
+}
+function replayMiniDocWithBus(mini, _abId, cmds) {
+  const b = new ProfileCommandBus(mini);
+  const r = b.dispatchBatch(cmds, { skipHistory: true });
+  return r.ok ? { ok: true, doc: b.getDocument() } : { ok: false, reason: r.reason };
 }
 var ProfileCommandBus = class {
   doc;
@@ -9910,6 +10696,7 @@ var ProfileCommandBus = class {
   }
   replaceDocument(nextDoc, dirty = false) {
     this.doc = deepClone(nextDoc);
+    if (this.doc.processFlow) projectFlowActiveStepOnDoc(this.doc, replayMiniDocWithBus);
     this.undoStack = [];
     this.redoStack = [];
     this.dirtyFlag = dirty;
@@ -9917,6 +10704,7 @@ var ProfileCommandBus = class {
   applySavedDocument(nextDoc) {
     const snapshot = deepClone(this.doc);
     this.doc = deepClone(nextDoc);
+    if (this.doc.processFlow) projectFlowActiveStepOnDoc(this.doc, replayMiniDocWithBus);
     this.recordUndo(snapshot);
     this.dirtyFlag = false;
   }
@@ -9929,6 +10717,20 @@ var ProfileCommandBus = class {
     if (!this.doc.artboards.some((a) => a.id === id)) return false;
     if (this.doc.activeArtboardId === id) return true;
     this.doc = { ...this.doc, activeArtboardId: id };
+    return true;
+  }
+  setFlowView(patch) {
+    const flow = this.doc.processFlow;
+    if (!flow) return false;
+    if (patch.sectionId && !flow.sections.some((s) => s.id === patch.sectionId)) return false;
+    if (patch.variantId && !flow.variants.some((v) => v.id === patch.variantId)) return false;
+    if (patch.stepId && patch.stepId !== "final" && !flow.steps.some((s) => s.id === patch.stepId)) return false;
+    if (patch.sectionId) flow.activeSectionId = patch.sectionId;
+    if (patch.variantId) flow.activeVariantId = patch.variantId;
+    if (patch.stepId) flow.activeStepId = patch.stepId;
+    if (patch.viewPhase) flow.viewPhase = patch.viewPhase;
+    projectFlowActiveStepOnDoc(this.doc, replayMiniDocWithBus);
+    this.doc = { ...this.doc };
     return true;
   }
   dispatch(cmd, opts = {}) {
@@ -9947,14 +10749,33 @@ var ProfileCommandBus = class {
     const provenance = opts.provenance ?? "user_specified";
     const createdIds = [];
     const affectedIds = [];
+    const warnings = [];
+    const hasFlowCmd = cmds.some((c) => c.type.startsWith("flow."));
+    const guard = checkFlowEditGuard(working, cmds);
+    if (guard.error) return guard.error;
+    const hasCanvasEditsOnFlowAb = guard.trackCanvasEdits;
+    const baseAbIdBefore = guard.baseAbId;
+    const recordedStepCmds = [];
     for (let i = 0; i < cmds.length; i++) {
-      const res = applySingleCommand(working, cmds[i], provenance);
+      const cmd = cmds[i];
+      const trackForStep = hasCanvasEditsOnFlowAb && isCanvasStepEditCommand(cmd);
+      const preNodeIds = trackForStep && isMultiIdGeneratorCommand(cmd) ? new Set(getActiveArtboard(working, baseAbIdBefore).nodeIds) : null;
+      const res = applySingleCommand(working, cmd, provenance);
       if (!res.ok) return { ...res, commandIndex: i };
       if (res.createdIds?.some((id) => Object.hasOwn(snapshot.nodes, id) || createdIds.includes(id))) {
         return { ok: false, code: "DUPLICATE_ID", reason: "\u91CD\u64AD\u8B58\u5225\u78BC\u91CD\u8907\uFF0C\u8ACB\u91CD\u65B0\u7522\u751F\u5019\u9078", commandIndex: i };
       }
       if (res.createdIds) createdIds.push(...res.createdIds);
       if (res.affectedIds) affectedIds.push(...res.affectedIds);
+      if (res.warnings) warnings.push(...res.warnings);
+      if (trackForStep) {
+        recordExecutedStepCommand(cmd, res.createdIds, preNodeIds, working, baseAbIdBefore, recordedStepCmds);
+      }
+    }
+    if (hasCanvasEditsOnFlowAb && working.processFlow && recordedStepCmds.length > 0) {
+      persistCanvasEditsToActiveStep(working, baseAbIdBefore, recordedStepCmds);
+    } else if (hasFlowCmd && working.processFlow) {
+      projectFlowActiveStepOnDoc(working, replayMiniDocWithBus);
     }
     if (provenance === "ai_candidate") {
       const error = validateAiResult(working);
@@ -9964,7 +10785,7 @@ var ProfileCommandBus = class {
     this.doc = working;
     this.doc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     this.dirtyFlag = true;
-    return { ok: true, createdIds, affectedIds };
+    return { ok: true, createdIds, affectedIds, warnings: warnings.length ? warnings : void 0 };
   }
   undo() {
     const prev = this.undoStack.pop();
@@ -10144,477 +10965,6 @@ var busCommandReplay = (baseDoc, _artboardId, commands) => {
 };
 function resolveFlowWithBus(doc, sectionId, variantId) {
   return resolveProcessTimeline(doc, busCommandReplay, sectionId, variantId);
-}
-
-// src/features/profile/process/specChecker.ts
-function cleanFloat(n) {
-  if (Math.abs(n) < 1e-12) return 0;
-  return Number(n.toPrecision(12));
-}
-function unitGlyph(u) {
-  return u === "um" ? "\u03BCm" : u === "A" ? "\xC5" : u === "deg" ? "\xB0" : u === "ratio" ? "" : u;
-}
-function resolveSnapshotForRule(doc, timeline, scope, stepId) {
-  if (scope === "single_doc" || !timeline) {
-    const ab2 = doc.artboards.find((a) => a.id === doc.activeArtboardId) ?? doc.artboards[0];
-    return { nodes: doc.nodes, trusted: true, artboard: ab2 };
-  }
-  const secDef = doc.processFlow?.sections.find((s) => s.id === timeline.sectionId);
-  const ab = doc.artboards.find((a) => a.id === secDef?.baseArtboardId) ?? doc.artboards[0];
-  if (scope === "final") {
-    const fv = timeline.finalView;
-    return {
-      nodes: fv.snapshot.nodes,
-      trusted: fv.isComplete || fv.lastValidStepId !== null && fv.errorCount === 0 && fv.needsReviewCount === 0,
-      untrustedReason: fv.gapSummary,
-      stepCode: "Final",
-      stepName: "Final Profile",
-      artboard: ab
-    };
-  }
-  if (!stepId) {
-    return { nodes: {}, trusted: false, untrustedReason: "\u898F\u5247\u672A\u6307\u5B9A\u76EE\u6A19\u7AD9\u9EDE", artboard: ab };
-  }
-  const st = timeline.byStepId[stepId];
-  if (!st) {
-    return { nodes: {}, trusted: false, untrustedReason: `\u627E\u4E0D\u5230\u6307\u5B9A\u7AD9\u9EDE ${stepId}`, artboard: ab };
-  }
-  const snap = scope === "step_before" ? st.before : st.after;
-  const trusted = scope === "step_before" ? !st.commandError : st.trusted && !st.isPending && !st.commandError;
-  return {
-    nodes: snap.nodes,
-    trusted,
-    untrustedReason: st.commandError ?? st.syncReason,
-    stepCode: st.stepCode,
-    stepName: st.stepName,
-    artboard: ab
-  };
-}
-function resolveSingleTerm(doc, timeline, rule, ref) {
-  if (ref.constantOffset) {
-    const c = ref.constantOffset;
-    if (!Number.isFinite(c.value)) {
-      return { ok: false, status: "insufficient_data", reason: "\u5E38\u6578\u8F38\u5165\u503C\u7121\u6548" };
-    }
-    if (!areUnitsCompatible(c.unit, rule.unit)) {
-      return { ok: false, status: "needs_review", reason: `\u5E38\u6578\u55AE\u4F4D ${c.unit} \u8207\u898F\u683C\u55AE\u4F4D ${rule.unit} \u91CF\u7DB1\u4E0D\u7B26` };
-    }
-    const val = cleanFloat(convertUnitValue(c.value, c.unit, rule.unit));
-    const label2 = c.label || c.source || "\u88FD\u7A0B\u8B8A\u66F4\u91CF";
-    return {
-      ok: true,
-      valueInTargetUnit: val,
-      sourceRef: {
-        stepId: ref.stepId,
-        label: label2,
-        valueText: `${formatPreciseNumber(c.value)} ${unitGlyph(c.unit)}`.trim()
-      },
-      exprPiece: `${label2} (${formatPreciseNumber(c.value)} ${unitGlyph(c.unit)})`
-    };
-  }
-  const termStepId = ref.stepId ?? rule.stepId;
-  const termScope = ref.stepId ? "step_after" : rule.scope;
-  const ctx = resolveSnapshotForRule(doc, timeline, termScope, termStepId);
-  const stepResolved = termStepId ? timeline?.byStepId[termStepId] : void 0;
-  const nodeCreatedAtThisStep = Boolean(ref.nodeId && stepResolved && !stepResolved.commandError && !stepResolved.isPending && stepResolved.delta.addedIds.includes(ref.nodeId));
-  if (!ctx.trusted && !nodeCreatedAtThisStep) {
-    return {
-      ok: false,
-      status: "needs_review",
-      reason: ctx.untrustedReason || "\u4F86\u6E90\u7AD9\u9EDE\u5C1A\u672A\u78BA\u8A8D\u6216\u5B58\u5728\u7570\u5E38\uFF0C\u4E0D\u53EF\u5BA3\u7A31\u5408\u683C",
-      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || "\u672A\u77E5\u4F86\u6E90" }
-    };
-  }
-  const node = ref.nodeId ? ctx.nodes[ref.nodeId] : void 0;
-  if (!node) {
-    return {
-      ok: false,
-      status: "insufficient_data",
-      reason: `\u627E\u4E0D\u5230\u76EE\u6A19\u7269\u4EF6\u300C${ref.label || ref.nodeId || "\u672A\u6307\u5B9A"}\u300D`,
-      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: ref.nodeId, paramKey: ref.paramKey, label: ref.label || ref.nodeId || "\u7F3A\u6F0F\u7269\u4EF6" }
-    };
-  }
-  const paramKey = ref.paramKey || "thickness";
-  const spec = node.specs?.[paramKey];
-  if (!spec) {
-    return {
-      ok: false,
-      status: "insufficient_data",
-      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u7F3A\u5C11 ${paramKey} \u5DE5\u7A0B\u8CC7\u6599`,
-      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
-    };
-  }
-  if (spec.designValue === void 0 || !Number.isFinite(spec.designValue)) {
-    return {
-      ok: false,
-      status: "insufficient_data",
-      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u50C5\u6709\u898F\u683C\u6A19\u7A31\u6216\u672A\u586B\u5BE6\u969B\u8A2D\u8A08\u503C\uFF08\u4E0D\u53EF\u62FF\u898F\u683C\u6A19\u7A31\u81EA\u8B49\u5408\u683C\uFF09`,
-      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
-    };
-  }
-  if (!areUnitsCompatible(spec.unit, rule.unit)) {
-    return {
-      ok: false,
-      status: "needs_review",
-      reason: `\u7269\u4EF6\u300C${node.name}\u300D\u55AE\u4F4D ${spec.unit} \u8207\u898F\u683C\u55AE\u4F4D ${rule.unit} \u91CF\u7DB1\u4E0D\u7B26`,
-      sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` }
-    };
-  }
-  const converted = cleanFloat(convertUnitValue(spec.designValue, spec.unit, rule.unit));
-  const label = ref.label || `${ctx.stepCode ? `${ctx.stepCode} ` : ""}${node.name}`;
-  return {
-    ok: true,
-    valueInTargetUnit: converted,
-    sourceRef: {
-      stepId: termStepId,
-      stepCode: ctx.stepCode,
-      nodeId: node.id,
-      paramKey,
-      label,
-      valueText: `${formatPreciseNumber(spec.designValue)} ${unitGlyph(spec.unit)}`.trim()
-    },
-    exprPiece: `${label} (${formatPreciseNumber(spec.designValue)} ${unitGlyph(spec.unit)})`
-  };
-}
-function validateCrossLayerConsistency(rule) {
-  if (rule.terms.length <= 1) return null;
-  const seenKeys = /* @__PURE__ */ new Set();
-  const sections = /* @__PURE__ */ new Set();
-  const locations = /* @__PURE__ */ new Set();
-  const directions = /* @__PURE__ */ new Set();
-  const datums = /* @__PURE__ */ new Set();
-  for (const t of rule.terms) {
-    if (t.ref.constantOffset) continue;
-    const dedupeKey = `${t.ref.stepId ?? rule.stepId ?? "cur"}::${t.ref.sectionId ?? rule.sectionId ?? ""}::${t.ref.nodeId ?? ""}::${t.ref.paramKey ?? ""}`;
-    if (seenKeys.has(dedupeKey)) {
-      return "\u5075\u6E2C\u5230\u91CD\u8907\u5F15\u7528\u540C\u4E00\u7279\u5FB5\uFF0C\u7981\u6B62\u91CD\u8907\u52A0\u7E3D";
-    }
-    seenKeys.add(dedupeKey);
-    if (t.ref.sectionId) sections.add(t.ref.sectionId);
-    if (t.ref.location) locations.add(t.ref.location);
-    if (t.ref.direction) directions.add(t.ref.direction);
-    if (t.ref.datum) datums.add(t.ref.datum);
-  }
-  if (sections.size > 1) return "\u8DE8\u4E0D\u540C\u5256\u9762\u5207\u9762\uFF0C\u4E0D\u53EF\u76F4\u63A5\u9032\u884C\u8DE8\u5C64\u904B\u7B97";
-  if (locations.size > 1) return "\u5F15\u7528\u7279\u5FB5\u4F4D\u65BC\u4E0D\u540C\u4F4D\u7F6E\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
-  if (directions.size > 1) return "\u5F15\u7528\u7279\u5FB5\u91CF\u6E2C\u65B9\u5411\u4E0D\u4E00\u81F4\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
-  if (datums.size > 1) return "\u5F15\u7528\u7279\u5FB5\u57FA\u6E96\u9762\u4E0D\u4E00\u81F4\uFF0C\u7121\u6CD5\u76F4\u63A5\u52A0\u6E1B";
-  return null;
-}
-function evaluateDistanceRule(doc, timeline, rule) {
-  if (rule.terms.length !== 2) {
-    return { ok: false, status: "needs_review", reason: "\u9593\u8DDD\u6AA2\u67E5\u9700\u660E\u78BA\u6307\u5B9A\u5169\u500B\u7279\u5FB5" };
-  }
-  const ctx = resolveSnapshotForRule(doc, timeline, rule.scope, rule.stepId);
-  if (!ctx.trusted) return { ok: false, status: "needs_review", reason: ctx.untrustedReason || "\u4F86\u6E90\u7AD9\u9EDE\u5C1A\u672A\u78BA\u8A8D" };
-  const ab = ctx.artboard;
-  if (!ab || ab.scaleMode !== "calibrated" || !ab.calibration || !(ab.calibration.pxPerUm > 0) || ab.styleOverrides?.nonUniformHint) {
-    return { ok: false, status: "insufficient_data", reason: "\u756B\u677F\u672A\u5B8C\u6210\u7B49\u6BD4\u4F8B\u6821\u6B63\uFF0C\u7121\u6CD5\u8A08\u7B97\u7269\u7406\u9593\u8DDD" };
-  }
-  const a = rule.terms[0].ref.nodeId ? ctx.nodes[rule.terms[0].ref.nodeId] : void 0;
-  const b = rule.terms[1].ref.nodeId ? ctx.nodes[rule.terms[1].ref.nodeId] : void 0;
-  if (!a || !b) return { ok: false, status: "insufficient_data", reason: "\u627E\u4E0D\u5230\u9593\u8DDD\u6AA2\u67E5\u6240\u9700\u7684\u5169\u500B\u76EE\u6A19\u7269\u4EF6" };
-  const ba = getNodeBounds(a);
-  const bb = getNodeBounds(b);
-  const dir = rule.terms[0].ref.direction ?? "horizontal";
-  let gapPx = 0;
-  if (dir === "vertical") {
-    const [top, bot] = ba.y <= bb.y ? [ba, bb] : [bb, ba];
-    gapPx = bot.y - (top.y + top.h);
-  } else {
-    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba];
-    gapPx = right.x - (left.x + left.w);
-  }
-  if (!Number.isFinite(gapPx)) return { ok: false, status: "insufficient_data", reason: "\u7121\u6CD5\u8A08\u7B97\u5E7E\u4F55\u9593\u8DDD" };
-  const um = gapPx / ab.calibration.pxPerUm;
-  const val = cleanFloat(convertUnitValue(um, "um", rule.unit));
-  return {
-    ok: true,
-    value: val,
-    expr: `\u9593\u8DDD(${a.name}, ${b.name}) = ${formatPreciseNumber(val)} ${unitGlyph(rule.unit)}`,
-    sources: [
-      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: a.id, label: a.name },
-      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: b.id, label: b.name }
-    ]
-  };
-}
-function evaluateDesignRule(doc, rule, timeline) {
-  const stepMeta = rule.stepId && timeline?.byStepId[rule.stepId] ? { stepCode: timeline.byStepId[rule.stepId].stepCode, stepName: timeline.byStepId[rule.stepId].stepName } : rule.scope === "final" ? { stepCode: "Final", stepName: "Final Profile" } : { stepCode: void 0, stepName: void 0 };
-  if (rule.enabled === false) {
-    return {
-      ruleId: rule.id,
-      ruleName: rule.name,
-      scope: rule.scope,
-      stepId: rule.stepId,
-      stepCode: stepMeta.stepCode,
-      stepName: stepMeta.stepName,
-      sectionId: rule.sectionId,
-      status: "not_applicable",
-      unit: rule.unit,
-      min: rule.min,
-      max: rule.max,
-      nominal: rule.nominal,
-      reason: "\u6B64\u898F\u5247\u5DF2\u505C\u7528",
-      expressionText: rule.name,
-      sourceRefs: []
-    };
-  }
-  if (rule.sectionId && timeline && rule.sectionId !== timeline.sectionId) {
-    return {
-      ruleId: rule.id,
-      ruleName: rule.name,
-      scope: rule.scope,
-      stepId: rule.stepId,
-      stepCode: stepMeta.stepCode,
-      stepName: stepMeta.stepName,
-      sectionId: rule.sectionId,
-      status: "not_applicable",
-      unit: rule.unit,
-      min: rule.min,
-      max: rule.max,
-      nominal: rule.nominal,
-      reason: `\u898F\u5247\u5C6C\u65BC\u5176\u4ED6\u5207\u9762 (${rule.sectionId})`,
-      expressionText: rule.name,
-      sourceRefs: []
-    };
-  }
-  if (timeline?.cycleStepIds && timeline.cycleStepIds.length > 0 && rule.scope !== "single_doc") {
-    return {
-      ruleId: rule.id,
-      ruleName: rule.name,
-      scope: rule.scope,
-      stepId: rule.stepId,
-      stepCode: stepMeta.stepCode,
-      stepName: stepMeta.stepName,
-      sectionId: rule.sectionId,
-      status: "needs_review",
-      unit: rule.unit,
-      min: rule.min,
-      max: rule.max,
-      nominal: rule.nominal,
-      reason: `\u88FD\u7A0B\u6D41\u7A0B\u5B58\u5728\u5FAA\u74B0\u4F9D\u8CF4\uFF08${timeline.cycleStepIds.join(" \u2192 ")}\uFF09\uFF0C\u7121\u6CD5\u5224\u5B9A\u5408\u683C`,
-      expressionText: rule.name,
-      sourceRefs: []
-    };
-  }
-  const consistencyErr = validateCrossLayerConsistency(rule);
-  if (consistencyErr) {
-    return {
-      ruleId: rule.id,
-      ruleName: rule.name,
-      scope: rule.scope,
-      stepId: rule.stepId,
-      stepCode: stepMeta.stepCode,
-      stepName: stepMeta.stepName,
-      sectionId: rule.sectionId,
-      status: "needs_review",
-      unit: rule.unit,
-      min: rule.min,
-      max: rule.max,
-      nominal: rule.nominal,
-      reason: consistencyErr,
-      expressionText: rule.name,
-      sourceRefs: []
-    };
-  }
-  let actualValue;
-  let exprText;
-  let sourceRefs;
-  if (rule.exprKind === "distance") {
-    const dist = evaluateDistanceRule(doc, timeline, rule);
-    if (!dist.ok) {
-      return {
-        ruleId: rule.id,
-        ruleName: rule.name,
-        scope: rule.scope,
-        stepId: rule.stepId,
-        stepCode: stepMeta.stepCode,
-        stepName: stepMeta.stepName,
-        sectionId: rule.sectionId,
-        status: dist.status,
-        unit: rule.unit,
-        min: rule.min,
-        max: rule.max,
-        nominal: rule.nominal,
-        reason: dist.reason,
-        expressionText: rule.name,
-        sourceRefs: []
-      };
-    }
-    actualValue = dist.value;
-    exprText = dist.expr;
-    sourceRefs = dist.sources;
-  } else {
-    if (!rule.terms.length) {
-      return {
-        ruleId: rule.id,
-        ruleName: rule.name,
-        scope: rule.scope,
-        stepId: rule.stepId,
-        stepCode: stepMeta.stepCode,
-        stepName: stepMeta.stepName,
-        sectionId: rule.sectionId,
-        status: "insufficient_data",
-        unit: rule.unit,
-        min: rule.min,
-        max: rule.max,
-        nominal: rule.nominal,
-        reason: "\u672A\u8A2D\u5B9A\u6AA2\u67E5\u76EE\u6A19\u7279\u5FB5",
-        expressionText: rule.name,
-        sourceRefs: []
-      };
-    }
-    let acc = 0;
-    const pieces = [];
-    sourceRefs = [];
-    for (let i = 0; i < rule.terms.length; i++) {
-      const term = rule.terms[i];
-      const res = resolveSingleTerm(doc, timeline, rule, term.ref);
-      if (!res.ok) {
-        if (res.sourceRef) sourceRefs.push(res.sourceRef);
-        return {
-          ruleId: rule.id,
-          ruleName: rule.name,
-          scope: rule.scope,
-          stepId: rule.stepId,
-          stepCode: stepMeta.stepCode,
-          stepName: stepMeta.stepName,
-          sectionId: rule.sectionId,
-          status: res.status,
-          unit: rule.unit,
-          min: rule.min,
-          max: rule.max,
-          nominal: rule.nominal,
-          reason: res.reason,
-          expressionText: pieces.join(" "),
-          sourceRefs
-        };
-      }
-      acc = cleanFloat(acc + term.sign * res.valueInTargetUnit);
-      sourceRefs.push(res.sourceRef);
-      if (i === 0) pieces.push(term.sign < 0 ? `\u2212 ${res.exprPiece}` : res.exprPiece);
-      else pieces.push(term.sign < 0 ? `\u2212 ${res.exprPiece}` : `+ ${res.exprPiece}`);
-    }
-    actualValue = acc;
-    exprText = `${pieces.join(" ")} = ${formatPreciseNumber(actualValue)} ${unitGlyph(rule.unit)}`.trim();
-  }
-  const hasLimits = rule.min !== void 0 || rule.max !== void 0;
-  const scale = Math.max(1, Math.abs(actualValue), Math.abs(rule.min ?? 0), Math.abs(rule.max ?? 0));
-  const eps = 1e-12 * scale;
-  const deltaToNominal = rule.nominal !== void 0 ? cleanFloat(actualValue - rule.nominal) : void 0;
-  let status;
-  let violationAmount;
-  let violationSide;
-  let reason;
-  if (!hasLimits) {
-    status = "reference_only";
-    reason = deltaToNominal !== void 0 ? `\u50C5\u4F9B\u5C0D\u7167\uFF08\u7121\u5141\u6536\u4E0A\u4E0B\u9650\uFF0C\u8207\u6A19\u7A31\u5DEE ${deltaToNominal > 0 ? "+" : ""}${formatPreciseNumber(deltaToNominal)} ${unitGlyph(rule.unit)}\uFF09` : "\u50C5\u4F9B\u5C0D\u7167\uFF08\u672A\u8A2D\u5B9A\u5141\u6536\u4E0A\u4E0B\u9650\uFF09";
-  } else if (rule.max !== void 0 && actualValue - rule.max > eps) {
-    status = "ng";
-    violationAmount = cleanFloat(actualValue - rule.max);
-    violationSide = "above";
-    reason = `\u8D85\u51FA\u4E0A\u9650 ${formatPreciseNumber(violationAmount)} ${unitGlyph(rule.unit)}\uFF08\u5BE6\u969B ${formatPreciseNumber(actualValue)} > \u4E0A\u9650 ${formatPreciseNumber(rule.max)} ${unitGlyph(rule.unit)}\uFF09`;
-  } else if (rule.min !== void 0 && rule.min - actualValue > eps) {
-    status = "ng";
-    violationAmount = cleanFloat(rule.min - actualValue);
-    violationSide = "below";
-    reason = `\u4F4E\u65BC\u4E0B\u9650 ${formatPreciseNumber(violationAmount)} ${unitGlyph(rule.unit)}\uFF08\u5BE6\u969B ${formatPreciseNumber(actualValue)} < \u4E0B\u9650 ${formatPreciseNumber(rule.min)} ${unitGlyph(rule.unit)}\uFF09`;
-  } else {
-    status = "pass";
-    reason = "\u7B26\u5408\u8A2D\u8A08\u898F\u683C\u754C\u9650";
-  }
-  return {
-    ruleId: rule.id,
-    ruleName: rule.name,
-    scope: rule.scope,
-    stepId: rule.stepId,
-    stepCode: stepMeta.stepCode,
-    stepName: stepMeta.stepName,
-    sectionId: rule.sectionId,
-    status,
-    actualValue,
-    unit: rule.unit,
-    min: rule.min,
-    max: rule.max,
-    nominal: rule.nominal,
-    deltaToNominal,
-    violationAmount,
-    violationSide,
-    reason,
-    expressionText: exprText,
-    sourceRefs
-  };
-}
-function evaluateAllDesignChecks(doc, timeline) {
-  const rules = doc.designChecks ?? [];
-  const results = rules.map((r) => evaluateDesignRule(doc, r, timeline));
-  const ngCount = results.filter((r) => r.status === "ng").length;
-  const needsReviewCount = results.filter((r) => r.status === "needs_review").length;
-  const insufficientCount = results.filter((r) => r.status === "insufficient_data").length;
-  const referenceOnlyCount = results.filter((r) => r.status === "reference_only").length;
-  const passCount = results.filter((r) => r.status === "pass").length;
-  const applicableCheckedCount = results.filter((r) => r.status !== "not_applicable").length;
-  const finalNgCount = results.filter((r) => r.status === "ng" && r.scope === "final").length;
-  const intermediateNgCount = results.filter((r) => r.status === "ng" && r.scope !== "final").length;
-  const allCheckedPassed = applicableCheckedCount > 0 && ngCount === 0 && needsReviewCount === 0 && insufficientCount === 0 && passCount > 0;
-  let statusBanner = "\u5C1A\u672A\u8A2D\u5B9A\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5";
-  if (ngCount > 0) {
-    const parts = [`NG ${ngCount}`];
-    if (intermediateNgCount > 0) parts.push(`\u4E2D\u9593\u7AD9 ${intermediateNgCount}`);
-    if (finalNgCount > 0) parts.push(`Final ${finalNgCount}`);
-    if (needsReviewCount > 0) parts.push(`\u5F85\u6838\u5C0D ${needsReviewCount}`);
-    statusBanner = parts.join(" \xB7 ");
-  } else if (needsReviewCount > 0 || insufficientCount > 0) {
-    statusBanner = `\u5F85\u6838\u5C0D ${needsReviewCount + insufficientCount} \xB7 \u5DF2\u901A\u904E ${passCount}`;
-  } else if (allCheckedPassed) {
-    statusBanner = `\u5DF2\u6AA2\u9805\u76EE\u7B26\u5408 (${passCount}/${applicableCheckedCount})`;
-  } else if (referenceOnlyCount > 0) {
-    statusBanner = `\u50C5\u4F9B\u5C0D\u7167 ${referenceOnlyCount} \u9805\uFF08\u7121\u5141\u6536\u754C\u9650\uFF09`;
-  }
-  return {
-    results,
-    ngCount,
-    needsReviewCount,
-    insufficientCount,
-    referenceOnlyCount,
-    passCount,
-    applicableCheckedCount,
-    finalNgCount,
-    intermediateNgCount,
-    allCheckedPassed,
-    statusBanner
-  };
-}
-function diffDesignChecks(before, after) {
-  const prevMap = new Map(before.results.map((r) => [r.ruleId, r]));
-  const newNg = [];
-  const persistentNg = [];
-  const resolvedNg = [];
-  const needsReview = [];
-  for (const cur of after.results) {
-    const prev = prevMap.get(cur.ruleId);
-    if (cur.status === "ng") {
-      if (prev?.status === "ng") persistentNg.push(cur);
-      else newNg.push(cur);
-    } else if (cur.status === "needs_review" || cur.status === "insufficient_data") {
-      needsReview.push(cur);
-    }
-    if (prev?.status === "ng" && cur.status !== "ng") {
-      resolvedNg.push(cur);
-    }
-  }
-  const parts = [];
-  if (newNg.length) parts.push(`\u65B0\u589E NG ${newNg.length}`);
-  if (persistentNg.length) parts.push(`\u6301\u7E8C NG ${persistentNg.length}`);
-  if (resolvedNg.length) parts.push(`\u5DF2\u89E3\u9664 ${resolvedNg.length}`);
-  if (needsReview.length) parts.push(`\u5F85\u6838\u5C0D ${needsReview.length}`);
-  return {
-    newNg,
-    persistentNg,
-    resolvedNg,
-    needsReview,
-    summaryText: parts.length ? parts.join(" \xB7 ") : "\u8A2D\u8A08\u898F\u683C\u6AA2\u67E5\u72C0\u614B\u7121\u8B8A\u5316"
-  };
 }
 
 // src/features/profile/headless/schema.ts

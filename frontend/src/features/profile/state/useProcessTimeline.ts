@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { analyzeUpstreamImpact, type ImpactAnalysis, type ResolvedTimeline } from '../process/engine'
 import { resolveFlowWithBus } from '../process/replayAdapter'
 import { diffDesignChecks, evaluateAllDesignChecks } from '../process/specChecker'
@@ -10,6 +10,8 @@ export function createProcessTimelineState(store: StudioStore) {
   const dockExpanded = ref(false)
   const lastChangeDelta = ref<DesignCheckChangeDelta | null>(null)
   const lastImpact = ref<ImpactAnalysis | null>(null)
+  let prevCheckSummary: DesignCheckSummary | null = null
+  let prevDocId = store.doc.value.id
 
   const hasFlow = computed(() => Boolean(store.doc.value.processFlow))
   const flow = computed(() => store.doc.value.processFlow ?? null)
@@ -22,6 +24,42 @@ export function createProcessTimelineState(store: StudioStore) {
   const designChecks = computed<DesignCheckSummary>(() => {
     return evaluateAllDesignChecks(store.doc.value, timeline.value)
   })
+
+  // Isolate timeline state whenever a different document or account is loaded
+  watch(
+    () => store.docEpoch.value,
+    () => {
+      lastChangeDelta.value = null
+      lastImpact.value = null
+      prevDocId = store.doc.value.id
+      prevCheckSummary = designChecks.value
+    },
+  )
+
+  // Track design check deltas automatically on any engineering edit (not only demo buttons)
+  watch(
+    designChecks,
+    (next) => {
+      if (store.doc.value.id !== prevDocId) {
+        prevDocId = store.doc.value.id
+        prevCheckSummary = next
+        lastChangeDelta.value = null
+        lastImpact.value = null
+        return
+      }
+      if (prevCheckSummary) {
+        const delta = diffDesignChecks(prevCheckSummary, next)
+        if (delta.newNg.length || delta.resolvedNg.length) {
+          lastChangeDelta.value = delta
+          if (delta.newNg.length > 0) {
+            store.showToast(`⚠ 修改後產生 ${delta.newNg.length} 項新增規格 NG（點擊底部或右側面板檢視原因）`, 'warn')
+          }
+        }
+      }
+      prevCheckSummary = next
+    },
+    { flush: 'sync' },
+  )
 
   const activeResolvedStep = computed(() => {
     const f = flow.value
@@ -41,48 +79,34 @@ export function createProcessTimelineState(store: StudioStore) {
 
   function syncActiveStepToCanvas(): void {
     const f = flow.value
-    const tl = timeline.value
-    if (!f || !tl) return
-    const secDef = f.sections.find((s) => s.id === f.activeSectionId)
-    const abId = secDef?.baseArtboardId ?? store.doc.value.activeArtboardId
-    const ab = store.doc.value.artboards.find((a) => a.id === abId) ?? store.doc.value.artboards[0]
-    if (!ab) return
-
-    let snap = tl.finalView.snapshot
-    if (f.activeStepId !== 'final') {
-      const st = tl.byStepId[f.activeStepId]
-      if (st) {
-        snap = f.viewPhase === 'before' ? st.before : st.after
-      }
-    }
-
-    // Update current artboard view nodes in-memory without clearing undo history
-    store.syncActiveArtboardView(ab.id, snap.nodeIds, snap.nodes)
+    if (!f) return
+    store.setFlowView({
+      sectionId: f.activeSectionId,
+      variantId: f.activeVariantId,
+      stepId: f.activeStepId,
+      viewPhase: f.viewPhase,
+    })
   }
 
   function selectStep(stepId: string, phase?: 'after' | 'before' | 'delta'): void {
     if (!flow.value) return
-    const res = store.dispatch({
-      type: 'flow.set_active',
+    store.setFlowView({
       stepId,
       viewPhase: phase ?? (stepId === 'final' ? 'after' : flow.value.viewPhase),
     })
-    if (res.ok) syncActiveStepToCanvas()
   }
 
   function selectSection(sectionId: string): void {
-    const res = store.dispatch({ type: 'flow.set_active', sectionId })
-    if (res.ok) syncActiveStepToCanvas()
+    store.setFlowView({ sectionId })
   }
 
   function selectVariant(variantId: string): void {
-    const res = store.dispatch({ type: 'flow.set_active', variantId })
-    if (res.ok) syncActiveStepToCanvas()
+    store.setFlowView({ variantId })
   }
 
-  function locateRuleSource(stepId?: string, nodeId?: string): void {
+  function locateRuleSource(stepId?: string, nodeId?: string, phase: 'after' | 'before' = 'after'): void {
     if (stepId && flow.value) {
-      selectStep(stepId, 'after')
+      selectStep(stepId, phase)
     }
     if (nodeId && store.doc.value.nodes[nodeId]) {
       store.ui.selectedIds = [nodeId]
@@ -95,54 +119,53 @@ export function createProcessTimelineState(store: StudioStore) {
     const step = f.steps.find((s) => s.id === stepId)
     if (!step) return false
     const secId = f.activeSectionId
-    const beforeChecks = designChecks.value
-    const impact = analyzeUpstreamImpact(store.doc.value, stepId, secId, f.activeVariantId)
-    lastImpact.value = impact
+    lastImpact.value = analyzeUpstreamImpact(store.doc.value, stepId, secId, f.activeVariantId)
 
-    const tl = timeline.value
-    const resolved = tl?.byStepId[stepId]
-    if (!resolved) return false
-    const snap = JSON.parse(JSON.stringify(resolved.after))
-    const target = snap.nodes[nodeId]
-    if (!target) return false
-    if (!target.specs) target.specs = {}
-    const prevSpec = target.specs[paramKey] ?? { unit: 'nm' }
-    target.specs[paramKey] = { ...prevSpec, designValue: nextValue }
-
-    const res = store.dispatch({
-      type: 'flow.step_set_mode',
-      stepIds: [stepId],
-      mode: step.sections[secId]?.mode === 'manual_override' ? 'manual_override' : 'checkpoint',
-      sectionId: secId,
-      variantId: f.activeVariantId,
-      checkpoint: snap,
-    })
-    if (!res.ok) return false
-    syncActiveStepToCanvas()
-    const afterChecks = evaluateAllDesignChecks(store.doc.value, resolveFlowWithBus(store.doc.value))
-    lastChangeDelta.value = diffDesignChecks(beforeChecks, afterChecks)
-    if (lastChangeDelta.value.newNg.length > 0) {
-      store.showToast(`⚠ 修改後產生 ${lastChangeDelta.value.newNg.length} 項新增規格 NG（點擊底部或右側面板檢視原因）`, 'warn')
+    // Switch view to target step 'after' so the normal spec.set command runs through ProfileCommandBus
+    // and preserves delta_commands dependencies instead of unconditionally converting to checkpoint!
+    if (f.activeStepId !== stepId || f.viewPhase !== 'after') {
+      store.setFlowView({ stepId, viewPhase: 'after' })
     }
+    const target = store.doc.value.nodes[nodeId]
+    if (!target) return false
+    const prevSpec = target.specs?.[paramKey]
+    const res = store.dispatch({
+      type: 'spec.set',
+      nodeId,
+      paramKey,
+      spec: {
+        nominal: prevSpec?.nominal,
+        min: prevSpec?.min,
+        max: prevSpec?.max,
+        unit: prevSpec?.unit ?? 'nm',
+        designValue: nextValue,
+      },
+    })
+    return res.ok
+  }
+
+  function load20StepDemo(onBeforeReplace?: () => void): boolean {
+    if (store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要載入 20 站範例並取代目前工作稿？')) {
+      return false
+    }
+    onBeforeReplace?.()
+    store.loadDocument(create20StepDemoDocument(), false)
+    dockExpanded.value = true
+    store.showToast('已載入 20 站 SiC 雙溝槽製程範例（含跨 Layer 200→170 nm 規格檢查）')
     return true
   }
 
-  function load20StepDemo(): void {
-    store.loadDocument(create20StepDemoDocument(), true)
-    dockExpanded.value = true
-    lastChangeDelta.value = null
-    syncActiveStepToCanvas()
-    store.showToast('已載入 20 站 SiC 雙溝槽製程範例（含跨 Layer 200→170 nm 規格檢查）')
-  }
-
-  function load356StepDemo(): void {
+  function load356StepDemo(onBeforeReplace?: () => void): boolean {
+    if (store.isDirty.value && !window.confirm('目前圖面有未儲存變更，確定要載入 356 站範例並取代目前工作稿？')) {
+      return false
+    }
+    onBeforeReplace?.()
     const t0 = performance.now()
-    store.loadDocument(create356StepSyntheticDocument(), true)
+    store.loadDocument(create356StepSyntheticDocument(), false)
     dockExpanded.value = true
-    lastChangeDelta.value = null
-    syncActiveStepToCanvas()
     const ms = Math.round(performance.now() - t0)
     store.showToast(`已載入 356 站合成 Fab Flow（解析耗時 ${ms} ms，含前導零、重複站名與待補缺口）`)
+    return true
   }
 
   function initFlowFromCurrentDoc(): void {

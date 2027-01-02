@@ -1,13 +1,22 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { TOOL_META, type StudioStore } from '../state/studioStore'
 import type { ProcessTimelineState } from '../state/useProcessTimeline'
 
-defineProps<{ store: StudioStore; timeline: ProcessTimelineState }>()
+const props = defineProps<{ store: StudioStore; timeline: ProcessTimelineState }>()
 const emit = defineEmits<{
   (e: 'zoom-in'): void
   (e: 'zoom-out'): void
   (e: 'zoom-fit'): void
+  (e: 'clear-cloud'): void
 }>()
+
+const demoMenuOpen = ref(false)
+function loadDemo(kind: '20' | '356') {
+  demoMenuOpen.value = false
+  if (kind === '20') props.timeline.load20StepDemo(() => emit('clear-cloud'))
+  else props.timeline.load356StepDemo(() => emit('clear-cloud'))
+}
 
 function scaleLabel(mode: string) {
   if (mode === 'calibrated') return '比例：等比例校正 (μm)'
@@ -27,8 +36,13 @@ function scaleLabel(mode: string) {
       <span class="sb-sep">·</span>
       <template v-if="!timeline.hasFlow.value">
         <button type="button" class="sb-btn" title="由目前畫板建立製程站序時間軸" @click="timeline.initFlowFromCurrentDoc()">＋ 製程時間軸</button>
-        <button type="button" class="sb-btn" title="載入 20 站 SiC 範例（含 200→170 nm 跨層檢查）" @click="timeline.load20StepDemo()">20站範例</button>
-        <button type="button" class="sb-btn" title="載入 356 站合成 Fab Flow 效能驗證" @click="timeline.load356StepDemo()">356站範例</button>
+        <span class="sb-demo-wrap">
+          <button type="button" class="sb-btn" title="載入教學範例 Flow（未存稿會先提示確認）" @click="demoMenuOpen = !demoMenuOpen">範例 ▾</button>
+          <span v-if="demoMenuOpen" class="sb-demo-pop">
+            <button type="button" @click="loadDemo('20')">20 站 SiC 範例</button>
+            <button type="button" @click="loadDemo('356')">356 站合成 Fab 範例</button>
+          </span>
+        </span>
       </template>
       <template v-else>
         <button
@@ -82,6 +96,10 @@ function scaleLabel(mode: string) {
 }
 .sb-btn:hover { background: var(--surface-hover); color: var(--ink); }
 .sb-btn.sb-ng { border-color: rgba(220, 38, 38, 0.55); color: #dc2626; font-weight: 700; }
+.sb-demo-wrap { position: relative; display: inline-flex; }
+.sb-demo-pop { position: absolute; left: 0; bottom: 24px; display: flex; flex-direction: column; gap: 2px; min-width: 146px; padding: 4px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-lg); z-index: 50; }
+.sb-demo-pop button { border: none; background: transparent; color: var(--ink); text-align: left; padding: 5px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; }
+.sb-demo-pop button:hover { background: var(--surface-hover); }
 .mono { font-family: var(--font-mono); }
 .zoom-txt { min-width: 38px; text-align: center; color: var(--ink); font-weight: 600; }
 </style>

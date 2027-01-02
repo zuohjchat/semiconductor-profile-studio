@@ -108,6 +108,8 @@ export type DesignSpecExprKind = 'single_value' | 'sum' | 'difference' | 'distan
 export interface DesignFeatureRef {
   /** Optional explicit step instance ID for cross-step reference */
   stepId?: string
+  /** Explicit step phase (independent of stepId): 'before' (進站) or 'after' (出站) */
+  phase?: 'before' | 'after'
   /** Required to match across terms in cross-layer arithmetic */
   sectionId?: string
   /** Stable node ID (or empty when constantOffset is used) */

@@ -4,6 +4,7 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { protect } from '../../shared/workspace'
 import * as apiW2 from './apiWave2'
 import GhostOverlay from './canvas/GhostOverlay.vue'
+import StepDeltaOverlay from './canvas/StepDeltaOverlay.vue'
 import StudioCanvas from './canvas/StudioCanvas.vue'
 import { downloadTextFile } from './canvas/renderHelpers'
 import AutoDimPanel from './panels/AutoDimPanel.vue'
@@ -352,6 +353,7 @@ onUnmounted(() => {
       <LibraryDrawer :store="store" />
       <StudioCanvas ref="canvasRef" :store="store">
         <template #ghost>
+          <StepDeltaOverlay :timeline="timeline" />
           <GhostOverlay :store="store"
             :current-doc="store.doc.value"
             :candidate-doc="activeCandidate?.document ?? null"
@@ -375,7 +377,7 @@ onUnmounted(() => {
       <InspectorPanel :store="store" :timeline="timeline" />
     </div>
 
-    <ProcessTimelineDock :store="store" :timeline="timeline" />
+    <ProcessTimelineDock :store="store" :timeline="timeline" @clear-cloud="cloud.clearBinding()" />
 
     <StatusBar
       :store="store"
@@ -383,6 +385,7 @@ onUnmounted(() => {
       @zoom-in="canvasRef?.zoomBy(1.15)"
       @zoom-out="canvasRef?.zoomBy(0.87)"
       @zoom-fit="canvasRef?.zoomFit()"
+      @clear-cloud="cloud.clearBinding()"
     />
 
     <ContextMenu :store="store" />

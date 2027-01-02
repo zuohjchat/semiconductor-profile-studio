@@ -1,8 +1,12 @@
 import type { Artboard, ProfileDocument, ProfileNode, SpecUnit } from '../document/types'
 import { formatPreciseNumber } from '../document/sem'
 import { areUnitsCompatible, convertUnitValue } from '../commands/wave2Handlers'
-import { getNodeBounds } from '../commands/operations'
 import type { ResolvedTimeline } from './engine'
+import {
+  evaluateDistanceOnSnapshot,
+  validateCrossLayerConsistency,
+  validateDesignSpecRule,
+} from './specValidator'
 import type {
   DesignCheckChangeDelta,
   DesignCheckResult,
@@ -12,6 +16,8 @@ import type {
   DesignFeatureRef,
   DesignSpecRule,
 } from './types'
+
+export { validateDesignSpecRule }
 
 function cleanFloat(n: number): number {
   if (Math.abs(n) < 1e-12) return 0
@@ -52,8 +58,8 @@ function resolveSnapshotForRule(
     const fv = timeline.finalView
     return {
       nodes: fv.snapshot.nodes,
-      trusted: fv.isComplete || (fv.lastValidStepId !== null && fv.errorCount === 0 && fv.needsReviewCount === 0),
-      untrustedReason: fv.gapSummary,
+      trusted: fv.isComplete,
+      untrustedReason: fv.gapSummary || (fv.isComplete ? undefined : 'Final 流程尚未完整確認，不可宣告合格'),
       stepCode: 'Final',
       stepName: 'Final Profile',
       artboard: ab,
@@ -67,11 +73,13 @@ function resolveSnapshotForRule(
     return { nodes: {}, trusted: false, untrustedReason: `找不到指定站點 ${stepId}`, artboard: ab }
   }
   const snap = scope === 'step_before' ? st.before : st.after
-  const trusted = scope === 'step_before' ? !st.commandError : st.trusted && !st.isPending && !st.commandError
+  const trusted = scope === 'step_before' ? st.beforeTrusted : st.trusted && !st.isPending && !st.commandError
   return {
     nodes: snap.nodes,
     trusted,
-    untrustedReason: st.commandError ?? st.syncReason,
+    untrustedReason: scope === 'step_before'
+      ? (st.beforeTrusted ? undefined : '上游站點尚有缺口或未確認，進站狀態待核對')
+      : (st.commandError ?? st.syncReason),
     stepCode: st.stepCode,
     stepName: st.stepName,
     artboard: ab,
@@ -83,6 +91,7 @@ function resolveSingleTerm(
   timeline: ResolvedTimeline | null,
   rule: DesignSpecRule,
   ref: DesignFeatureRef,
+  allowUntrustedReference = false,
 ): ResolvedTermValue | ResolvedTermError {
   if (ref.constantOffset) {
     const c = ref.constantOffset
@@ -106,13 +115,29 @@ function resolveSingleTerm(
     }
   }
 
-  // Determine which snapshot to read this term from
   const termStepId = ref.stepId ?? rule.stepId
-  const termScope = ref.stepId ? 'step_after' : rule.scope
+  let termScope: DesignSpecRule['scope']
+  if (ref.phase === 'before') {
+    termScope = 'step_before'
+  } else if (ref.phase === 'after') {
+    termScope = 'step_after'
+  } else if (ref.stepId) {
+    termScope = rule.scope === 'step_before' && ref.stepId === rule.stepId ? 'step_before' : 'step_after'
+  } else {
+    termScope = rule.scope
+  }
+
   const ctx = resolveSnapshotForRule(doc, timeline, termScope, termStepId)
   const stepResolved = termStepId ? timeline?.byStepId[termStepId] : undefined
-  const nodeCreatedAtThisStep = Boolean(ref.nodeId && stepResolved && !stepResolved.commandError && !stepResolved.isPending && stepResolved.delta.addedIds.includes(ref.nodeId))
-  if (!ctx.trusted && !nodeCreatedAtThisStep) {
+  const nodeCreatedAtThisStep = Boolean(
+    termScope === 'step_after' &&
+    ref.nodeId &&
+    stepResolved &&
+    !stepResolved.commandError &&
+    !stepResolved.isPending &&
+    stepResolved.delta.addedIds.includes(ref.nodeId),
+  )
+  if (!ctx.trusted && !nodeCreatedAtThisStep && !allowUntrustedReference) {
     return {
       ok: false,
       status: 'needs_review',
@@ -140,7 +165,6 @@ function resolveSingleTerm(
       sourceRef: { stepId: termStepId, stepCode: ctx.stepCode, nodeId: node.id, paramKey, label: ref.label || `${node.name}.${paramKey}` },
     }
   }
-  // Never self-certify using requirement nominal alone when no independent designValue exists!
   if (spec.designValue === undefined || !Number.isFinite(spec.designValue)) {
     return {
       ok: false,
@@ -175,77 +199,6 @@ function resolveSingleTerm(
   }
 }
 
-function validateCrossLayerConsistency(rule: DesignSpecRule): string | null {
-  if (rule.terms.length <= 1) return null
-  const seenKeys = new Set<string>()
-  const sections = new Set<string>()
-  const locations = new Set<string>()
-  const directions = new Set<string>()
-  const datums = new Set<string>()
-
-  for (const t of rule.terms) {
-    if (t.ref.constantOffset) continue
-    const dedupeKey = `${t.ref.stepId ?? rule.stepId ?? 'cur'}::${t.ref.sectionId ?? rule.sectionId ?? ''}::${t.ref.nodeId ?? ''}::${t.ref.paramKey ?? ''}`
-    if (seenKeys.has(dedupeKey)) {
-      return '偵測到重複引用同一特徵，禁止重複加總'
-    }
-    seenKeys.add(dedupeKey)
-    if (t.ref.sectionId) sections.add(t.ref.sectionId)
-    if (t.ref.location) locations.add(t.ref.location)
-    if (t.ref.direction) directions.add(t.ref.direction)
-    if (t.ref.datum) datums.add(t.ref.datum)
-  }
-
-  if (sections.size > 1) return '跨不同剖面切面，不可直接進行跨層運算'
-  if (locations.size > 1) return '引用特徵位於不同位置，無法直接加減'
-  if (directions.size > 1) return '引用特徵量測方向不一致，無法直接加減'
-  if (datums.size > 1) return '引用特徵基準面不一致，無法直接加減'
-  return null
-}
-
-function evaluateDistanceRule(
-  doc: ProfileDocument,
-  timeline: ResolvedTimeline | null,
-  rule: DesignSpecRule,
-): { ok: true; value: number; expr: string; sources: DesignCheckSourceRef[] } | { ok: false; status: 'insufficient_data' | 'needs_review'; reason: string } {
-  if (rule.terms.length !== 2) {
-    return { ok: false, status: 'needs_review', reason: '間距檢查需明確指定兩個特徵' }
-  }
-  const ctx = resolveSnapshotForRule(doc, timeline, rule.scope, rule.stepId)
-  if (!ctx.trusted) return { ok: false, status: 'needs_review', reason: ctx.untrustedReason || '來源站點尚未確認' }
-  const ab = ctx.artboard
-  if (!ab || ab.scaleMode !== 'calibrated' || !ab.calibration || !(ab.calibration.pxPerUm > 0) || ab.styleOverrides?.nonUniformHint) {
-    return { ok: false, status: 'insufficient_data', reason: '畫板未完成等比例校正，無法計算物理間距' }
-  }
-  const a = rule.terms[0].ref.nodeId ? ctx.nodes[rule.terms[0].ref.nodeId] : undefined
-  const b = rule.terms[1].ref.nodeId ? ctx.nodes[rule.terms[1].ref.nodeId] : undefined
-  if (!a || !b) return { ok: false, status: 'insufficient_data', reason: '找不到間距檢查所需的兩個目標物件' }
-
-  const ba = getNodeBounds(a)
-  const bb = getNodeBounds(b)
-  const dir = rule.terms[0].ref.direction ?? 'horizontal'
-  let gapPx = 0
-  if (dir === 'vertical') {
-    const [top, bot] = ba.y <= bb.y ? [ba, bb] : [bb, ba]
-    gapPx = bot.y - (top.y + top.h)
-  } else {
-    const [left, right] = ba.x <= bb.x ? [ba, bb] : [bb, ba]
-    gapPx = right.x - (left.x + left.w)
-  }
-  if (!Number.isFinite(gapPx)) return { ok: false, status: 'insufficient_data', reason: '無法計算幾何間距' }
-  const um = gapPx / ab.calibration.pxPerUm
-  const val = cleanFloat(convertUnitValue(um, 'um', rule.unit))
-  return {
-    ok: true,
-    value: val,
-    expr: `間距(${a.name}, ${b.name}) = ${formatPreciseNumber(val)} ${unitGlyph(rule.unit)}`,
-    sources: [
-      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: a.id, label: a.name },
-      { stepId: rule.stepId, stepCode: ctx.stepCode, nodeId: b.id, label: b.name },
-    ],
-  }
-}
-
 export function evaluateDesignRule(
   doc: ProfileDocument,
   rule: DesignSpecRule,
@@ -257,71 +210,40 @@ export function evaluateDesignRule(
       ? { stepCode: 'Final', stepName: 'Final Profile' }
       : { stepCode: undefined, stepName: undefined }
 
-  if (rule.enabled === false) {
-    return {
-      ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
-      stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
-      status: 'not_applicable', unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
-      reason: '此規則已停用', expressionText: rule.name, sourceRefs: [],
-    }
-  }
+  const makeEarly = (status: DesignCheckStatus, reason: string, expr = rule.name || '', refs: DesignCheckSourceRef[] = []): DesignCheckResult => ({
+    ruleId: rule.id, ruleName: rule.name || '未命名規則', scope: rule.scope, stepId: rule.stepId,
+    stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
+    status, unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
+    reason, expressionText: expr, sourceRefs: refs,
+  })
 
-  // Section mismatch check
+  if (rule.enabled === false) return makeEarly('not_applicable', '此規則已停用')
   if (rule.sectionId && timeline && rule.sectionId !== timeline.sectionId) {
-    return {
-      ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
-      stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
-      status: 'not_applicable', unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
-      reason: `規則屬於其他切面 (${rule.sectionId})`, expressionText: rule.name, sourceRefs: [],
-    }
+    return makeEarly('not_applicable', `規則屬於其他切面 (${rule.sectionId})`)
+  }
+  if (timeline?.cycleStepIds && timeline.cycleStepIds.length > 0 && rule.scope !== 'single_doc') {
+    return makeEarly('needs_review', `製程流程存在循環依賴（${timeline.cycleStepIds.join(' → ')}），無法判定合格`)
   }
 
-  if (timeline?.cycleStepIds && timeline.cycleStepIds.length > 0 && rule.scope !== 'single_doc') {
-    return {
-      ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
-      stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
-      status: 'needs_review', unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
-      reason: `製程流程存在循環依賴（${timeline.cycleStepIds.join(' → ')}），無法判定合格`,
-      expressionText: rule.name, sourceRefs: [],
-    }
-  }
+  const structuralErr = validateDesignSpecRule(rule)
+  if (structuralErr) return makeEarly('insufficient_data', structuralErr)
 
   const consistencyErr = validateCrossLayerConsistency(rule)
-  if (consistencyErr) {
-    return {
-      ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
-      stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
-      status: 'needs_review', unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
-      reason: consistencyErr, expressionText: rule.name, sourceRefs: [],
-    }
-  }
+  if (consistencyErr) return makeEarly('needs_review', consistencyErr)
 
+  const finalIncomplete = Boolean(rule.scope === 'final' && timeline && !timeline.finalView.isComplete)
   let actualValue: number
   let exprText: string
   let sourceRefs: DesignCheckSourceRef[]
 
   if (rule.exprKind === 'distance') {
-    const dist = evaluateDistanceRule(doc, timeline, rule)
-    if (!dist.ok) {
-      return {
-        ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
-        stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
-        status: dist.status, unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
-        reason: dist.reason, expressionText: rule.name, sourceRefs: [],
-      }
-    }
+    const ctx = resolveSnapshotForRule(doc, timeline, rule.scope, rule.stepId)
+    const dist = evaluateDistanceOnSnapshot(ctx, rule)
+    if (!dist.ok) return makeEarly(dist.status, dist.reason)
     actualValue = dist.value
     exprText = dist.expr
     sourceRefs = dist.sources
   } else {
-    if (!rule.terms.length) {
-      return {
-        ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
-        stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
-        status: 'insufficient_data', unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
-        reason: '未設定檢查目標特徵', expressionText: rule.name, sourceRefs: [],
-      }
-    }
     let acc = 0
     const pieces: string[] = []
     sourceRefs = []
@@ -330,12 +252,14 @@ export function evaluateDesignRule(
       const res = resolveSingleTerm(doc, timeline, rule, term.ref)
       if (!res.ok) {
         if (res.sourceRef) sourceRefs.push(res.sourceRef)
-        return {
-          ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
-          stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
-          status: res.status, unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
-          reason: res.reason, expressionText: pieces.join(' '), sourceRefs,
+        let refValText = ''
+        if (finalIncomplete && timeline?.finalView.lastValidStepId) {
+          const refTry = resolveSingleTerm(doc, timeline, rule, term.ref, true)
+          if (refTry.ok) {
+            refValText = `（最近有效站 ${timeline.finalView.lastValidStepCode ?? ''} 參考值：${formatPreciseNumber(refTry.valueInTargetUnit)} ${unitGlyph(rule.unit)}）`
+          }
         }
+        return makeEarly(res.status, `${res.reason}${refValText}`, pieces.join(' '), sourceRefs)
       }
       acc = cleanFloat(acc + term.sign * res.valueInTargetUnit)
       sourceRefs.push(res.sourceRef)
@@ -346,7 +270,6 @@ export function evaluateDesignRule(
     exprText = `${pieces.join(' ')} = ${formatPreciseNumber(actualValue)} ${unitGlyph(rule.unit)}`.trim()
   }
 
-  // Evaluate bounds with full precision (no pre-rounding; equality to bound is pass)
   const hasLimits = rule.min !== undefined || rule.max !== undefined
   const scale = Math.max(1, Math.abs(actualValue), Math.abs(rule.min ?? 0), Math.abs(rule.max ?? 0))
   const eps = 1e-12 * scale
@@ -372,31 +295,19 @@ export function evaluateDesignRule(
     violationAmount = cleanFloat(rule.min - actualValue)
     violationSide = 'below'
     reason = `低於下限 ${formatPreciseNumber(violationAmount)} ${unitGlyph(rule.unit)}（實際 ${formatPreciseNumber(actualValue)} < 下限 ${formatPreciseNumber(rule.min)} ${unitGlyph(rule.unit)}）`
+  } else if (finalIncomplete) {
+    status = 'needs_review'
+    reason = `${timeline?.finalView.gapSummary || '流程尚有未確認站點'}，不可宣告 Final 合格（目前已知參考值：${formatPreciseNumber(actualValue)} ${unitGlyph(rule.unit)}）`
   } else {
     status = 'pass'
     reason = '符合設計規格界限'
   }
 
   return {
-    ruleId: rule.id,
-    ruleName: rule.name,
-    scope: rule.scope,
-    stepId: rule.stepId,
-    stepCode: stepMeta.stepCode,
-    stepName: stepMeta.stepName,
-    sectionId: rule.sectionId,
-    status,
-    actualValue,
-    unit: rule.unit,
-    min: rule.min,
-    max: rule.max,
-    nominal: rule.nominal,
-    deltaToNominal,
-    violationAmount,
-    violationSide,
-    reason,
-    expressionText: exprText,
-    sourceRefs,
+    ruleId: rule.id, ruleName: rule.name, scope: rule.scope, stepId: rule.stepId,
+    stepCode: stepMeta.stepCode, stepName: stepMeta.stepName, sectionId: rule.sectionId,
+    status, actualValue, unit: rule.unit, min: rule.min, max: rule.max, nominal: rule.nominal,
+    deltaToNominal, violationAmount, violationSide, reason, expressionText: exprText, sourceRefs,
   }
 }
 
@@ -415,13 +326,8 @@ export function evaluateAllDesignChecks(
   const finalNgCount = results.filter((r) => r.status === 'ng' && r.scope === 'final').length
   const intermediateNgCount = results.filter((r) => r.status === 'ng' && r.scope !== 'final').length
 
-  // Never report "all passed" when zero applicable checks exist or any NG / review / insufficient remains!
   const allCheckedPassed =
-    applicableCheckedCount > 0 &&
-    ngCount === 0 &&
-    needsReviewCount === 0 &&
-    insufficientCount === 0 &&
-    passCount > 0
+    applicableCheckedCount > 0 && ngCount === 0 && needsReviewCount === 0 && insufficientCount === 0 && passCount > 0
 
   let statusBanner = '尚未設定設計規格檢查'
   if (ngCount > 0) {
@@ -439,17 +345,8 @@ export function evaluateAllDesignChecks(
   }
 
   return {
-    results,
-    ngCount,
-    needsReviewCount,
-    insufficientCount,
-    referenceOnlyCount,
-    passCount,
-    applicableCheckedCount,
-    finalNgCount,
-    intermediateNgCount,
-    allCheckedPassed,
-    statusBanner,
+    results, ngCount, needsReviewCount, insufficientCount, referenceOnlyCount,
+    passCount, applicableCheckedCount, finalNgCount, intermediateNgCount, allCheckedPassed, statusBanner,
   }
 }
 
@@ -471,9 +368,7 @@ export function diffDesignChecks(
     } else if (cur.status === 'needs_review' || cur.status === 'insufficient_data') {
       needsReview.push(cur)
     }
-    if (prev?.status === 'ng' && cur.status !== 'ng') {
-      resolvedNg.push(cur)
-    }
+    if (prev?.status === 'ng' && cur.status !== 'ng') resolvedNg.push(cur)
   }
 
   const parts: string[] = []
@@ -483,10 +378,7 @@ export function diffDesignChecks(
   if (needsReview.length) parts.push(`待核對 ${needsReview.length}`)
 
   return {
-    newNg,
-    persistentNg,
-    resolvedNg,
-    needsReview,
+    newNg, persistentNg, resolvedNg, needsReview,
     summaryText: parts.length ? parts.join(' · ') : '設計規格檢查狀態無變化',
   }
 }

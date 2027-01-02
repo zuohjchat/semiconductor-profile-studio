@@ -94,15 +94,15 @@ PROFILE_AI_TIMEOUT_SECONDS=30
 ### 本機測試、範例與驗證指令
 
 - 重新產生 356 站合成 CSV 與多工作表 XLSX：`uv run --directory backend python ../docs/product/examples/generate_356_flow.py`（輸出 `docs/product/examples/fab-356-steps.csv` 與 `fab-356-steps.xlsx`）。
-- 前端 3.2b 回歸與 4.1 製程時間軸／跨 Layer 規格檢查測試：`Set-Location frontend; npm.cmd test -- --run`（涵蓋 `wave2bRegressions.test.ts`、`processTimeline.test.ts`，共 13 檔 71 項測試）。
-- 後端 356 站解析、公式拒絕、公版剝離與 Headless CLI 跨層檢查測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_process_timeline.py`。
-- 完整健康檢查（治理、Headless Bundle 同步、TypeScript、Vite、全套 53 項 pytest）：`python run.py check`。
+- 前端 3.2b 回歸與 4.1 製程時間軸／四項缺陷收斂／跨 Layer 規格檢查測試：`Set-Location frontend; npm.cmd test -- --run`（涵蓋 `wave2bRegressions.test.ts`、`processTimeline.test.ts`、`p4w1Defects.test.ts`、`p4w1DataFlow.test.ts`，共 15 檔 77 項測試）。
+- 後端 356 站解析、公式拒絕、公版剝離與 Headless CLI 跨層／四項缺陷回歸測試：`Set-Location backend; uv run --locked python -m pytest -q tests/test_process_timeline.py`。
+- 完整健康檢查（架構、17 項治理回歸、Headless Bundle 同步、TypeScript、Vite、全套 54 項 pytest）：`python run.py check`。
 
 ### 4.1 核心程式入口
 
-- 製程模型與選擇性連動：`frontend/src/features/profile/process/types.ts`、`engine.ts`、`impact.ts`、`flowHandlers.ts`、`replayAdapter.ts`、`syntheticFlows.ts`。
-- 跨 Layer 工程規格檢查：`frontend/src/features/profile/process/specChecker.ts`、`panels/DesignCheckSection.vue`。
-- 底部可收合製程時間軸：`frontend/src/features/profile/state/useProcessTimeline.ts`、`panels/ProcessTimelineDock.vue`（整合於 `StudioPage.vue`、`StatusBar.vue` 與 `InspectorPanel.vue`）。
+- 製程模型、畫布同步與選擇性連動：`frontend/src/features/profile/process/types.ts`、`engine.ts`、`impact.ts`、`flowHandlers.ts`、`stepBridge.ts`（統一將一般畫布命令寫回目前製程站／切面／變體，並分離檢視切換與文件編輯）、`replayAdapter.ts`、`syntheticFlows.ts`。
+- 跨 Layer 工程規格檢查：`frontend/src/features/profile/process/specChecker.ts`、`specValidator.ts`、`panels/DesignCheckSection.vue`、`panels/DesignCheckForm.vue`。
+- 底部可收合製程時間軸、本站變更疊圖與站表重新匯入保護：`frontend/src/features/profile/state/useProcessTimeline.ts`、`panels/ProcessTimelineDock.vue`、`panels/ProcessTimelineBar.vue`、`panels/ProcessStepOpsBar.vue`、`panels/ReimportFlowModal.vue`、`canvas/StepDeltaOverlay.vue`（整合於 `StudioPage.vue`、`StatusBar.vue` 與 `InspectorPanel.vue`）。
 - 後端站表匯入、淨化與 MCP：`backend/app/profile/flow_table_import.py`、`wave2_router.py`（`POST /api/profile/flow-table/parse`）、`sanitizer.py`（公版強制剝離 `processFlow` 與 `designChecks`）、`mcp_server.py`（`profile_get_flow_context`）。
 
 ## 框架來源基準

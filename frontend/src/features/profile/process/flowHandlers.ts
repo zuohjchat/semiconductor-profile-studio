@@ -8,6 +8,7 @@ import {
   hasStepDependencyCycle,
   previewReimportSteps,
 } from './engine'
+import { validateDesignSpecRule } from './specChecker'
 import type {
   ProcessFlowModel,
   ProcessStepInstance,
@@ -18,7 +19,7 @@ function ensureFlow(doc: ProfileDocument): ProcessFlowModel | null {
   return doc.processFlow ?? null
 }
 
-function writeSectionState(
+export function writeSectionState(
   flow: ProcessFlowModel,
   step: ProcessStepInstance,
   sectionId: string,
@@ -38,7 +39,7 @@ function writeSectionState(
   }
 }
 
-function markDownstreamNeedsReview(
+export function markDownstreamNeedsReview(
   doc: ProfileDocument,
   changedStepId: string,
   sectionId: string,
@@ -145,7 +146,15 @@ export function applyFlowCommand(
       flow = doc.processFlow!
     }
     const secId = flow.activeSectionId
-    const diff = previewReimportSteps(flow.steps, cmd.rows)
+    const diff = previewReimportSteps(flow.steps, cmd.rows, doc)
+    const policy = cmd.unmatchedPolicy ?? (cmd.keepUnmatched === true ? 'keep' : cmd.keepUnmatched === false ? 'remove' : undefined)
+    if (diff.removed.length > 0 && policy === undefined) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND',
+        reason: `重新匯入有 ${diff.removed.length} 個既有站點未匹配（其中 ${diff.removedWithWorkCount} 站含圖面、規格、量測或變體成果），請先預覽差異並明確指定保留 (keep) 或移除 (remove)`,
+      }
+    }
     const createdIds: string[] = []
     const affectedIds: string[] = []
     const nextSteps: ProcessStepInstance[] = []
@@ -195,15 +204,29 @@ export function applyFlowCommand(
       createdIds.push(id)
     }
 
-    if (cmd.keepUnmatched) {
+    const extraWarnings = [...diff.warnings]
+    if (policy === 'keep' && diff.removed.length > 0) {
       let tailOrder = nextSteps.length + 1
       for (const r of diff.removed) {
         r.existing.order = tailOrder++
         nextSteps.push(r.existing)
       }
+      extraWarnings.push(`已保留 ${diff.removed.length} 個未匹配既有站點（移至流程尾端）`)
+    } else if (policy === 'remove' && diff.removed.length > 0) {
+      const removedIdSet = new Set(diff.removed.map((r) => r.existing.id))
+      for (const v of flow.variants) {
+        for (const rid of removedIdSet) delete v.stepOverrides[rid]
+      }
+      const affectedChecks = (doc.designChecks ?? []).filter(
+        (c) => (c.stepId && removedIdSet.has(c.stepId)) || c.terms.some((t) => t.ref.stepId && removedIdSet.has(t.ref.stepId)),
+      )
+      if (affectedChecks.length > 0) {
+        extraWarnings.push(`已移除 ${diff.removed.length} 個站點；有 ${affectedChecks.length} 項規格規則引用已移除站點，請核對更新`)
+      }
     }
 
     nextSteps.sort((a, b) => a.order - b.order)
+    nextSteps.forEach((s, i) => { s.order = i + 1 })
     flow.steps = nextSteps
     if (cmd.sourceFile) {
       flow.sourceFile = {
@@ -216,7 +239,23 @@ export function applyFlowCommand(
     if (flow.activeStepId !== 'final' && !flow.steps.some((s) => s.id === flow!.activeStepId)) {
       flow.activeStepId = flow.steps[0]?.id ?? 'final'
     }
-    return { ok: true, createdIds, affectedIds, warnings: diff.warnings.length ? diff.warnings : undefined }
+    return { ok: true, createdIds, affectedIds, warnings: extraWarnings.length ? extraWarnings : undefined }
+  }
+
+  if (cmd.type === 'flow.step_update') {
+    const flow = ensureFlow(doc)
+    if (!flow) return { ok: false, code: 'NOT_FOUND', reason: '此文件尚未建立製程 Flow' }
+    const step = flow.steps.find((s) => s.id === cmd.stepId)
+    if (!step) return { ok: false, code: 'NOT_FOUND', reason: `找不到站點 ${cmd.stepId}`, targetId: cmd.stepId }
+    if (cmd.stepCode !== undefined && cmd.stepCode.trim()) step.stepCode = cmd.stepCode.trim()
+    if (cmd.name !== undefined && cmd.name.trim()) step.name = cmd.name.trim()
+    if (cmd.category !== undefined) step.category = cmd.category.trim() || undefined
+    if (cmd.keyStep !== undefined) step.keyStep = cmd.keyStep
+    if (cmd.note !== undefined) {
+      const secId = cmd.sectionId ?? flow.activeSectionId
+      writeSectionState(flow, step, secId, { note: cmd.note }, cmd.variantId)
+    }
+    return { ok: true, affectedIds: [step.id] }
   }
 
   if (cmd.type === 'flow.step_add') {
@@ -410,9 +449,10 @@ export function applyFlowCommand(
       return { ok: false, code: 'PROVENANCE_PROTECTED', reason: 'AI 不可自動新增或改寫設計規格檢查界限（HD-24）' }
     }
     const r = cmd.rule
-    if (!r.name.trim()) return { ok: false, code: 'INVALID_COMMAND', reason: '規格檢查名稱不可為空白' }
-    if (r.min !== undefined && r.max !== undefined && r.min > r.max) {
-      return { ok: false, code: 'SPEC_RANGE_INVALID', reason: `下限 (${r.min}) 不可大於上限 (${r.max})` }
+    const ruleErr = validateDesignSpecRule(r)
+    if (ruleErr) {
+      const code = r.min !== undefined && r.max !== undefined && r.min > r.max ? 'SPEC_RANGE_INVALID' : 'INVALID_COMMAND'
+      return { ok: false, code, reason: ruleErr }
     }
     if (!doc.designChecks) doc.designChecks = []
     const id = r.id?.trim() || nextUid('dchk')

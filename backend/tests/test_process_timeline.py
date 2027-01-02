@@ -116,3 +116,115 @@ def test_headless_cli_evaluates_cross_layer_200_to_170_ng():
     assert res["designChecks"]["ngCount"] == 1
     assert res["designChecks"]["results"][0]["actualValue"] == 50
     assert res["designChecks"]["results"][0]["violationAmount"] == 10
+
+
+def test_headless_cli_regression_for_four_confirmed_defects():
+    runner = HeadlessCoreRunner()
+    base_doc = {
+        "schemaVersion": "1.0.0",
+        "id": "doc_repro_py",
+        "name": "ReproPy",
+        "updatedAt": "2027-01-02T00:00:00.000Z",
+        "pubStyle": "corporate",
+        "activeArtboardId": "ab_1",
+        "artboards": [{"id": "ab_1", "name": "Main", "width": 840, "height": 520, "scaleMode": "schematic", "nodeIds": ["ly_1"]}],
+        "nodes": {
+            "ly_1": {
+                "id": "ly_1", "type": "layer", "name": "Oxide", "x": 100, "y": 100, "w": 400, "h": 40,
+                "mat": "oxide", "visible": True, "locked": False,
+                "specs": {"thickness": {"designValue": 50, "unit": "nm"}},
+            }
+        },
+        "bindings": [],
+        "components": [],
+        "provenance": {"source": "user_specified"},
+    }
+
+    # 1. Reimport without policy refuses to silently drop S010; with keep policy preserves S010
+    r_init, _ = runner.invoke({
+        "action": "dispatch", "document": base_doc, "provenance": "user_specified",
+        "commands": [{"type": "flow.init", "name": "F", "seedFromCurrentArtboard": True, "initialStepCode": "S010", "initialStepName": "Init"}],
+    })
+    assert r_init["ok"] is True
+    r_block, _ = runner.invoke({
+        "action": "dispatch", "document": r_init["document"], "provenance": "user_specified",
+        "commands": [{"type": "flow.import_steps", "rows": [{"stepCode": "S020", "name": "Etch"}]}],
+    })
+    assert r_block["ok"] is False
+    r_keep, _ = runner.invoke({
+        "action": "dispatch", "document": r_init["document"], "provenance": "user_specified",
+        "commands": [{"type": "flow.import_steps", "rows": [{"stepCode": "S020", "name": "Etch"}], "unmatchedPolicy": "keep"}],
+    })
+    assert r_keep["ok"] is True
+    codes = [s["stepCode"] for s in r_keep["document"]["processFlow"]["steps"]]
+    assert "S010" in codes and "S020" in codes
+
+    # 2. step_before with ref.stepId reads 50 nm (NG), NOT 100 nm (PASS)
+    sec_id = r_init["document"]["processFlow"]["activeSectionId"]
+    r_before, _ = runner.invoke({
+        "action": "dispatch", "document": r_init["document"], "provenance": "user_specified",
+        "commands": [
+            {
+                "type": "flow.step_add", "id": "stp_020", "stepCode": "S020", "name": "Dep", "mode": "delta_commands",
+                "commands": [{"type": "spec.set", "nodeId": "ly_1", "paramKey": "thickness", "spec": {"designValue": 100, "unit": "nm"}}],
+            },
+            {
+                "type": "design_check.upsert",
+                "rule": {
+                    "id": "chk_before", "name": "Before S020", "scope": "step_before", "stepId": "stp_020", "sectionId": sec_id,
+                    "exprKind": "single_value",
+                    "terms": [{"ref": {"stepId": "stp_020", "sectionId": sec_id, "nodeId": "ly_1", "paramKey": "thickness"}, "sign": 1}],
+                    "min": 60, "unit": "nm",
+                },
+            },
+        ],
+    })
+    assert r_before["ok"] is True
+    chk_before = next(r for r in r_before["designChecks"]["results"] if r["ruleId"] == "chk_before")
+    assert chk_before["status"] == "ng"
+    assert chk_before["actualValue"] == 50
+
+    # 3. Incomplete flow Final MUST NOT PASS (returns needs_review)
+    r_inc, _ = runner.invoke({
+        "action": "dispatch", "document": r_before["document"], "provenance": "user_specified",
+        "commands": [
+            {"type": "flow.step_add", "id": "stp_030", "stepCode": "S030", "name": "Pending", "mode": "pending"},
+            {
+                "type": "design_check.upsert",
+                "rule": {
+                    "id": "chk_final", "name": "Final", "scope": "final", "sectionId": sec_id, "exprKind": "single_value",
+                    "terms": [{"ref": {"sectionId": sec_id, "nodeId": "ly_1", "paramKey": "thickness"}, "sign": 1}],
+                    "min": 60, "unit": "nm",
+                },
+            },
+        ],
+    })
+    assert r_inc["ok"] is True
+    chk_final = next(r for r in r_inc["designChecks"]["results"] if r["ruleId"] == "chk_final")
+    assert chk_final["status"] == "needs_review"
+
+    # 4. Incomplete difference formula rejected at upsert AND returns insufficient_data on raw evaluate_checks
+    r_bad_diff, _ = runner.invoke({
+        "action": "dispatch", "document": r_before["document"], "provenance": "user_specified",
+        "commands": [{
+            "type": "design_check.upsert",
+            "rule": {
+                "id": "chk_bad", "name": "Bad Diff", "scope": "step_after", "stepId": "stp_020", "sectionId": sec_id,
+                "exprKind": "difference",
+                "terms": [{"ref": {"stepId": "stp_020", "sectionId": sec_id, "nodeId": "ly_1", "paramKey": "thickness"}, "sign": 1}],
+                "min": 60, "unit": "nm",
+            },
+        }],
+    })
+    assert r_bad_diff["ok"] is False
+
+    raw_doc = dict(r_before["document"])
+    raw_doc["designChecks"] = [{
+        "id": "chk_raw_bad", "name": "Raw Bad Diff", "scope": "step_after", "stepId": "stp_020", "sectionId": sec_id,
+        "exprKind": "difference",
+        "terms": [{"ref": {"stepId": "stp_020", "sectionId": sec_id, "nodeId": "ly_1", "paramKey": "thickness"}, "sign": 1}],
+        "min": 60, "unit": "nm",
+    }]
+    r_raw, _ = runner.invoke({"action": "evaluate_checks", "document": raw_doc})
+    assert r_raw["ok"] is True
+    assert r_raw["designChecks"]["results"][0]["status"] == "insufficient_data"

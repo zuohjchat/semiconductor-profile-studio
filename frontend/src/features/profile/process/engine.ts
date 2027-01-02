@@ -43,6 +43,8 @@ export interface ResolvedStepState {
   mode: StepSectionState['mode']
   syncState: StepSyncState
   syncReason?: string
+  /** Whether the incoming (before) snapshot at this step is trusted */
+  beforeTrusted: boolean
   trusted: boolean
   isPending: boolean
   /** Shared reference for carry_forward/pending; new snapshot for delta/checkpoint */
@@ -241,7 +243,7 @@ export function resolveProcessTimeline(
       const primaryUp = byStepId[st.upstreamStepIds[0]]
       if (primaryUp) {
         inputSnap = primaryUp.after
-        inputTrusted = primaryUp.trusted
+        inputTrusted = st.upstreamStepIds.every((uid) => Boolean(byStepId[uid]?.trusted))
         inputSourceId = primaryUp.sourceStepId
       } else {
         inputSnap = EMPTY_SNAPSHOT
@@ -260,6 +262,7 @@ export function resolveProcessTimeline(
         mode: st.mode,
         syncState: 'error',
         syncReason: `偵測到循環依賴：${cycle.join(' → ')}`,
+        beforeTrusted: false,
         trusted: false,
         isPending: false,
         before: inputSnap,
@@ -283,6 +286,7 @@ export function resolveProcessTimeline(
         mode: 'pending',
         syncState: 'pending',
         syncReason: st.syncReason ?? '尚無繪圖資料（待補）',
+        beforeTrusted: inputTrusted,
         trusted: false,
         isPending: true,
         before: inputSnap,
@@ -310,6 +314,7 @@ export function resolveProcessTimeline(
         mode: 'carry_forward',
         syncState,
         syncReason: inputTrusted ? '明確沿用前站結果' : '上游含待補或待核對站點，沿用結果待核對',
+        beforeTrusted: inputTrusted,
         trusted: inputTrusted,
         isPending: false,
         before: inputSnap,
@@ -333,7 +338,7 @@ export function resolveProcessTimeline(
       const snap = st.checkpoint ?? EMPTY_SNAPSHOT
       const isReview = st.syncState === 'needs_review' || (st.mode === 'manual_override' && !st.manualConfirmed && !inputTrusted)
       if (isReview) needsReviewCount++
-      const trusted = st.mode === 'checkpoint' ? true : !isReview
+      const trusted = st.mode === 'checkpoint' ? !isReview : !isReview
       const r: ResolvedStepState = {
         stepId: step.id,
         stepCode: step.stepCode,
@@ -344,6 +349,7 @@ export function resolveProcessTimeline(
         syncReason: isReview
           ? (st.syncReason ?? '上游已變更，人工站保留既有成果並標示待核對')
           : (st.mode === 'checkpoint' ? '獨立檢查點基準' : '人工站已確認'),
+        beforeTrusted: inputTrusted,
         trusted,
         isPending: false,
         before: inputSnap,
@@ -374,6 +380,7 @@ export function resolveProcessTimeline(
         mode: 'delta_commands',
         syncState,
         syncReason: '無變更命令',
+        beforeTrusted: inputTrusted,
         trusted: inputTrusted,
         isPending: false,
         before: inputSnap,
@@ -401,6 +408,7 @@ export function resolveProcessTimeline(
         mode: 'delta_commands',
         syncState: 'error',
         syncReason: replayed.reason,
+        beforeTrusted: inputTrusted,
         trusted: false,
         isPending: false,
         before: inputSnap,
@@ -428,6 +436,7 @@ export function resolveProcessTimeline(
       mode: 'delta_commands',
       syncState,
       syncReason: inputTrusted ? undefined : '上游存在未確認站點，此站重算結果待核對',
+      beforeTrusted: inputTrusted,
       trusted: inputTrusted,
       isPending: false,
       before: inputSnap,

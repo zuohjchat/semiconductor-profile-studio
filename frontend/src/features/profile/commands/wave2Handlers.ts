@@ -46,15 +46,15 @@ export function formatSpecLabel(spec: Pick<EngineeringSpec, 'nominal' | 'min' | 
   return ''
 }
 
-export function validateSpecRange(spec: Pick<EngineeringSpec, 'nominal' | 'min' | 'max' | 'unit'>): string | null {
-  const { nominal, min, max } = spec
-  for (const v of [nominal, min, max]) {
+export function validateSpecRange(spec: Pick<EngineeringSpec, 'nominal' | 'min' | 'max' | 'unit' | 'designValue'>): string | null {
+  const { nominal, min, max, designValue } = spec
+  for (const v of [nominal, min, max, designValue]) {
     if (v !== undefined && (!Number.isFinite(v) || (spec.unit !== 'deg' && v < 0))) {
       return '規格數值必須為有限非負數'
     }
   }
-  if (nominal === undefined && min === undefined && max === undefined) {
-    return '請至少填寫標稱值或上下限之一'
+  if (nominal === undefined && min === undefined && max === undefined && designValue === undefined) {
+    return '請至少填寫實際設計值、標稱值或上下限之一'
   }
   if (min !== undefined && max !== undefined && min > max) {
     return `下限 (${min}) 不可大於上限 (${max})`

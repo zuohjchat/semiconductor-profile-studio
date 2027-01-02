@@ -112,8 +112,8 @@ const sharedUsageCount = computed(() => {
   return count
 })
 
-function parseOptNum(raw: string): number | undefined {
-  const t = raw.trim()
+function parseOptNum(raw: string | number | null | undefined): number | undefined {
+  const t = String(raw ?? '').trim()
   if (!t) return undefined
   const n = Number(t)
   return Number.isFinite(n) ? n : undefined
@@ -129,7 +129,7 @@ function applyDesignValueOnly() {
   const f = props.timeline?.flow.value
   if (f && f.activeStepId !== 'final' && props.timeline) {
     const ok = props.timeline.updateStepNodeDesignValue(f.activeStepId, props.node.id, primaryParamKey.value, val)
-    if (ok) props.store.showToast(`已更新實際設計值為 ${val} ${unitDraft.value}（規格上下限與實測未動）`)
+    if (ok) props.store.showToast(`已更新實際設計值為 ${val} ${currentSpec.value?.unit ?? unitDraft.value}（規格上下限與實測未動）`)
     return
   }
   const prev = currentSpec.value

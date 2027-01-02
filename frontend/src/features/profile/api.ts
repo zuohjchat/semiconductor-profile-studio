@@ -411,7 +411,7 @@ export async function parseFlowTable(payload: {
 }): Promise<ParsedFlowTableResponse> {
   return callJson<ParsedFlowTableResponse>('/api/profile/flow-table/parse', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: payload,
     write: false,
   })
 }

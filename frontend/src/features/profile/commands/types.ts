@@ -31,8 +31,8 @@ export type SemanticCommand =
   | { type: 'node.duplicate'; ids: string[]; offsetX?: number; offsetY?: number }
   | { type: 'node.array_horizontal'; ids: string[]; count: number; pitch: number }
   | { type: 'node.mirror_horizontal'; ids: string[]; axisX?: number }
-  | { type: 'node.group'; ids: string[]; name?: string }
-  | { type: 'node.create_group'; name?: string; artboardId?: string }
+  | { type: 'node.group'; ids: string[]; name?: string; id?: string }
+  | { type: 'node.create_group'; name?: string; artboardId?: string; id?: string }
   | { type: 'node.ungroup'; groupId: string }
   | { type: 'node.set_parent'; id: string; parentId: string | null }
   | { type: 'node.reorder'; id: string; targetIndex: number; artboardId?: string }
@@ -140,7 +140,19 @@ export type SemanticCommand =
       rows: import('../process/engine').ReimportStepInput[]
       defaultMode?: import('../process/types').ProcessStepMode
       keepUnmatched?: boolean
+      unmatchedPolicy?: 'keep' | 'remove'
       sourceFile?: { name: string; sheet?: string }
+    }
+  | {
+      type: 'flow.step_update'
+      stepId: string
+      stepCode?: string
+      name?: string
+      category?: string
+      keyStep?: boolean
+      note?: string
+      sectionId?: string
+      variantId?: string
     }
   | {
       type: 'flow.step_add'
