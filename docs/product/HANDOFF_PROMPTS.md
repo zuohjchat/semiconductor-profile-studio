@@ -4,6 +4,8 @@
 
 從最新 main 開 feat/studio-process-timeline，保留使用者現有修改。一次完成標線正確性、現有介面精修與可操作的逐站演進。先以 acceptance.md 第七節重現並建立回歸，讓修正後的標線跟著跨站命令重播。依 HD-23、HD-24、URD、UIUX 第十及十一節、document-model、SASD 與 ai-control-architecture 的 4.1 範圍施工。Anthropic 負責前後端、介面、測試與整合，中途不另等交接。完成全套 check、真實瀏覽器與出版驗證，更新文件與 operations，推送分支並回報 SHA、實測及缺口。未授權合併 main。
 
+同一任務須完成 URD、文件模型、UIUX、SASD、AI 與 acceptance 的 4.1 跨站設計規格檢查。先區分規格要求、設計結果及外部實測，保留實測資料，再接上逐站依賴與 Final 檢查。以 200→170 nm 案例提供可操作證據。跨方案 NG 比較出版留在 4.2。
+
 ## 歷史交接（2.1 至 3.2a，僅供回歸查考）
 
 ## Phase 2 Wave 1｜讓 RD 每天能存圖、找圖、還原
