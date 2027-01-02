@@ -36,13 +36,13 @@ SQLite 接既有身分與授權，驗證雙分頁、重送、斷線、遲到回�
 
 已完成底圖兩點校正、局部 ROI 邊界輔助描圖轉可編輯路徑、大圖文字 AI 保護、公版深度淨化、SiC Double Trench 雙版面 Excel/CSV 解析與 MCP 知識卡片／固定版模組／Flow 補值審查，以及 Headless Bundle 同步檢查（`python run.py check`）。依 HD-23 不做真實 TEM/SEM 標線器、Benchmark 跨圖重定位與含原圖 SEM 成果匯出。
 
-### 3.2b（下一步施工｜卡通圖 Spec 標線分層＋互動精修）
+### 3.2b 收斂
 
-從最新 `main` 開 `feat/spec-dimension-layers`。依 **HD-23**、`docs/product/UIUX.md` 第十節、`document-model.md` 3.2 節與 `acceptance.md` 第七節直接施工：先接通選取結構到自動標線、預覽、部分採用、更新與重跑去重，再完成卡通圖上的 **Spec 尺寸標線強化**（編號、綁定工程上下限、文字獨立拖移避讓）與 **多組標線分層切換器**（讓複雜剖面可分層開關不同組標線、避免重疊、匯出依可見組輸出）、規格面板多筆外部實測對照，以及底圖輔助描圖與 `FlowReview.vue` 在 1280×720／1440×900、停駐／HUD、明暗主題的互動精修。實跑瀏覽器驗證與 `python run.py check`，更新文件並推送。
+從最新 main 接續 dc3a85b 已交付功能。先實跑 acceptance.md 的 3.2b 獨立審查案例，修正角度／長度來源及外部實測判定。保留既有分組、部分採用及人工排版。依第七節跑真實瀏覽器、出版及 check，附重現、修後證據及未測項。
 
-## Phase 4 Wave 1｜製程演進
+## Phase 4 Wave 1｜製程演進（設計草案）
 
-依 docs/product/document-model.md、工程案例與 UIUX.md 完成 Flow Mapping、分站命令、實驗方案、時間軸及依賴重算。保留目標、人工站與多切面。依 acceptance.md 實測 20 站、不同流程、共用模組多次使用、插站及手動與 AI 結果一致。跑 python run.py check 並回報實際旅程。
+依 UIUX 第十一節、SASD 及 acceptance 的 4.1 草案，以 Studio 的站點、累積圖、回放及已知依賴為範圍。保留人工站與多切面，無 SPI 也能完成旅程。完整企業製程推理不在 Studio 施工範圍。
 
 ## Phase 4 Wave 2｜看懂實驗差異
 

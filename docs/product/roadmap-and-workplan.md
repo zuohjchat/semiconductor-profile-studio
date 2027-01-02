@@ -65,7 +65,7 @@ Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與�
 - 已完成外部 Agent 與 SiC Double Trench Excel Flow POC（`flow.py`、`flow_import.py` 支援列向 CSV 與轉置 XLSX、`FlowReview.vue` 來源格位定位與缺項補值、MCP 擴充 Semantic Card／規格區間／固定版模組／Flow 提交及 JSON 備援）。
 - 已強化站台公版／縮圖／索引白名單淨化，並將 Headless CLI Bundle 同步驗證（`node frontend/scripts/build-headless.mjs --check`）納入 `python run.py check`。真實企業 Excel、企業 MCP 代理身分、企業 AI Gateway 與實機 PowerPoint 仍待企業環境驗證。
 
-### V2.0 · Wave 2b（3.2b）｜卡通圖 Spec 標線與多組標線分層切換（✅ 核心與可操作介面完成，待同分支 UX 精修）
+### V2.0 · Wave 2b（3.2b）｜卡通圖 Spec 標線與多組標線分層切換（核心已入 main，量綱與實測判定待修，瀏覽器及出版待驗）
 
 - 已完成離線確定性**自動標線引擎**（`annotations/dimensionGeometry.ts`、`annotations/specDimensions.ts`、`annotations/autoDimension.ts`、`panels/AutoDimPanel.vue`、`canvas/AutoDimPreviewOverlay.vue`）：支援選取結構或全畫板自動辨識層厚、溝槽深度／上下寬／圓角／側壁角／側壁與底部氧化膜厚、摻雜、分支與 Pitch／間距，不以示意像素充數，提供預覽、部分採用、去重、歧義提示與一次 Undo／Redo。
 - 已完成**可靠標線關聯生命週期與多組標線分層管理**（`commands/dimensionHandlers.ts`、`panels/DimensionLayerPanel.vue`、`panels/DimensionInspectorSection.vue`）：區分規格真值、幾何端點、標線文字、獨立文字拖移位置（`labelX`/`labelY`）與群組可見性，完整處理移動、改形、規格更新／解除、複製、陣列、鏡射、刪除、轉自由路徑、模組覆寫／升版與存檔重開，並支援穩定編號、獨顯／恢復與多筆移動群組。
@@ -78,7 +78,7 @@ Phase 2 功能基準為 be1441a（含 52700b0）。3.1 延續儲存、身分與�
 ### V3.0 · Wave 1｜Process-Step Stack（依賴圖 Dependency DAG）與選擇性下游連動重算
 - **雙維度製程站序模型與時間軸（`Process Timeline`）**：嚴格區分左側單畫布 `Z-Order` 圖層與下方橫向製程時間軸（`Step 1 基板 → Step 2 EPI → … → Step N` ＋ 固定 `★ 最終元件 Final Product`）；每站記載明確前置依賴（Dependency DAG）與規格綁定（`Spec Table`）。
 - **產品分工提案（待定案）**：Studio 接收有序站點與幾何命令，提供逐站回放、特徵關聯、版本與差異。Flow-to-Profile 負責跨站語意、全站覆蓋、製程規則及推導證據。兩者可先由同一工作台使用，不要求拆服務。以下編譯器為跨產品整合目標。
-- **企業 Process Flow 編譯器**：接軌 `semiconductor-profile-lab` 之雙溝槽與多階梯氧化層推演研究，先做站點對應與缺漏辨識，將可確認的 Process Flow 分站編譯為多站 `Command[]` 序列並複用 K2 共用模組。
+- **4.1 Studio 交付邊界（設計草案）**：先完成有序站點匯入、任一站累積圖、明確依賴重算與外部命令交接。企業語意編譯及多站推理交由 SPI 探索，不要求 SPI 上線。
 - **選擇性重算**：固定原版與實驗方案，依結構、參數及顯示分別判斷，只有輸入不變的獨立分支能略過。人工站與無法推導的下游保留待確認，不自動核准。支援一站多切面、同目標多條流程、同流程不同目標與同模組多次使用。
 
 ### V3.0 · Wave 2｜雙層差異比較（單站 Step Diff ＋ 最終元件 Final Product Diff）與工程差異交付
